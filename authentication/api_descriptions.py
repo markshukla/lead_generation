@@ -923,3 +923,524 @@
 
 # **Note:** This API is specifically for profile picture updates only. Use `/api/auth/profile/update-name` for name changes.
 # """
+
+
+
+
+
+# authentication/api_descriptions.py
+from datetime import timedelta
+from django.utils import timezone
+
+
+# Base Login Params
+BaseLoginParams = {
+    "browserInfo": {
+        "type": "string",
+        "description": "Information about the user's browser.",
+    },
+    "ipAddress": {
+        "type": "string",
+        "description": "The IP address of the user.",
+    },
+    "osInfo": {
+        "type": "string",
+        "description": "Information about the user's operating system.",
+    },
+    "timezone": {
+        "type": "string",
+        "description": "The user's timezone.",
+    },
+    "location": {
+        "type": "object",
+        "description": "The user's location.",
+        "default": {},
+    },
+    "deviceId": {
+        "type": "string",
+        "description": "The user's device's unique ID.",
+    },
+}
+
+
+# =====================================================
+# JWT / Login
+# =====================================================
+
+CUSTOM_JWT_LOGIN_DESCRIPTION = {
+    "description": """
+    **Description:**
+    This endpoint authenticates a user and issues JSON Web Tokens (JWT) for access and refresh.
+
+    **Required Fields:**
+    - `email` (string): The email address of the user. (Either email or phone is required)
+    - `phone` (string): The phone number of the user. (Either email or phone is required)
+    - `password` (string): The password of the user.
+
+    **Optional Fields:**
+    - `browserInfo` (string): Information about the user's browser.
+    - `ipAddress` (string): The IP address of the user.
+    - `osInfo` (string): Information about the user's operating system.
+    - `timezone` (string): The user's timezone.
+    - `location` (string): The user's location.
+    - `deviceId` (string): The user's device's unique ID.
+
+    **Response:**
+    On successful authentication, the API returns an access token and a refresh token.
+    """,
+    "tags": ["Authentication"],
+}
+
+
+# Google Login API
+GoogleLoginAPIView_POST = {
+    "description": """
+    **Description:** Authenticate using Google access_token and get JWT.
+
+    **Required Fields:**
+    - `access_token` (string): Google ID token.
+    - `platform` (string): Platform of user (web, android, ios)
+
+    **Optional Fields:**
+    - browserInfo, ipAddress, osInfo, timezone, location, deviceId
+    """,
+    "request": {
+        "application/json": {
+            "type": "object",
+            "properties": {
+                "access_token": {"type": "string", "description": "Google ID token of the user."},
+                "platform": {"type": "string", "description": "Platform of the user.", "default": "web"},
+                **BaseLoginParams,
+            },
+            "required": ["access_token"],
+        }
+    },
+    "tags": ["Social Login"],
+}
+
+
+# Facebook Login API
+FacebookLoginAPIView_POST = {
+    "description": "Authenticate using Facebook token and get JWT.",
+    "request": {
+        "application/json": {
+            "type": "object",
+            "properties": {
+                "access_token": {"type": "string", "description": "Facebook access token."},
+                **BaseLoginParams,
+            },
+            "required": ["access_token"],
+        }
+    },
+    "tags": ["Social Login"],
+}
+
+
+# Linkedin Login API
+LinkedinLoginAPIView_POST = {
+    "description": "Authenticate using LinkedIn token and get JWT.",
+    "request": {
+        "application/json": {
+            "type": "object",
+            "properties": {
+                "access_token": {"type": "string", "description": "LinkedIn access token."},
+                **BaseLoginParams,
+            },
+            "required": ["access_token"],
+        }
+    },
+    "tags": ["Social Login"],
+}
+
+
+# =====================================================
+# Logout
+# =====================================================
+
+CUSTOM_LOGOUT_DESCRIPTION = {
+    "description": """
+    **Description:**
+    Logs out the authenticated user by ending their session (Blacklists Refresh Token).
+
+    **Response:**
+    On successful logout, the API confirms the session has been ended.
+
+    **Note:**
+    - The user must be authenticated to access this endpoint.
+    """,
+    "tags": ["Authentication"],
+}
+
+
+# =====================================================
+# Token
+# =====================================================
+
+TOKEN_VERIFY_DESCRIPTION = {
+    "description": "Verify validity of access token.",
+    "tags": ["Authentication"],
+}
+
+TOKEN_REFRESH_DESCRIPTION = {
+    "description": "Refresh expired access token using valid refresh token.",
+    "tags": ["Authentication"],
+}
+
+
+# =====================================================
+# OTP
+# =====================================================
+
+GENERATE_EMAIL_OTP_DESCRIPTION = {
+    "description": "Generate and send a 6-digit OTP to the provided email address.",
+    "tags": ["OTP Verification"],
+}
+
+GENERATE_PHONE_OTP_DESCRIPTION = {
+    "description": "Generate and send a 6-digit OTP to the provided phone number.",
+    "tags": ["OTP Verification"],
+}
+
+VERIFY_OTP_DESCRIPTION = {
+    "description": """
+    Verify OTP for email or phone.
+    Returns a temporary token for use in registration or password reset.
+    """,
+    "tags": ["OTP Verification"],
+}
+
+RESEND_EMAIL_OTP_DESCRIPTION = {
+    "description": "Resend OTP for email verification.",
+    "tags": ["OTP Verification"],
+}
+
+RESEND_PHONE_OTP_DESCRIPTION = {
+    "description": "Resend OTP for phone verification.",
+    "tags": ["OTP Verification"],
+}
+
+RESEND_PASSWORD_RESET_OTP_DESCRIPTION = {
+    "description": "Resend OTP for password reset.",
+    "tags": ["OTP Verification"],
+}
+
+
+# =====================================================
+# User Registration
+# =====================================================
+
+USER_REGISTRATION_DESCRIPTION = {
+    "description": """
+    User registration endpoint.
+    Requires a valid verification token obtained from OTP verification.
+    """,
+    "request": {
+        "application/json": {
+            "type": "object",
+            "properties": {
+                "token": {"type": "string", "description": "Verification token from OTP step"},
+                "first_name": {"type": "string"},
+                "last_name": {"type": "string"},
+                "email": {"type": "string"},
+                "phone": {"type": "string"},
+                "password": {"type": "string"},
+                "confirm_password": {"type": "string"},
+            },
+            "required": ["token", "password"],
+        }
+    },
+    "tags": ["Registration"],
+}
+
+
+# =====================================================
+# Profile
+# =====================================================
+
+PROFILE_LIST_DESCRIPTION = {
+    "description": "Retrieve authenticated user's profile details.",
+    "tags": ["User Profile"],
+}
+
+PROFILE_UPDATE_DESCRIPTION = {
+    "description": """
+    Update authenticated user's profile directly.
+    Supports multipart/form-data for file uploads (profile picture).
+    """,
+    "tags": ["User Profile"],
+}
+
+RECENT_ACTIVITY_LIST_DESCRIPTION = {
+    "description": """
+    Retrieve recent session data of authenticated user.
+    Includes device count and first login timestamp.
+    """,
+    "tags": ["User Profile"],
+}
+
+
+# =====================================================
+# Password
+# =====================================================
+
+PASSWORD_RESET_SEND_OTP_DESCRIPTION = {
+    "description": "Send OTP for password reset via email or phone.",
+    "tags": ["Password Management"],
+}
+
+PASSWORD_RESET_VERIFY_OTP_DESCRIPTION = {
+    "description": """
+    Verify OTP for password reset.
+    Returns a temporary token to use in the password reset step.
+    """,
+    "tags": ["Password Management"],
+}
+
+PASSWORD_RESET_DESCRIPTION = {
+    "description": "Reset password using a valid temporary token.",
+    "tags": ["Password Management"],
+}
+
+UPDATE_PASSWORD_DESCRIPTION = {
+    "description": """
+    Update user's password after verifying current password.
+
+    **Required Fields:**
+    - `current_password` (string): Current password
+    - `new_password` (string): New password
+    - `confirm_new_password` (string): Confirm new password
+
+    All active sessions will be terminated after password change.
+    """,
+    "tags": ["Password Management"],
+}
+
+
+# =====================================================
+# Profile Update - Name & Picture
+# =====================================================
+
+UPDATE_NAME_DESCRIPTION = {
+    "description": """
+    **Update User Name (PATCH)**
+
+    **Description:**
+    This endpoint allows authenticated users to update their first name and/or last name separately without any verification process.
+
+    **Content-Type:** `application/json`
+
+    **Request Parameters:**
+
+    **first_name** *(string, optional)*
+    - User's first name
+    - Can be updated directly without verification  
+    - Set to empty string to clear
+    - Maximum length: 150 characters
+
+    **last_name** *(string, optional)*
+    - User's last name
+    - Can be updated directly without verification
+    - Set to empty string to clear
+    - Maximum length: 150 characters
+
+    **Validation:**
+    - At least one field (first_name or last_name) must be provided
+    - Both fields are optional but cannot both be empty/missing
+
+    **Example Request:**
+    ```json
+    PATCH /api/auth/profile/update-name
+    Content-Type: application/json
+
+    {
+        "first_name": "John",
+        "last_name": "Doe"
+    }
+    ```
+
+    **Example Request (Update Only First Name):**
+    ```json
+    PATCH /api/auth/profile/update-name
+    Content-Type: application/json
+
+    {
+        "first_name": "John"
+    }
+    ```
+
+    **Example Request (Clear Last Name):**
+    ```json
+    PATCH /api/auth/profile/update-name
+    Content-Type: application/json
+
+    {
+        "first_name": "John",
+        "last_name": ""
+    }
+    ```
+
+    **Features:**
+    - ✅ No verification required - direct updates
+    - ✅ Partial updates supported (update only first_name OR last_name)
+    - ✅ Field clearing with empty strings
+    - ✅ JSON-only content type for simple updates
+    - ✅ All user sessions remain active after update
+    - ✅ Separate from profile picture updates
+
+    **Authentication:** Required - User must be logged in
+
+    **HTTP Method:** PATCH
+
+    **Error Responses:**
+    - `400`: Validation error (no fields provided or invalid data)
+    - `401`: Authentication required
+
+    **Note:** This API is specifically for name updates only. Use `/api/auth/profile/update-picture` for profile picture changes.
+    """,
+    "tags": ["User Profile"],
+}
+
+
+UPDATE_PROFILE_PICTURE_DESCRIPTION = {
+    "description": """
+    **Update Profile Picture (PATCH)**
+
+    **Description:**
+    This endpoint allows authenticated users to upload, update, or remove their profile picture separately without any verification process.
+
+    **Content-Type:** `multipart/form-data` (for file uploads) or `application/json` (to remove picture)
+
+    **Request Parameters:**
+
+    **profile_picture** *(file, optional)*
+    - Profile picture file upload
+    - **Format:** `string($binary)`
+    - **File Types:** JPG, JPEG, PNG, GIF, BMP, WEBP
+    - **Max Size:** Typically 5MB (check server settings)
+    - **Special Options:**
+      - Upload new image file to update existing picture
+      - Send empty value or null to remove current picture
+      - Old picture is automatically cleaned up when new one is uploaded
+
+    **Example Request (Upload New Picture):**
+    ```
+    PATCH /api/auth/profile/update-picture
+    Content-Type: multipart/form-data
+
+    profile_picture: [Choose file] (Binary file upload)
+    ```
+
+    **Example Request (Remove Picture):**
+    ```json
+    PATCH /api/auth/profile/update-picture
+    Content-Type: application/json
+
+    {
+        "profile_picture": null
+    }
+    ```
+
+    **Features:**
+    - ✅ No verification required - direct updates
+    - ✅ File upload with binary data support
+    - ✅ Automatic file cleanup for old pictures
+    - ✅ Option to remove existing profile picture
+    - ✅ Supports both multipart form data and JSON
+    - ✅ Image format validation
+    - ✅ File size validation
+    - ✅ All user sessions remain active after update
+    - ✅ Separate from name updates
+
+    **Authentication:** Required - User must be logged in
+
+    **HTTP Method:** PATCH
+
+    **Error Responses:**
+    - `400`: Invalid file format, file too large, or validation error
+    - `401`: Authentication required
+    - `413`: File too large
+    - `415`: Unsupported media type
+
+    **Note:** This API is specifically for profile picture updates only. Use `/api/auth/profile/update-name` for name changes.
+    """,
+    "tags": ["User Profile"],
+}
+
+
+# =====================================================
+# Contact Update (Email/Phone)
+# =====================================================
+
+UPDATE_EMAIL_REQUEST_DESCRIPTION = {
+    "description": """
+    **Step 1 of Email/Phone Update: Request OTP**
+
+    Send an OTP to the new email or phone number you want to update to.
+
+    **Required Fields:**
+    - `email` OR `phone` (string): The new contact information
+
+    **Note:** You must verify the new contact before it can be saved to your account.
+    """,
+    "tags": ["Contact Update"],
+}
+
+UPDATE_EMAIL_VERIFY_DESCRIPTION = {
+    "description": """
+    **Step 2 of Email/Phone Update: Verify OTP**
+
+    Verify the OTP sent to your new email/phone and receive a temporary token.
+
+    **Required Fields:**
+    - `otp` (string): The 6-digit OTP
+    - `email` OR `phone` (string): The new contact you're verifying
+
+    **Response:**
+    Returns a temporary token valid for 10 minutes to use in Step 3.
+    """,
+    "tags": ["Contact Update"],
+}
+
+UPDATE_PROFILE_WITH_TOKEN_DESCRIPTION = {
+    "description": """
+    **Step 3 of Email/Phone Update: Finalize Update**
+
+    Use the token from Step 2 to finalize the contact update.
+
+    **Required Fields:**
+    - `token` (string): The temporary token from Step 2
+    - `new_email` OR `new_phone` (string): The new contact to save
+
+    **Note:** The token expires in 10 minutes.
+    """,
+    "tags": ["Contact Update"],
+}
+
+
+# =====================================================
+# Account Deletion
+# =====================================================
+
+DELETE_ACCOUNT_REASON_DESCRIPTION = {
+    "description": """
+    Submit a reason for account deletion.
+    This is optional but helps us improve our service.
+    """,
+    "tags": ["Account Settings"],
+}
+
+DELETE_ACCOUNT_PHONE_PASSWORD_DESCRIPTION = {
+    "description": """
+    **Delete Account (Option 1: Phone + Password)**
+    Permanently delete your account using phone number and password verification.
+    """,
+    "tags": ["Account Settings"],
+}
+
+DELETE_ACCOUNT_EMAIL_GOOGLE_DESCRIPTION = {
+    "description": """
+    **Delete Account (Option 2: Email/Google)**
+    Permanently delete your account using email verification or Google Login.
+    """,
+    "tags": ["Account Settings"],
+}

@@ -2,42 +2,44 @@ from rest_framework import viewsets, mixins, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
-from .models import EmailLog
-from .serializers import EmailLogSerializer
-from .services import MicrosoftGraphService
+from drf_spectacular.utils import extend_schema, extend_schema_view
+from communication.models import EmailLog, LinkedInRawData
+from communication.services import MicrosoftGraphService
+from communication import api_descriptions
+from rest_framework.viewsets import ModelViewSet
+from communication.serializers import (
+    LinkedInRawDataListSerializer,
+    LinkedInRawDataWriteSerializer,
+    LinkedInRawDataDetailSerializer,
+    EmailLogSerializer,
+)
 
 
-class EmailLogViewSet(mixins.ListModelMixin,    # Allows GET (List)
-                      mixins.RetrieveModelMixin, # Allows GET (Single ID)
-                      mixins.CreateModelMixin,   # Allows POST (Create)
-                      mixins.UpdateModelMixin,   # Allows PATCH/PUT (Update)
-                      viewsets.GenericViewSet):  # Base class
+@extend_schema_view(**api_descriptions.EMAIL_LOG_VIEWSET_SCHEMA)
+class EmailLogViewSet(mixins.ListModelMixin,      # GET (List)
+                      mixins.RetrieveModelMixin,  # GET (Detail)
+                      mixins.CreateModelMixin,    # POST (Create)
+                      mixins.UpdateModelMixin,    # PATCH/PUT (Update)
+                      mixins.DestroyModelMixin,   # DELETE (Delete) <--- ADDED THIS
+                      viewsets.GenericViewSet):   # Base Class
     
     """
-    API to View and Create Emails (No Update/Delete).
+    Full CRUD API for Email Logs.
     """
     queryset = EmailLog.objects.all().order_by('-sent_at')
     serializer_class = EmailLogSerializer
     permission_classes = [AllowAny]
 
     def get_permissions(self):
+        """Allow any for now (as per your code), customize later if needed."""
         return [AllowAny()]
-        """Per-action permissions: only admins may sync; updates require authentication."""
-        # if self.action == 'sync':
-        #     from rest_framework.permissions import IsAdminUser
-        #     return [IsAdminUser()]
-        # if self.action in ('update', 'partial_update'):
-        #     from rest_framework.permissions import IsAuthenticated
-        #     return [IsAuthenticated()]
-        # return super().get_permissions()
 
-    # ... (Keep your sync action here) ...
+    # ... Your Sync Actions (Keep them exactly as they were) ...
     @action(detail=False, methods=['post'], url_path='inbox/sync')
     def sync(self, request):
-        """Sync emails from Microsoft Graph API into EmailLog."""
         folder = request.data.get('folder') or request.query_params.get('folder') or 'Inbox'
         max_pages = request.data.get('max_pages') or request.query_params.get('max_pages')
-
+        
         service = MicrosoftGraphService()
         try:
             count = service.fetch_and_save_emails(folder=folder, max_pages=max_pages)
@@ -47,12 +49,10 @@ class EmailLogViewSet(mixins.ListModelMixin,    # Allows GET (List)
                 "total_emails_in_db": EmailLog.objects.count()
             }, status=status.HTTP_200_OK)
         except Exception as e:
-            # Avoid leaking internal stack traces to clients
-            return Response({"status": "error", "message": "Sync failed. Check server logs for details."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"status": "error", "message": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
     @action(detail=False, methods=['post'], url_path='sent/sync')
     def sync_sent(self, request):
-        """Convenience endpoint to sync Sent Items explicitly."""
         max_pages = request.data.get('max_pages') or request.query_params.get('max_pages')
         service = MicrosoftGraphService()
         try:
@@ -62,11 +62,20 @@ class EmailLogViewSet(mixins.ListModelMixin,    # Allows GET (List)
                 "message": f"SentItems sync complete. {count} new emails saved from SentItems.",
                 "total_emails_in_db": EmailLog.objects.count()
             }, status=status.HTTP_200_OK)
-        except Exception:
-            return Response({"status": "error", "message": "SentItems sync failed. Check server logs for details."}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return Response({"status": "error", "message": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
 
+@extend_schema_view(**api_descriptions.LINKEDIN_SCHEMA)
+class LinkedInRawDataViewSet(ModelViewSet):
+    queryset = LinkedInRawData.objects.all()
+    permission_classes = [AllowAny]
+    def get_serializer_class(self):
+        if self.action == "list":
+            return LinkedInRawDataListSerializer
 
+        if self.action in ("create", "update", "partial_update"):
+            return LinkedInRawDataWriteSerializer
 
-
-
+        return LinkedInRawDataDetailSerializer
+    

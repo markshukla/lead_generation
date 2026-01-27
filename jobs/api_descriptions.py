@@ -1,0 +1,85 @@
+# jobs/api_descriptions.py
+
+from core import enums
+
+JOBS_TAG = ["Job Descriptions"]
+
+JOB_TYPE_ENUM = [value for value, _label in enums.JobTypeChoice.choices]
+JOB_TYPE_LABELS = {value: label for value, label in enums.JobTypeChoice.choices}
+JOB_TYPE_HELP = ", ".join([f"{k} = {v}" for k, v in JOB_TYPE_LABELS.items()])
+
+
+# List Job Descriptions (GET)
+JobDescriptionViewSet_GET = {
+    "description": "List job descriptions.",
+    "tags": JOBS_TAG,
+}
+
+# Create Job Description (POST) - multipart/form-data
+JobDescriptionViewSet_POST = {
+    "description": (
+        "Create a job description for a lead. "
+        "`lead` is required. `jd_description` supports file upload."
+    ),
+    "request": {
+        "multipart/form-data": {
+            "type": "object",
+            "properties": {
+                "lead": {"type": "integer", "description": "Lead ID (required)."},
+                "client_job_id": {"type": "integer", "description": "Client job ID (optional)."},
+                "client_job_designation": {"type": "string", "description": "Client job designation (optional)."},
+                "market_job_designation": {"type": "string", "description": "Market job designation (optional)."},
+                "salary_min": {"type": "integer", "description": "Minimum salary (optional)."},
+                "salary_max": {"type": "integer", "description": "Maximum salary (optional)."},
+                "salary_currency": {"type": "string", "description": "Currency (optional), e.g. INR, USD."},
+                "experience_min": {"type": "integer", "description": "Minimum experience (optional)."},
+                "experience_max": {"type": "integer", "description": "Maximum experience (optional)."},
+                "job_location": {"type": "string", "description": "Job location (optional)."},
+                "job_type": {
+                    "type": "string",
+                    "enum": JOB_TYPE_ENUM,
+                    "description": f"Job type (optional). Allowed: {JOB_TYPE_HELP}",
+                },
+                "jd_description": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "JD file upload (optional).",
+                },
+            },
+            "required": ["lead"],
+        }
+    },
+    "tags": JOBS_TAG,
+}
+
+# Retrieve Job Description (GET by id)
+JobDescriptionViewSet_id_GET = {
+    "description": "Retrieve a job description by ID.",
+    "tags": JOBS_TAG,
+}
+
+# Update Job Description (PUT) - multipart/form-data
+JobDescriptionViewSet_id_PUT = {
+    "description": "Update a job description by ID (full update).",
+    "request": JobDescriptionViewSet_POST["request"],
+    "tags": JOBS_TAG,
+}
+
+# Partial Update Job Description (PATCH) - multipart/form-data
+JobDescriptionViewSet_id_PATCH = {
+    "description": "Partially update a job description by ID.",
+    "request": {
+        "multipart/form-data": {
+            "type": "object",
+            "properties": JobDescriptionViewSet_POST["request"]["multipart/form-data"]["properties"],
+            "required": [],
+        }
+    },
+    "tags": JOBS_TAG,
+}
+
+# Delete Job Description (DELETE)
+JobDescriptionViewSet_id_DELETE = {
+    "description": "Delete a job description by ID.",
+    "tags": JOBS_TAG,
+}

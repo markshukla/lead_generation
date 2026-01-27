@@ -6,12 +6,13 @@ from authentication.manager import UserManager
 from core.models import BaseModel
 from core.enums import LoginMethodTypeChoice, UserRoleChoice
 from core.mixins import CustomFileField
+from django.db.models import Q
 
  # NOTE:
     # User represents an internal EMPLOYEE. Recruiter, Admin, etc.
 
 class User(AbstractUser, BaseModel):
-    email = models.EmailField(unique=True, null=True, blank=True)
+    email = models.EmailField(max_length=50)
 
     role = models.CharField(
         max_length=20,
@@ -19,7 +20,7 @@ class User(AbstractUser, BaseModel):
         default=UserRoleChoice.RECRUITER,
     )
 
-    phone = models.CharField(max_length=15, unique=True, null=True, blank=True)
+    phone = models.CharField(max_length=15, null=True, blank=True)
     gender = models.CharField(max_length=10, blank=True, null=True)
     address = models.TextField(blank=True, null=True)
     department = models.CharField(max_length=50, blank=True, null=True)
@@ -41,6 +42,18 @@ class User(AbstractUser, BaseModel):
 
     class Meta:
         db_table = "User"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["email"],
+                condition=Q(is_active=True, email__isnull=False),
+                name="uniq_active_user_email",
+            ),
+            models.UniqueConstraint(
+                fields=["phone"],
+                condition=Q(is_active=True, phone__isnull=False),
+                name="uniq_active_user_phone",
+            ),
+        ]
 
     def clean(self):
         from django.core.exceptions import ValidationError
@@ -51,7 +64,9 @@ class User(AbstractUser, BaseModel):
     def save(self, *args, **kwargs):
         if self.email == "":
             self.email = None
-        self.clean()
+        if self.phone == "":
+            self.phone = None
+        self.full_clean()
         return super().save(*args, **kwargs)
 
     def __str__(self):

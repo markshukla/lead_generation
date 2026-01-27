@@ -32,4 +32,4 @@ class JobDescription(BaseModel):
         db_table = "job_descriptions"
 
     def __str__(self):
-        return self.client_job_designation
+        return self.client_job_designation or self.market_job_designation or "Job"

@@ -1,5 +1,8 @@
 from django.contrib.auth.base_user import BaseUserManager
 from core.validations import CustomValidationError
+from django.utils.text import slugify
+import uuid
+
 
 class UserManager(BaseUserManager):
     """
@@ -8,6 +11,13 @@ class UserManager(BaseUserManager):
     This class overrides the default `create_user` and `create_superuser` methods of BaseUserManager
     to provide custom logic for user creation and superuser creation.
     """
+
+    def _generate_unique_username(self, base: str) -> str:
+        base = slugify(base) or "user"
+        username = base
+        if self.model.objects.filter(username__iexact=username).exists():
+            username = f"{base}_{uuid.uuid4().hex[:8]}"
+        return username
 
     def create_user(self, email=None, phone=None, password=None, **extra_fields):
         """

@@ -26,7 +26,6 @@ PROJECT_NAME = env("DJANGO_PROJECT_NAME", default="lead_generation")  # change i
 SECRET_KEY = env("SECRET_KEY")
 DEBUG = env.bool("DEBUG", default=False)
 
-# Do not use ["*"] in production; set explicit domains/ips. [web:156]
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 
 # Optional: if behind proxy/load balancer
@@ -50,7 +49,8 @@ INSTALLED_APPS = [
     "rest_framework_simplejwt",
     "drf_spectacular",
     "corsheaders",
-    
+    'storages',
+    'django.contrib.postgres', # For using PostgreSQL specific array fields and functionalities
     # "debug_toolbar",
 
     # user's installed apps
@@ -60,6 +60,7 @@ INSTALLED_APPS = [
     "leads",
     "jobs",
     "communication",
+    "candidates",
 ]
 
 AUTH_USER_MODEL = "authentication.User"
@@ -171,6 +172,8 @@ REST_FRAMEWORK = {
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=env.int("ACCESS_TOKEN_LIFETIME", default=30)),
     "REFRESH_TOKEN_LIFETIME": timedelta(minutes=env.int("REFRESH_TOKEN_LIFETIME", default=1440)),
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
 }
 
 SPECTACULAR_SETTINGS = {
@@ -209,6 +212,26 @@ STATICFILES_DIRS = [
 MEDIA_URL = "/media/"
 MEDIA_ROOT = os.path.join(BASE_DIR, "media")
 
+USE_S3 = env.bool("USE_S3")
+
+if USE_S3:
+    AWS_ACCESS_KEY_ID = env.str("AWS_ACCESS_KEY_ID")
+    AWS_SECRET_ACCESS_KEY = env.str("AWS_SECRET_ACCESS_KEY")
+    AWS_S3_REGION_NAME = env.str("AWS_S3_REGION_NAME")
+    AWS_STORAGE_BUCKET_NAME = env.str("AWS_STORAGE_BUCKET_NAME")
+    AWS_S3_CUSTOM_DOMAIN = "{0}.s3.amazonaws.com".format(AWS_STORAGE_BUCKET_NAME)
+
+    AWS_S3_OBJECT_PARAMETERS = {
+        "CacheControl": "max-age=86400",
+    }
+    PUBLIC_MEDIA_LOCATION = "media"
+    MEDIA_URL = f"https://{AWS_S3_CUSTOM_DOMAIN}/{PUBLIC_MEDIA_LOCATION}/"
+    DEFAULT_FILE_STORAGE = "storages.backends.s3boto3.S3Boto3Storage"
+else:
+    MEDIA_ROOT = os.path.join(BASE_DIR, "media").replace("\\", "/")
+    MEDIA_URL = "/media/"
+
+
 # ------------------------------------------------------------------------------
 # GeoIP / GeoLite2
 # ------------------------------------------------------------------------------
@@ -233,3 +256,45 @@ if not DEBUG:
     SECURE_HSTS_SECONDS = env.int("SECURE_HSTS_SECONDS", default=0)  
     SECURE_HSTS_INCLUDE_SUBDOMAINS = env.bool("SECURE_HSTS_INCLUDE_SUBDOMAINS", default=False)
     SECURE_HSTS_PRELOAD = env.bool("SECURE_HSTS_PRELOAD", default=False)
+
+
+
+
+EMAIL_BACKEND = env("EMAIL_BACKEND", default='django.core.mail.backends.smtp.EmailBackend')
+EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
+EMAIL_HOST = env("EMAIL_HOST")
+EMAIL_PORT = env("EMAIL_PORT")
+EMAIL_HOST_USER = env("EMAIL_HOST_USER")
+EMAIL_USERNAME = env("EMAIL_USERNAME")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD")
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL")
+
+# Social Authentication Settings
+GOOGLE_DEBUG_TOKEN_URL = env("GOOGLE_DEBUG_TOKEN_URL")
+GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID")
+GOOGLE_CLIENT_ID_ANDROID = env("GOOGLE_CLIENT_ID_ANDROID")
+GOOGLE_CLIENT_ID_IOS = env("GOOGLE_CLIENT_ID_IOS")
+GOOGLE_CLIENT_ID_WEB = env("GOOGLE_CLIENT_ID_WEB")
+
+
+FACEBOOK_USERINFO_URL = env("FACEBOOK_USERINFO_URL")
+FACEBOOK_DEBUG_TOKEN_URL = env("FACEBOOK_DEBUG_TOKEN_URL")
+FACEBOOK_APP_ID = env("FACEBOOK_APP_ID")
+FACEBOOK_APP_SECRET = env("FACEBOOK_APP_SECRET")
+
+LINKEDIN_CLIENT_ID = env("LINKEDIN_CLIENT_ID")
+LINKEDIN_CLIENT_SECRET = env("LINKEDIN_CLIENT_SECRET")
+LINKEDIN_DEBUG_TOKEN_URL = env("LINKEDIN_DEBUG_TOKEN_URL")
+LINKEDIN_USERINFO_URL = env("LINKEDIN_USERINFO_URL")
+
+
+# Microsoft Graph API Config
+AZURE_CLIENT_ID = env("AZURE_CLIENT_ID")
+AZURE_TENANT_ID = env("AZURE_TENANT_ID", default="consumers")  # Default to 'consumers' or use explicit Tenant ID
+AZURE_AUTHORITY = f"https://login.microsoftonline.com/{AZURE_TENANT_ID}"
+
+# Allowed Attachment Types
+ALLOWED_ATTACHMENT_TYPES = set(env.list("ALLOWED_ATTACHMENT_TYPES", default=[".pdf", ".csv", ".xlsx", ".xls", ".doc", ".docx"]))
+
+
+

@@ -38,9 +38,11 @@ urlpatterns = [
     path("schema/", SpectacularAPIView.as_view(), name="schema"),
     path("docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
     path("redocs/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),
-    # path('auth/', include('authentication.urls')),
-    # path('leads/', include('leads.urls')),
-    # path('jobs/', include('jobs.urls')),
+    path('auth/', include('authentication.urls')),
+    path('candidates/', include('candidates.urls')),
+    path('health/', health_check, name='health_check'),
+    path('leads/', include('leads.urls')),
+    path('jobs/', include('jobs.urls')),
     path('communication/', include('communication.urls')),
 ]
 

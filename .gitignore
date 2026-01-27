@@ -13,6 +13,10 @@ staticfiles/
 .env
 _env
 token_cache.json
+test_s3_upload.py
+find_chat_id.py
 
 # OS files
 .DS_Store
+auth_setup.py
+Archive.zip
