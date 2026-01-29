@@ -26,7 +26,7 @@ PROJECT_NAME = env("DJANGO_PROJECT_NAME", default="lead_generation")  # change i
 SECRET_KEY = env("SECRET_KEY")
 DEBUG = env.bool("DEBUG", default=False)
 
-ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
+ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1", "13.127.171.230"])
 
 # Optional: if behind proxy/load balancer
 USE_X_FORWARDED_HOST = env.bool("USE_X_FORWARDED_HOST", default=False)
