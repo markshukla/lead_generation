@@ -7,6 +7,10 @@ from .choices import CandidateSource, CandidateStatus
 @admin.register(Candidate)
 class CandidateAdmin(admin.ModelAdmin):
     list_display = [
+        "id",
+        "full_name",
+        "primary_email",
+        "current_title",
         'full_name',
         'primary_email',
         'current_title',

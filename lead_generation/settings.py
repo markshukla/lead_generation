@@ -36,7 +36,8 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 # Applications
 # ------------------------------------------------------------------------------
 INSTALLED_APPS = [
-    # Django
+    # Third-party (Admin theme)
+    "jazzmin",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -51,7 +52,7 @@ INSTALLED_APPS = [
     "corsheaders",
     'storages',
     'django.contrib.postgres', # For using PostgreSQL specific array fields and functionalities
-    # "debug_toolbar",
+    
 
     # user's installed apps
     "authentication",
@@ -61,6 +62,7 @@ INSTALLED_APPS = [
     "jobs",
     "communication",
     "candidates",
+    "notes"
 ]
 
 AUTH_USER_MODEL = "authentication.User"

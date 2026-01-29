@@ -12,7 +12,28 @@ from django.db.models import Q
     # User represents an internal EMPLOYEE. Recruiter, Admin, etc.
 
 class User(AbstractUser, BaseModel):
-    email = models.EmailField(max_length=50)
+    """
+    Represents a user in the system.
+
+    Inherits from `AbstractUser` to provide basic user functionality like passwords, permissions, and groups.
+    Inherits from `TimestampModel` to automatically track creation and modification times.
+
+    Fields:
+        - `email`: The user's email address (unique).
+        - `fmno`: The user's FMNO (optional).
+        - `person_details`: A foreign key relationship to the `PersonDetails` model, providing additional information about the user.
+        - `profile_picture`: A file field for the user's profile picture.
+
+    Settings:
+        - `USERNAME_FIELD`: Specifies that the email field is used as the username.
+        - `REQUIRED_FIELDS`: An empty list, indicating that no additional fields are required during user creation beyond the email and password.
+        - `objects`: Uses the custom `UserManager` for user management.
+
+    Meta:
+        - `db_table`: Specifies the database table name for the User model.
+    """
+    username = None
+    email = models.EmailField(max_length=50,null=True, blank=True, unique=True)
 
     role = models.CharField(
         max_length=20,
@@ -33,9 +54,9 @@ class User(AbstractUser, BaseModel):
     designation = models.CharField(max_length=100, null=True, blank=True)
     links = models.JSONField(null=True, blank=True)
 
-    # username + email login (username default; email via custom backend)
-    USERNAME_FIELD = "username"
-    REQUIRED_FIELDS = ["email"]
+    
+    USERNAME_FIELD = "email"
+    REQUIRED_FIELDS = []
 
     objects = UserManager()
     all_objects = BaseUserManager()

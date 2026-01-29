@@ -1,5 +1,8 @@
 import os    
 from core.validations import CustomValidationError
+import logging
+logger = logging.getLogger(__name__)
+
 
 def validate_confirm_password(data):
     """
@@ -25,47 +28,70 @@ def validate_confirm_password(data):
         raise CustomValidationError(
             {"message": "Password and Confirm Password do not match."}
         )
-    data.pop("confirm_password")
+    data.pop("confirm_password", None)
     return data
 
-def validate_email_or_phone_exist(data):
+
+
+# -----------------------
+# VALIDATORS
+# -----------------------
+
+def validate_email_or_phone_exist(data: dict) -> dict:
+    """
+    Ensures either email or phone is provided (but not both).
+    """
     email = data.get("email")
     phone = data.get("phone")
 
-    # Ensure either email or phone is provided, but not both
     if not email and not phone:
-        raise CustomValidationError({"message": "Either email or phone must be provided."})
+        raise CustomValidationError({"message": "Either email or phone is required."})
+
     if email and phone:
-        raise CustomValidationError(
-            {"message": "Provide only one of email or phone, not both."}
-        )
+        raise CustomValidationError({"message": "Provide only one of email or phone."})
 
     return data
 
-# Utility function to safely delete a file
-def safe_delete_file(file_field):
-    """
-    Safely delete a file from storage if it exists.
-    Works with both local and remote storage backends.
-    """
-    if file_field and file_field.name:
-        try:
-            file_field.storage.delete(file_field.name)
-        except Exception:
-            pass  # You can log the error if needed
-        
-def handle_file_field_update(instance, field_name, validated_data):
-    """
-    Handle updating a file field: if the field is in validated_data and set to null,
-    delete the existing file and clear the field.
-    
-    Args:
-        instance: The model instance (e.g., User).
-        field_name: The name of the file field (e.g., 'profile_picture').
-        validated_data: The validated data from the serializer.
-    """
-    if field_name in validated_data and validated_data[field_name] is None:
-        file_field = getattr(instance, field_name)
-        safe_delete_file(file_field)
-        setattr(instance, field_name, None)
 
+# -----------------------
+# FILE HELPERS
+# -----------------------
+
+def safe_delete_file(file_field) -> None:
+    """
+    Delete a stored file safely (local/S3/etc).
+    """
+    name = getattr(file_field, "name", None)
+    if not name:
+        return
+
+    try:
+        file_field.storage.delete(name)
+    except Exception:
+        # keeps traceback for debugging
+        logger.exception("File delete failed for %s", name)
+
+
+def handle_file_field_update(instance, field_name: str, validated_data: dict) -> None:
+    """
+    Generic handler for FileField/ImageField updates.
+
+    Behavior:
+    - If field not present in request: do nothing.
+    - If field is present and value is None: delete old file and clear field.
+    - If field is present and value is a new file: delete old file (if different) and set new.
+    """
+    if field_name not in validated_data:
+        return
+
+    old_file = getattr(instance, field_name, None)
+    new_file = validated_data.get(field_name)  
+
+    old_name = getattr(old_file, "name", None)
+    new_name = getattr(new_file, "name", None)
+
+    # delete old only if it exists and is different from new
+    if old_name and old_name != new_name:
+        safe_delete_file(old_file)
+
+    setattr(instance, field_name, new_file)

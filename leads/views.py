@@ -31,8 +31,10 @@ class LeadViewSet(PublicAPIMixin, viewsets.ModelViewSet):
         user = self.request.user
         if user.is_authenticated:
             return Lead.objects.filter(owner=user)
-        return Lead.objects.none()
-
+        # return Lead.objects.none()  # add this line in production
+        return Lead.objects.all()  # remove this line in production
+    
+    
     def get_serializer_class(self):
         if self.action == "list":
             return LeadListSerializer

@@ -2,47 +2,47 @@ from django.urls import path
 from authentication import views
 
 urlpatterns = [
-    # User Authentication and Token Management
-    path('login/', views.CustomTokenObtainPairView.as_view(), name='custom_token_obtain_pair'),
-    path("login/google",views.GoogleLoginAPIView.as_view(),name="google_auth_login_api",),
-    path("login/facebook",views.FacebookLoginAPIView.as_view(),name="facebook_auth_login_api",),
-    path("login/linkedin",views.LinkedinLoginAPIView.as_view(),name="linkedin_auth_login_api",),
-    path('logout/', views.CustomLogoutView.as_view(), name='logout'),
-    path('verify/', views.CustomTokenVerifyView.as_view(), name='token_verify'),
-    path('refresh/', views.CustomTokenRefreshView.as_view(), name='token_refresh'),
+    # Auth (JWT)
+    path("login/", views.CustomTokenObtainPairView.as_view(), name="auth-login"),
+    path("token/verify/", views.CustomTokenVerifyView.as_view(), name="auth-token-verify"),
+    path("token/refresh/", views.CustomTokenRefreshView.as_view(), name="auth-token-refresh"),
+    path("logout/", views.CustomLogoutView.as_view(), name="auth-logout"),
 
-    # User Registration
-    path("verify-email", views.GenerateEmailOTPAPIView.as_view(),name="verify-email",),
-    path("verify-phone", views.GeneratePhoneOTPAPIView.as_view(),name="verify-phone",),
-    path("verify-otp", views.VerifyOTPAPIView.as_view(),name="verify-otp",),
-    path("register", views.UserRegistrationAPIView.as_view(),name="user-register-api",),
+    # Social login
+    path("login/google/", views.GoogleLoginAPIView.as_view(), name="auth-login-google"),
+    path("login/facebook/", views.FacebookLoginAPIView.as_view(), name="auth-login-facebook"),
+    path("login/linkedin/", views.LinkedinLoginAPIView.as_view(), name="auth-login-linkedin"),
 
-    # User Profile and Activity
-    path('profile', views.ProfileListAPIView.as_view(), name='profile'),
-    path('profile/recent-activity', views.RecentActivityListAPIView.as_view(), name='profile-recent-activity'),
-    
-    # User reset password
-    path("password-reset/send-otp", views.PasswordResetSendOTPAPIView.as_view(), name="password-reset-send-otp"),
-    path("password-reset/verify-otp", views.PasswordResetVerifyOTPAPIView.as_view(), name="password-reset-verify-otp"),
-    path("password-reset/change-password", views.PasswordResetAPIView.as_view(), name="password-reset"),
-    
-    #Resend Otp Apis
-    path("password-reset/resend-otp", views.ResendPasswordResetOTPAPIView.as_view(), name="password-reset-resend-otp"),
-    path("resend-email-otp", views.ResendEmailOTPAPIView.as_view(), name="resend-email-otp"),
-    path("resend-phone-otp", views.ResendPhoneOTPAPIView.as_view(), name="resend-phone-otp"),
+    # OTP
+    path("otp/email/", views.GenerateEmailOTPAPIView.as_view(), name="otp-email"),
+    path("otp/phone/", views.GeneratePhoneOTPAPIView.as_view(), name="otp-phone"),
+    path("otp/verify/", views.VerifyOTPAPIView.as_view(), name="otp-verify"),
+    path("otp/resend/email/", views.ResendEmailOTPAPIView.as_view(), name="otp-resend-email"),
+    path("otp/resend/phone/", views.ResendPhoneOTPAPIView.as_view(), name="otp-resend-phone"),
 
-    # Profile Update APIs
-    path("profile/update-contact/send-otp", views.UpdateEmailRequestAPIView.as_view(), name="update-email-request"),
-    path("profile/update-contact/verify", views.UpdateEmailVerifyAPIView.as_view(), name="update-email-verify"),
-    path("profile/update-contact/update", views.UpdateProfileWithTokenAPIView.as_view(), name="update-profile-with-token"),
-    path("profile/update-password", views.UpdatePasswordAPIView.as_view(), name="update-password"),
-    path("profile/update-name", views.UpdateNameAPIView.as_view(), name="update-name"),
-    path("profile/update-picture", views.UpdateProfilePictureAPIView.as_view(), name="update-profile-picture"),
-    
-    # Account Deletion APIs
-    path("profile/delete-account/reason", views.DeleteAccountReasonAPIView.as_view(), name="delete-account-reason"),
-    path("profile/delete-account/phone-password", views.DeleteAccountPhonePasswordAPIView.as_view(), name="delete-account-phone-password"),
-    path("profile/delete-account/email-google", views.DeleteAccountEmailGoogleAPIView.as_view(), name="delete-account-email-google"),
+    # Registration
+    path("register/", views.UserRegistrationAPIView.as_view(), name="register"),
 
+    # Profile
+    path("profile/", views.ProfileListAPIView.as_view(), name="profile"),
+    path("profile/recent-activity/", views.RecentActivityListAPIView.as_view(), name="profile-recent-activity"),
+    path("profile/name/", views.UpdateNameAPIView.as_view(), name="profile-update-name"),
+    path("profile/picture/", views.UpdateProfilePictureAPIView.as_view(), name="profile-update-picture"),
+    path("profile/password/", views.UpdatePasswordAPIView.as_view(), name="profile-update-password"),
+
+    # Contact update (3-step)
+    path("profile/contact/send-otp/", views.UpdateEmailRequestAPIView.as_view(), name="profile-contact-send-otp"),
+    path("profile/contact/verify/", views.UpdateEmailVerifyAPIView.as_view(), name="profile-contact-verify"),
+    path("profile/contact/update/", views.UpdateProfileWithTokenAPIView.as_view(), name="profile-contact-update"),
+
+    # Password reset
+    path("password-reset/send-otp/", views.PasswordResetSendOTPAPIView.as_view(), name="password-reset-send-otp"),
+    path("password-reset/verify-otp/", views.PasswordResetVerifyOTPAPIView.as_view(), name="password-reset-verify-otp"),
+    path("password-reset/reset/", views.PasswordResetAPIView.as_view(), name="password-reset"),
+    path("password-reset/resend-otp/", views.ResendPasswordResetOTPAPIView.as_view(), name="password-reset-resend-otp"),
+
+    # Account deletion
+    path("account/delete/reason/", views.DeleteAccountReasonAPIView.as_view(), name="account-delete-reason"),
+    path("account/delete/phone-password/", views.DeleteAccountPhonePasswordAPIView.as_view(), name="account-delete-phone-password"),
+    path("account/delete/email-google/", views.DeleteAccountEmailGoogleAPIView.as_view(), name="account-delete-email-google"),
 ]
-
