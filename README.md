@@ -6,6 +6,7 @@ A Django-based Lead Generation platform with Outlook Email Sync, WhatsApp integr
 
 ## Project Structure
 
+```text
 lead_generation/
 ├── authentication/        # Auth, login, registration, JWT, Google auth
 ├── candidates/            # Candidate profiles & data
@@ -38,7 +39,6 @@ lead_generation/
 ├── test_s3_upload.py
 └── README.md
 
----
 
 ## Tech Stack
 
