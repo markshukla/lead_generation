@@ -51,7 +51,7 @@ class Notification(models.Model):
     read_at = models.DateTimeField(null=True, blank=True)
     sent_at = models.DateTimeField(null=True, blank=True)
     last_error = models.TextField(blank=True)
-
+    notification_key = models.CharField(max_length=255, blank=True, null=True, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     objects = NotificationQuerySet.as_manager()
@@ -64,12 +64,26 @@ class Notification(models.Model):
             models.Index(fields=["user", "-created_at"]),
         ]
 
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "channel", "notification_key"],
+                name="uniq_user_channel_notification_key",
+                condition=models.Q(notification_key__isnull=False),
+            )
+        ]
+
     def mark_as_read(self):
         """Mark this single notification as read."""
         if not self.read_at:
             self.read_at = timezone.now()
             self.status = NotificationStatus.READ
             self.save(update_fields=['read_at', 'status'])
+
+    def save(self, *args, **kwargs):
+        if self.notification_key == "":
+            self.notification_key = None
+        super().save(*args, **kwargs)
+
 
     def __str__(self):
         return f"{self.user} | {self.category} | {self.title}"

@@ -311,3 +311,9 @@ ALLOWED_ATTACHMENT_TYPES = set(env.list("ALLOWED_ATTACHMENT_TYPES", default=[".p
 # WHATSAPP_RETRY_STATUS_CODES = [int(x) for x in env.list("WHATSAPP_RETRY_STATUS_CODES", default=["429", "500", "502", "503", "504"])]
 
 
+NOTIFICATIONS = {
+    "EMAIL_ENABLED": env.bool("NOTIF_EMAIL_ENABLED", default=False),
+    "INAPP_ENABLED": env.bool("NOTIF_INAPP_ENABLED", default=True),
+    "DISPATCH_SYNC": env.bool("NOTIF_DISPATCH_SYNC", default=True),
+    "ENABLED_CHANNELS": env.list("NOTIF_ENABLED_CHANNELS", default=["in_app"]),
+}

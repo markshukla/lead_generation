@@ -1,38 +1,33 @@
 from rest_framework import serializers
-from .models import (
+
+from event_calendar.models import (
     CalendarEvent,
     CalendarEventRecipient,
     CalendarEventAttachment,
 )
-from event_calendar.services import (
+from event_calendar.services.events import (
     calendar_event_create,
     calendar_event_update,
     CalendarEventServiceError,
 )
 
 
-# -------------------------
-# Recipient
-# -------------------------
 class CalendarEventRecipientSerializer(serializers.ModelSerializer):
     class Meta:
         model = CalendarEventRecipient
         fields = ("id", "recipient_type", "user", "email")
+        read_only_fields = ("id",)
 
 
-# -------------------------
-# Attachment
-# -------------------------
 class CalendarEventAttachmentSerializer(serializers.ModelSerializer):
     class Meta:
         model = CalendarEventAttachment
         fields = ("id", "file", "original_name", "content_type", "size_bytes")
+        read_only_fields = ("id", "original_name", "content_type", "size_bytes")
 
 
-# -------------------------
-# Event
-# -------------------------
 class CalendarEventSerializer(serializers.ModelSerializer):
+    recipients = CalendarEventRecipientSerializer(many=True, required=False)
     attachments = CalendarEventAttachmentSerializer(many=True, required=False)
 
     class Meta:
@@ -48,33 +43,41 @@ class CalendarEventSerializer(serializers.ModelSerializer):
             "start_at",
             "end_at",
             "additional_info",
+            "recipients",
             "attachments",
         )
-        read_only_fields = ("created_by",)
+        read_only_fields = ("id", "created_by")
 
     def create(self, validated_data):
-        attachments = validated_data.pop("attachments", [])
+        """
+        Use the calendar_event_create service to create an event.
+        Automatically sets the requesting user as created_by.
+        """
         user = self.context["request"].user
 
         try:
             return calendar_event_create(
-                user=user,
-                event_data=validated_data,
-                attachments=attachments,
+                created_by=user,
+                data=validated_data,
             )
         except CalendarEventServiceError as e:
-            raise serializers.ValidationError(str(e))
+            raise serializers.ValidationError({"detail": str(e)})
 
     def update(self, instance, validated_data):
-        attachments = validated_data.pop("attachments", None)
-        user = self.context["request"].user
-
+        """
+        Use the calendar_event_update service to update the event.
+        """
         try:
             return calendar_event_update(
-                event=instance,
-                user=user,
-                event_data=validated_data,
-                attachments=attachments,
+                instance=instance,
+                data=validated_data,
             )
         except CalendarEventServiceError as e:
-            raise serializers.ValidationError(str(e))
+            raise serializers.ValidationError({"detail": str(e)})
+
+    def validate(self, attrs):
+        start = attrs.get("start_at", getattr(self.instance, "start_at", None))
+        end = attrs.get("end_at", getattr(self.instance, "end_at", None))
+        if start and end and start > end:
+            raise serializers.ValidationError("Event start time must be before end time.")
+        return attrs

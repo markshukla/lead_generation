@@ -1,12 +1,11 @@
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from notifications.models import Notification
 from .serializers import (
     NotificationListSerializer,
     NotificationBulkActionSerializer,
 )
-from .services import (
+from notifications.services.helpers import (
     get_user_notifications,
     mark_all_as_read,
     unread_count,
@@ -45,7 +44,7 @@ class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
         ids = serializer.validated_data.get("ids")
 
         if ids:
-            from .services import mark_selected_as_read
+            from notifications.services.helpers import mark_selected_as_read
             updated = mark_selected_as_read(request.user, ids)
         else:
             updated = mark_all_as_read(request.user)

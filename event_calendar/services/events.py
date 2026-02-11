@@ -12,33 +12,28 @@ class CalendarEventServiceError(Exception):
     pass
 
 
-def _validate_target(*, lead, candidate, target_type):
+def _validate_target(*, lead, candidate, entity_type) -> None:
     """
-    Ensure exactly one target is set and matches target_type.
+    Ensure exactly one target is set and matches entity_type.
     """
-
     if (lead is None and candidate is None) or (lead and candidate):
         raise CalendarEventServiceError(
             "Exactly one of `lead` or `candidate` must be provided."
         )
 
-    if target_type == EventEntityType.LEAD and not lead:
+    if entity_type == EventEntityType.LEAD and not lead:
         raise CalendarEventServiceError(
-            "target_type=LEAD requires `lead` to be set."
+            "entity_type=LEAD requires `lead` to be set."
         )
 
-    if target_type == EventEntityType.CANDIDATE and not candidate:
+    if entity_type == EventEntityType.CANDIDATE and not candidate:
         raise CalendarEventServiceError(
-            "target_type=CANDIDATE requires `candidate` to be set."
+            "entity_type=CANDIDATE requires `candidate` to be set."
         )
 
 
 @transaction.atomic
 def calendar_event_create(*, created_by, data: dict) -> CalendarEvent:
-    """
-    Create calendar event with recipients & attachments in a single transaction.
-    """
-
     if not data:
         raise CalendarEventServiceError("No data provided to create event.")
 
@@ -48,12 +43,12 @@ def calendar_event_create(*, created_by, data: dict) -> CalendarEvent:
     _validate_target(
         lead=data.get("lead"),
         candidate=data.get("candidate"),
-        target_type=data.get("target_type"),
+        entity_type=data.get("entity_type"),
     )
 
     event = CalendarEvent.objects.create(
         created_by=created_by,
-        **data
+        **data,
     )
 
     if recipients:
@@ -67,10 +62,6 @@ def calendar_event_create(*, created_by, data: dict) -> CalendarEvent:
 
 @transaction.atomic
 def calendar_event_update(*, instance: CalendarEvent, data: dict) -> CalendarEvent:
-    """
-    Update calendar event safely with validation.
-    """
-
     if not data:
         raise CalendarEventServiceError("No data provided to update event.")
 
@@ -79,12 +70,12 @@ def calendar_event_update(*, instance: CalendarEvent, data: dict) -> CalendarEve
 
     lead = data.get("lead", instance.lead)
     candidate = data.get("candidate", instance.candidate)
-    target_type = data.get("target_type", instance.target_type)
+    entity_type = data.get("entity_type", instance.entity_type)
 
     _validate_target(
         lead=lead,
         candidate=candidate,
-        target_type=target_type,
+        entity_type=entity_type,
     )
 
     for attr, value in data.items():
