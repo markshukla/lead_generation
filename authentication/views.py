@@ -12,6 +12,7 @@ from rest_framework_simplejwt.views import TokenRefreshView, TokenVerifyView
 
 from authentication import api_descriptions, serializers, services, models
 from drf_spectacular.utils import extend_schema_view, extend_schema
+from core import custom_pagination, mixins
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +53,7 @@ class BaseLoginAPIView(generics.CreateAPIView):
     """
 
     permission_classes = [AllowAny]
-    serializer_class = None  # must be set in subclass
+    serializer_class = None  
 
     def create(self, request, *args, **kwargs):
         ser = self.get_serializer(data=request.data, context={"request": request})
@@ -241,7 +242,7 @@ class ProfileListAPIView(generics.RetrieveUpdateAPIView):
     POST: treated as PATCH (backward compatibility).
     """
 
-    permission_classes = [IsAuthenticated]
+    pegination_class = custom_pagination.CustomPagination
     serializer_class = serializers.PersonalInfoSerializer
 
     def get_object(self):
@@ -255,9 +256,9 @@ class ProfileListAPIView(generics.RetrieveUpdateAPIView):
     get=extend_schema(**api_descriptions.RECENT_ACTIVITY_DESCRIPTION),
 )
 class RecentActivityListAPIView(generics.ListAPIView):
-    permission_classes = [IsAuthenticated]
+   
     serializer_class = serializers.SessionSerializer
-    pagination_class = None
+    pagination_class = custom_pagination.CustomPagination
 
     def get_queryset(self):
         return (
@@ -267,7 +268,6 @@ class RecentActivityListAPIView(generics.ListAPIView):
         )
 
     def list(self, request, *args, **kwargs):
-        # DRF returns a list when pagination is disabled; wrap it in an object
         response = super().list(request, *args, **kwargs)
 
         user_id = request.user.id
@@ -297,8 +297,7 @@ class RecentActivityListAPIView(generics.ListAPIView):
 @extend_schema_view(
     post=extend_schema(**api_descriptions.PASSWORD_RESET_SEND_OTP_DESCRIPTION),
 )
-class PasswordResetSendOTPAPIView(generics.CreateAPIView):
-    permission_classes = [AllowAny]
+class PasswordResetSendOTPAPIView(mixins.PublicAPIMixin, generics.CreateAPIView):
     serializer_class = serializers.PasswordResetSendOTPSerializer
 
     def create(self, request, *args, **kwargs):
@@ -311,8 +310,7 @@ class PasswordResetSendOTPAPIView(generics.CreateAPIView):
 @extend_schema_view(
     post=extend_schema(**api_descriptions.PASSWORD_RESET_VERIFY_OTP_DESCRIPTION),
 )
-class PasswordResetVerifyOTPAPIView(generics.CreateAPIView):
-    permission_classes = [AllowAny]
+class PasswordResetVerifyOTPAPIView(mixins.PublicAPIMixin, generics.CreateAPIView):
     serializer_class = serializers.PasswordResetVerifyOTPSerializer
 
     def create(self, request, *args, **kwargs):
@@ -325,8 +323,7 @@ class PasswordResetVerifyOTPAPIView(generics.CreateAPIView):
 @extend_schema_view(
     post=extend_schema(**api_descriptions.PASSWORD_RESET_DESCRIPTION),
 )
-class PasswordResetAPIView(generics.CreateAPIView):
-    permission_classes = [AllowAny]
+class PasswordResetAPIView(mixins.PublicAPIMixin, generics.CreateAPIView):
     serializer_class = serializers.PasswordResetSerializer
 
     def create(self, request, *args, **kwargs):
@@ -354,7 +351,6 @@ class ResendPasswordResetOTPAPIView(PasswordResetSendOTPAPIView):
 class UpdateEmailRequestAPIView(generics.CreateAPIView):
     """Step 1: send OTP to new email OR new phone (auto-detect by input)."""
 
-    permission_classes = [IsAuthenticated]
     serializer_class = serializers.UpdateContactRequestSerializer
 
     def create(self, request, *args, **kwargs):
@@ -370,7 +366,7 @@ class UpdateEmailRequestAPIView(generics.CreateAPIView):
 class UpdateEmailVerifyAPIView(generics.CreateAPIView):
     """Step 2: verify OTP -> returns temp token."""
 
-    permission_classes = [IsAuthenticated]
+
     serializer_class = serializers.UpdateContactVerifySerializer
 
     def create(self, request, *args, **kwargs):
@@ -386,7 +382,6 @@ class UpdateEmailVerifyAPIView(generics.CreateAPIView):
 class UpdateProfileWithTokenAPIView(generics.CreateAPIView):
     """Step 3: consume token and update email/phone."""
 
-    permission_classes = [IsAuthenticated]
     serializer_class = serializers.UpdateContactWithTokenSerializer
 
     def create(self, request, *args, **kwargs):
@@ -405,7 +400,6 @@ class UpdateProfileWithTokenAPIView(generics.CreateAPIView):
     post=extend_schema(**api_descriptions.UPDATE_PASSWORD_DESCRIPTION),
 )
 class UpdatePasswordAPIView(generics.GenericAPIView):
-    permission_classes = [IsAuthenticated]
     serializer_class = serializers.UpdatePasswordSerializer
 
     def post(self, request, *args, **kwargs):
@@ -424,7 +418,6 @@ class UpdatePasswordAPIView(generics.GenericAPIView):
     post=extend_schema(**api_descriptions.DELETE_ACCOUNT_REASON_DESCRIPTION),
 )
 class DeleteAccountReasonAPIView(generics.CreateAPIView):
-    permission_classes = [IsAuthenticated]
     serializer_class = serializers.DeleteAccountReasonSerializer
 
     def create(self, request, *args, **kwargs):
@@ -438,7 +431,7 @@ class DeleteAccountReasonAPIView(generics.CreateAPIView):
     post=extend_schema(**api_descriptions.DELETE_ACCOUNT_PHONE_PASSWORD_DESCRIPTION),
 )
 class DeleteAccountPhonePasswordAPIView(generics.CreateAPIView):
-    permission_classes = [IsAuthenticated]
+    
     serializer_class = serializers.DeleteAccountPhonePasswordSerializer
 
     def create(self, request, *args, **kwargs):
@@ -452,7 +445,7 @@ class DeleteAccountPhonePasswordAPIView(generics.CreateAPIView):
     post=extend_schema(**api_descriptions.DELETE_ACCOUNT_EMAIL_GOOGLE_DESCRIPTION),
 )
 class DeleteAccountEmailGoogleAPIView(generics.CreateAPIView):
-    permission_classes = [IsAuthenticated]
+    
     serializer_class = serializers.DeleteAccountEmailGoogleSerializer
 
     def create(self, request, *args, **kwargs):
@@ -471,13 +464,12 @@ class DeleteAccountEmailGoogleAPIView(generics.CreateAPIView):
     patch=extend_schema(**api_descriptions.UPDATE_NAME_DESCRIPTION),
 )
 class UpdateNameAPIView(generics.GenericAPIView):
-    permission_classes = [IsAuthenticated]
+    
     serializer_class = serializers.UpdateNameSerializer
 
     def patch(self, request, *args, **kwargs):
         ser = self.get_serializer(data=request.data, context={"request": request})
         ser.is_valid(raise_exception=True)
-        # serializer returns Response already (as per your current design)
         return ser.update_name()
 
 
@@ -485,13 +477,13 @@ class UpdateNameAPIView(generics.GenericAPIView):
     patch=extend_schema(**api_descriptions.UPDATE_PROFILE_PICTURE_DESCRIPTION),
 )
 class UpdateProfilePictureAPIView(generics.GenericAPIView):
-    permission_classes = [IsAuthenticated]
+  
     serializer_class = serializers.UpdateProfilePictureSerializer
 
     def patch(self, request, *args, **kwargs):
         data = request.data.copy()
 
-        # Backward-compatible cleanup for clients sending "null" as a string
+        
         if "profile_picture" in data:
             val = data.get("profile_picture")
             if val is not None:

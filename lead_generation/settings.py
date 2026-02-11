@@ -16,7 +16,7 @@ env = environ.Env(
 )
 
 # load env file: BASE_DIR/_env
-environ.Env.read_env(os.path.join(BASE_DIR, "_env"))
+environ.Env.read_env(os.path.join(BASE_DIR, ".env"))
 
 PROJECT_NAME = env("DJANGO_PROJECT_NAME", default="lead_generation")  # change if needed
 
@@ -62,7 +62,10 @@ INSTALLED_APPS = [
     "jobs",
     "communication",
     "candidates",
-    "notes"
+    "notes",
+    "event_calendar",
+    "notifications",
+    "whatsapp",
 ]
 
 AUTH_USER_MODEL = "authentication.User"
@@ -298,5 +301,13 @@ AZURE_AUTHORITY = f"https://login.microsoftonline.com/{AZURE_TENANT_ID}"
 # Allowed Attachment Types
 ALLOWED_ATTACHMENT_TYPES = set(env.list("ALLOWED_ATTACHMENT_TYPES", default=[".pdf", ".csv", ".xlsx", ".xls", ".doc", ".docx"]))
 
+
+# Whatsapp API Configurations
+# WHATSAPP_GRAPH_API_VERSION = env("WHATSAPP_GRAPH_API_VERSION", default="v19.0")
+# WHATSAPP_GRAPH_API_BASE = env("WHATSAPP_GRAPH_API_BASE", default="https://graph.facebook.com")
+# WHATSAPP_REQUEST_TIMEOUT = env.int("WHATSAPP_REQUEST_TIMEOUT", default=15)
+# WHATSAPP_MAX_RETRIES = env.int("WHATSAPP_MAX_RETRIES", default=3)
+# WHATSAPP_BACKOFF_FACTOR = env.float("WHATSAPP_BACKOFF_FACTOR", default=0.5)
+# WHATSAPP_RETRY_STATUS_CODES = [int(x) for x in env.list("WHATSAPP_RETRY_STATUS_CODES", default=["429", "500", "502", "503", "504"])]
 
 

@@ -3,44 +3,44 @@ from communication.serializers import EmailLogSerializer
 
 EMAIL_LOG_VIEWSET_SCHEMA = {
     "list": extend_schema(
-        tags=["Email Logs"],
+        tags=["Outlook Email Logs"],
         summary="List email logs",
         description="Returns paginated list of email logs ordered by sent_at desc.",
         responses={200: EmailLogSerializer(many=True)},
     ),
     "retrieve": extend_schema(
-        tags=["Email Logs"],
+        tags=["Outlook Email Logs"],
         summary="Retrieve email log",
         description="Retrieve a single email log by id.",
         responses={200: EmailLogSerializer},
     ),
     "create": extend_schema(
-        tags=["Email Logs"],
+        tags=["Outlook Email Logs"],
         summary="Create email log",
         description="Create a new email log record.",
         request=EmailLogSerializer,
         responses={201: EmailLogSerializer},
     ),
     "update": extend_schema(
-        tags=["Email Logs"],
+        tags=["Outlook Email Logs"],
         summary="Update email log (PUT)",
         request=EmailLogSerializer,
         responses={200: EmailLogSerializer},
     ),
     "partial_update": extend_schema(
-        tags=["Email Logs"],
+        tags=["Outlook Email Logs"],
         summary="Update email log (PATCH)",
         request=EmailLogSerializer,
         responses={200: EmailLogSerializer},
     ),
     "destroy": extend_schema(
-        tags=["Email Logs"],
+        tags=["Outlook Email Logs"],
         summary="Delete email log",
         description="Deletes an email log by id.",
         responses={204: None},
     ),
     "sync": extend_schema(
-        tags=["Email Sync"],
+        tags=["Outlook Email Sync"],
         summary="Sync inbox emails from Microsoft Graph",
         description=(
             "Fetches emails from a folder (default: Inbox) and saves new emails into DB. "
@@ -67,7 +67,7 @@ EMAIL_LOG_VIEWSET_SCHEMA = {
         },
     ),
     "sync_sent": extend_schema(
-        tags=["Email Sync"],
+        tags=["Outlook Email Sync"],
         summary="Sync SentItems emails from Microsoft Graph",
         description="Fetches emails from SentItems and saves new emails into DB.",
         request={

@@ -72,3 +72,12 @@ class DirectionChoice(models.TextChoices):
     OUTBOUND = 'outbound', 'Outbound (Sent to Client/Market)'
 
 
+
+class MsgDeliveryStatus(models.TextChoices):
+    """
+    Delivery status for OUTBOUND messages (from statuses webhook). [web:548]
+    """
+    SENT = "sent", ("Sent")
+    DELIVERED = "delivered", ("Delivered")
+    READ = "read", ("Read")
+    FAILED = "failed", ("Failed")

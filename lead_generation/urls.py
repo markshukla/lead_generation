@@ -45,6 +45,9 @@ urlpatterns = [
     path('jobs/', include('jobs.urls')),
     path('communication/', include('communication.urls')),
     path('notes/', include('notes.urls')),
+    path('event-calendar/', include('event_calendar.urls')),
+    path('notifications/', include('notifications.urls')),
+     path("", include("whatsapp.urls")),
 ]
 
 urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)

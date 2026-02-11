@@ -13,10 +13,12 @@ from communication.serializers import (
     LinkedInRawDataDetailSerializer,
     EmailLogSerializer,
 )
+from core import custom_pagination, mixins as core_mixins
+
 
 
 @extend_schema_view(**api_descriptions.EMAIL_LOG_VIEWSET_SCHEMA)
-class EmailLogViewSet(mixins.ListModelMixin,      # GET (List)
+class EmailLogViewSet(core_mixins.PublicAPIMixin, mixins.ListModelMixin,      # GET (List)
                       mixins.RetrieveModelMixin,  # GET (Detail)
                       mixins.CreateModelMixin,    # POST (Create)
                       mixins.UpdateModelMixin,    # PATCH/PUT (Update)
@@ -28,7 +30,7 @@ class EmailLogViewSet(mixins.ListModelMixin,      # GET (List)
     """
     queryset = EmailLog.objects.all().order_by('-sent_at')
     serializer_class = EmailLogSerializer
-    permission_classes = [AllowAny]
+    pagination_class = custom_pagination.CustomPagination
 
     def get_permissions(self):
         """Allow any for now (as per your code), customize later if needed."""
@@ -67,9 +69,10 @@ class EmailLogViewSet(mixins.ListModelMixin,      # GET (List)
 
 
 @extend_schema_view(**api_descriptions.LINKEDIN_SCHEMA)
-class LinkedInRawDataViewSet(ModelViewSet):
+class LinkedInRawDataViewSet(core_mixins.PublicAPIMixin, ModelViewSet):
     queryset = LinkedInRawData.objects.all()
-    permission_classes = [AllowAny]
+    pagination_class = custom_pagination.CustomPagination
+    
     def get_serializer_class(self):
         if self.action == "list":
             return LinkedInRawDataListSerializer
