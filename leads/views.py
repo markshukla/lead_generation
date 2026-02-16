@@ -1,5 +1,5 @@
 from rest_framework import viewsets
-from core.mixins import PublicAPIMixin
+# from core.mixins import PublicAPIMixin
 from .models import Lead
 from .serializers import (
     LeadListSerializer,
@@ -24,15 +24,15 @@ from .api_descriptions import (
     partial_update=extend_schema(**LeadViewSet_id_PATCH),
     destroy=extend_schema(**LeadViewSet_id_DELETE),
 )
-class LeadViewSet(PublicAPIMixin, viewsets.ModelViewSet):
+class LeadViewSet(viewsets.ModelViewSet):
     queryset = Lead.objects.all()
     
     def get_queryset(self):
         user = self.request.user
         if user.is_authenticated:
             return Lead.objects.filter(owner=user)
-        # return Lead.objects.none()  # add this line in production
-        return Lead.objects.all()  # remove this line in production
+        return Lead.objects.none()  
+       
     
     
     def get_serializer_class(self):
