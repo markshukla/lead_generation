@@ -80,8 +80,9 @@ cd lead_generation
 Quick Start (Local Development)
 
 1. Create & Activate Virtual Environment
-python3 -m venv venv
+python -m venv .venv
 source venv/bin/activate   # Windows: venv\Scripts\activate
+python.exe -m pip install --upgrade pip
 
 2. Install Dependencies
 pip install -r requirements.txt
@@ -104,8 +105,8 @@ DATABASE_URL=sqlite:///db.sqlite3
 Make sure .env is added to .gitignore.
 
 4. Run Database Migrations
-
 python manage.py migrate
+
 5. Create Superuser
 python manage.py createsuperuser
 
@@ -114,5 +115,7 @@ python manage.py runserver
 Server will be available at:
 
 http://127.0.0.1:8000/
+Docs Panel
+http://127.0.0.1:8000/docs/
 Admin Panel
 http://127.0.0.1:8000/admin/
