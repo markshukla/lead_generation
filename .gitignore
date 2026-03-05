@@ -12,6 +12,7 @@ staticfiles/
 
 # Env & secrets
 .env
+.env.prod
 _env
 token_cache.json
 test_s3_upload.py
@@ -21,3 +22,10 @@ find_chat_id.py
 .DS_Store
 auth_setup.py
 Archive.zip
+#test coverage
+.coverage
+.pytest_cache/
+
+# Logs
+logs/
+test_logging.py
