@@ -1,0 +1,66 @@
+"""
+JobDescription Model
+====================
+A Job Description linked to a Lead (client).
+"""
+
+from django.db import models
+
+from core import enums
+from core.models import BaseModel
+
+
+class JobDescription(BaseModel):
+    """
+    Represents a job opening associated with a lead (client company).
+
+    Fields:
+      - lead              : the client lead this job is for
+      - client_job_id     : client's internal job reference
+      - designations      : client-facing and market-facing titles
+      - salary            : min/max + currency
+      - experience        : min/max years
+      - job_location      : location string
+      - job_type          : full-time / part-time / contract etc. (from enums)
+      - jd_description    : optional uploaded JD file
+    """
+
+    lead = models.ForeignKey(
+        "leads.Lead",
+        on_delete=models.CASCADE,
+        related_name="jobs",
+        help_text="The Lead (client) offering this job.",
+    )
+
+    client_job_id           = models.IntegerField(null=True, blank=True, help_text="The client's internal ID for this requisition.")
+    client_job_designation  = models.CharField(max_length=100, null=True, blank=True, help_text="The exact title the client uses.")
+    market_job_designation  = models.CharField(max_length=100, null=True, blank=True, help_text="The simplified title for market understanding.")
+
+    salary_min      = models.PositiveIntegerField(null=True, blank=True, help_text="Minimum salary boundary.")
+    salary_max      = models.PositiveIntegerField(null=True, blank=True, help_text="Maximum salary boundary.")
+    salary_currency = models.CharField(max_length=10, null=True, blank=True, help_text="Currency code (e.g. USD, INR).")
+
+    experience_min  = models.PositiveIntegerField(null=True, blank=True, help_text="Minimum years of experience required.")
+    experience_max  = models.PositiveIntegerField(null=True, blank=True, help_text="Maximum years of experience permitted.")
+
+    job_location    = models.CharField(max_length=100, null=True, blank=True, help_text="Physical location or 'Remote'.")
+    job_type        = models.CharField(
+        max_length=20,
+        choices=enums.JobTypeChoice.choices,
+        default=enums.JobTypeChoice.FULL_TIME,
+        help_text="Employment arrangement (Full Time, Contract, etc).",
+    )
+
+    jd_description  = models.FileField(
+        upload_to="jd_descriptions/",
+        null=True,
+        blank=True,
+        help_text="Original Job Description file upload.",
+    )
+
+    class Meta:
+        db_table       = "job_descriptions"
+        unique_together = [("lead", "client_job_id")]
+
+    def __str__(self) -> str:
+        return self.client_job_designation or self.market_job_designation or "Job"

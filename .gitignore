@@ -2,17 +2,20 @@
 venv/
 .venv/
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
 
 # Django
+*.sqlite3
 db.sqlite3
 media/
 staticfiles/
-
+static/
 
 # Env & secrets
 .env
-.env.prod
+.env.*
+!.env.example
 _env
 token_cache.json
 test_s3_upload.py
@@ -20,12 +23,38 @@ find_chat_id.py
 
 # OS files
 .DS_Store
-auth_setup.py
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
 Archive.zip
-#test coverage
+
+# Tests & Coverage
 .coverage
+.coveragerc
+htmlcov/
 .pytest_cache/
+pytest.ini
+test_logging.py
 
 # Logs
 logs/
-test_logging.py
+*.log
+
+# IDEs and Editors
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Schema and Generated API Docs
+schema.dbml
+schema_api_docs.json
+_api_docs.json
+_api_docs.md
+_api_docs.html
+
+# Setup Scripts
+auth_setup.py

@@ -53,13 +53,19 @@ class JobTypeChoice(models.TextChoices):
 
 class EmailStatusChoice(models.TextChoices):
     """
-    Single-column Email Workflow for Recruitment Automation
+    Email workflow states for recruitment automation.
+
+    UNREVIEWED   → new email, pending review
+    ACTION       → admin trigger: auto-create Lead on save
+    NOT_ACTIONED → relevant but Lead not yet created (needs follow-up)
+    CLOSED       → completed or ignored, no further action needed
     """
 
-    UNREVIEWED = 'unreviewed', 'Unreviewed'
-    ACTION = 'action', 'Action Required (Create / Follow-up)'
-    CLOSED = 'closed', 'Closed / Ignored'
- 
+    UNREVIEWED   = "unreviewed",   "Unreviewed"
+    ACTION       = "action",       "Action Required (Create Lead)"
+    NOT_ACTIONED = "not_actioned", "Not Yet Actioned (Follow-up)"
+    CLOSED       = "closed",       "Closed / Ignored"
+
 
 
 class DirectionChoice(models.TextChoices):
@@ -70,6 +76,15 @@ class DirectionChoice(models.TextChoices):
     """
     INBOUND = 'inbound', 'Inbound (Received from Client/Market)'
     OUTBOUND = 'outbound', 'Outbound (Sent to Client/Market)'
+
+
+class EmailProviderChoice(models.TextChoices):
+    """
+    Identifies which email provider synchronized this email.
+    """
+    GENERIC = "generic", "Generic / Default"
+    GMAIL = "gmail", "Google Workspace / Gmail"
+    OUTLOOK = "outlook", "Microsoft Outlook"
 
 
 

@@ -1,0 +1,11 @@
+-r base.txt
+
+# =========================================================
+# Development & Testing Tools
+# =========================================================
+django-debug-toolbar==4.4.6        # Debugging tool (only in dev)
+pytest==8.0.0                      # Better testing framework
+pytest-django==4.8.0               # Pytest integration with Django
+coverage>=7.10.6                    # Test coverage reporting
+pytest-cov==7.0.0
+factory_boy==3.3.0

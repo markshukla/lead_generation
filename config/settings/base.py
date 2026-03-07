@@ -1,0 +1,406 @@
+"""
+Django base settings for lead_generation project.
+These settings are shared across all environments (dev, prod, etc.).
+Environment-specific overrides live in dev.py / prod.py.
+"""
+
+from pathlib import Path
+import os
+from datetime import timedelta
+import environ
+
+# ------------------------------------------------------------------------------
+# Paths / env
+# ------------------------------------------------------------------------------
+BASE_DIR = Path(__file__).resolve().parent.parent.parent  # project root
+env = environ.Env(
+    DEBUG=(bool, False),
+)
+
+environ.Env.read_env(os.path.join(BASE_DIR, ".env"))
+
+PROJECT_NAME = env("DJANGO_PROJECT_NAME", default="lead_generation")
+
+# ------------------------------------------------------------------------------
+# Core security
+# ------------------------------------------------------------------------------
+SECRET_KEY = env("SECRET_KEY")
+DEBUG = env.bool("DEBUG", default=False)
+
+ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1", "13.127.171.230"])
+
+USE_X_FORWARDED_HOST = env.bool("USE_X_FORWARDED_HOST", default=False)
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+# ------------------------------------------------------------------------------
+# Applications
+# ------------------------------------------------------------------------------
+INSTALLED_APPS = [
+    # Third-party (Admin theme)
+    "jazzmin",
+    "django.contrib.admin",
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
+
+    # Third-party
+    "rest_framework",
+    "rest_framework_simplejwt",
+    "rest_framework_simplejwt.token_blacklist",
+    "drf_spectacular",
+    "corsheaders",
+    "storages",
+    "django.contrib.postgres",
+
+    # Root-level shared apps
+    "core",
+    "softdelete",
+    "master",
+
+    # apps/ feature apps
+    "apps.authentication",
+    "apps.leads",
+    "apps.jobs",
+    "apps.email_sync",
+    "apps.candidates",
+    "apps.notes",
+    "apps.event_calendar",
+    "apps.notifications",
+    "apps.companies",
+]
+
+AUTH_USER_MODEL = "authentication.User"
+
+# ------------------------------------------------------------------------------
+# Middleware
+# ------------------------------------------------------------------------------
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
+    "core.middleware.request_logging.RequestLoggingMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "apps.companies.middleware.CompanyContextMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+]
+
+INTERNAL_IPS = env.list("INTERNAL_IPS", default=["127.0.0.1"])
+
+# ------------------------------------------------------------------------------
+# URLs / WSGI / ASGI
+# ------------------------------------------------------------------------------
+ROOT_URLCONF = "config.settings.urls"
+WSGI_APPLICATION = "config.settings.wsgi.application"
+
+# ------------------------------------------------------------------------------
+# Templates
+# ------------------------------------------------------------------------------
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [os.path.join(BASE_DIR, "templates")],
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.debug",
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
+            ],
+        },
+    },
+]
+
+# ------------------------------------------------------------------------------
+# Database
+# ------------------------------------------------------------------------------
+DATABASE_URL = env("DATABASE_URL", default=None)
+
+if DATABASE_URL:
+    DATABASES = {"default": env.db("DATABASE_URL")}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql_psycopg2",
+            "NAME": env.str("DATABASE_NAME", default="postgres"),
+            "USER": env.str("DATABASE_USER", default="postgres"),
+            "PASSWORD": env.str("DATABASE_PASSWORD", default=""),
+            "HOST": env.str("DATABASE_HOST", default="127.0.0.1"),
+            "PORT": env.int("DATABASE_PORT", default=5432),
+        }
+    }
+
+# ------------------------------------------------------------------------------
+# Password validation
+# ------------------------------------------------------------------------------
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+]
+
+# ------------------------------------------------------------------------------
+# DRF / JWT
+# ------------------------------------------------------------------------------
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": (
+        "rest_framework_simplejwt.authentication.JWTAuthentication",
+    ),
+    "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
+    "PAGE_SIZE": env.int("PAGE_SIZE", default=10),
+}
+
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=env.int("ACCESS_TOKEN_LIFETIME", default=30)),
+    "REFRESH_TOKEN_LIFETIME": timedelta(minutes=env.int("REFRESH_TOKEN_LIFETIME", default=1440)),
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
+    "UPDATE_LAST_LOGIN": False,
+    "ALGORITHM": "HS256",
+}
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": env("API_TITLE", default="Lead Generation (CRM)"),
+    "DESCRIPTION": env("API_DESCRIPTION", default="All APIs Documentation"),
+    "VERSION": env("API_VERSION", default="1.0.0"),
+    "SERVE_INCLUDE_SCHEMA": False,
+    "SCHEMA_PATH_PREFIX": r"/api/",
+}
+
+# ------------------------------------------------------------------------------
+# CORS
+# ------------------------------------------------------------------------------
+CORS_ORIGIN_ALLOW_ALL = env.bool("CORS_ORIGIN_ALLOW_ALL", default=DEBUG)
+CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
+
+# ------------------------------------------------------------------------------
+# Internationalization
+# ------------------------------------------------------------------------------
+LANGUAGE_CODE = "en-us"
+TIME_ZONE = env("TIME_ZONE", default="UTC")
+USE_I18N = True
+USE_TZ = True
+
+# ------------------------------------------------------------------------------
+# Static / Media
+# ------------------------------------------------------------------------------
+STATIC_URL = "/static/"
+STATIC_ROOT = os.path.join(BASE_DIR, "staticfiles")
+
+STATICFILES_DIRS = [
+    os.path.join(BASE_DIR, "static"),
+]
+
+MEDIA_URL = "/media/"
+MEDIA_ROOT = os.path.join(BASE_DIR, "media")
+
+USE_S3 = env.bool("USE_S3", default=False)
+
+if USE_S3:
+    AWS_ACCESS_KEY_ID = env.str("AWS_ACCESS_KEY_ID")
+    AWS_SECRET_ACCESS_KEY = env.str("AWS_SECRET_ACCESS_KEY")
+    AWS_S3_REGION_NAME = env.str("AWS_S3_REGION_NAME")
+    AWS_STORAGE_BUCKET_NAME = env.str("AWS_STORAGE_BUCKET_NAME")
+    AWS_S3_CUSTOM_DOMAIN = "{0}.s3.amazonaws.com".format(AWS_STORAGE_BUCKET_NAME)
+    AWS_S3_OBJECT_PARAMETERS = {
+        "CacheControl": "max-age=86400",
+    }
+    PUBLIC_MEDIA_LOCATION = "media"
+    MEDIA_URL = f"https://{AWS_S3_CUSTOM_DOMAIN}/{PUBLIC_MEDIA_LOCATION}/"
+    DEFAULT_FILE_STORAGE = "storages.backends.s3boto3.S3Boto3Storage"
+else:
+    MEDIA_ROOT = os.path.join(BASE_DIR, "media").replace("\\", "/")
+    MEDIA_URL = "/media/"
+
+# ------------------------------------------------------------------------------
+# GeoIP / GeoLite2
+# ------------------------------------------------------------------------------
+default_geo_db = os.path.join(BASE_DIR, "GeoLite2-City.mmdb")
+GEOIP_DB_PATH = env.str(
+    "GEOIP_DB_PATH",
+    default=default_geo_db if os.path.exists(default_geo_db) else "",
+)
+
+# ------------------------------------------------------------------------------
+# Default primary key field type
+# ------------------------------------------------------------------------------
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# ------------------------------------------------------------------------------
+# Email
+# ------------------------------------------------------------------------------
+EMAIL_BACKEND = env("EMAIL_BACKEND", default="django.core.mail.backends.smtp.EmailBackend")
+EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
+EMAIL_HOST = env("EMAIL_HOST")
+EMAIL_PORT = env("EMAIL_PORT")
+EMAIL_HOST_USER = env("EMAIL_HOST_USER")
+EMAIL_USERNAME = env("EMAIL_USERNAME")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD")
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL")
+
+# ------------------------------------------------------------------------------
+# Social Authentication
+# ------------------------------------------------------------------------------
+GOOGLE_DEBUG_TOKEN_URL = env("GOOGLE_DEBUG_TOKEN_URL")
+GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID")
+GOOGLE_CLIENT_SECRET = env("GOOGLE_CLIENT_SECRET", default="")
+GOOGLE_CLIENT_ID_ANDROID = env("GOOGLE_CLIENT_ID_ANDROID")
+GOOGLE_CLIENT_ID_IOS = env("GOOGLE_CLIENT_ID_IOS")
+GOOGLE_CLIENT_ID_WEB = env("GOOGLE_CLIENT_ID_WEB")
+
+FACEBOOK_USERINFO_URL = env("FACEBOOK_USERINFO_URL")
+FACEBOOK_DEBUG_TOKEN_URL = env("FACEBOOK_DEBUG_TOKEN_URL")
+FACEBOOK_APP_ID = env("FACEBOOK_APP_ID")
+FACEBOOK_APP_SECRET = env("FACEBOOK_APP_SECRET")
+
+LINKEDIN_CLIENT_ID = env("LINKEDIN_CLIENT_ID")
+LINKEDIN_CLIENT_SECRET = env("LINKEDIN_CLIENT_SECRET")
+LINKEDIN_DEBUG_TOKEN_URL = env("LINKEDIN_DEBUG_TOKEN_URL")
+LINKEDIN_USERINFO_URL = env("LINKEDIN_USERINFO_URL")
+
+# ------------------------------------------------------------------------------
+# Microsoft / Azure
+# ------------------------------------------------------------------------------
+AZURE_CLIENT_ID = env("AZURE_CLIENT_ID")
+AZURE_TENANT_ID = env("AZURE_TENANT_ID", default="consumers")
+AZURE_AUTHORITY = f"https://login.microsoftonline.com/{AZURE_TENANT_ID}"
+
+# ------------------------------------------------------------------------------
+# Attachments
+# ------------------------------------------------------------------------------
+ALLOWED_ATTACHMENT_TYPES = set(
+    env.list("ALLOWED_ATTACHMENT_TYPES", default=[".pdf", ".csv", ".xlsx", ".xls", ".doc", ".docx"])
+)
+
+# ------------------------------------------------------------------------------
+# Notifications
+# ------------------------------------------------------------------------------
+NOTIFICATIONS = {
+    "EMAIL_ENABLED": env.bool("NOTIF_EMAIL_ENABLED", default=False),
+    "INAPP_ENABLED": env.bool("NOTIF_INAPP_ENABLED", default=True),
+    "DISPATCH_SYNC": env.bool("NOTIF_DISPATCH_SYNC", default=True),
+    "ENABLED_CHANNELS": env.list("NOTIF_ENABLED_CHANNELS", default=["in_app"]),
+}
+
+# ------------------------------------------------------------------------------
+# Logging Configuration (Dev + Prod Ready)
+# ------------------------------------------------------------------------------
+ENVIRONMENT = env.str("ENVIRONMENT", default="development")
+LOG_LEVEL = "DEBUG" if ENVIRONMENT == "development" else "INFO"
+LOG_SQL = env.bool("LOG_SQL", default=False)
+SQL_LOG_LEVEL = "DEBUG" if LOG_SQL and ENVIRONMENT == "development" else "INFO"
+ERROR_ONLY = ENVIRONMENT != "development"
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "filters": {
+        "request_id": {
+            "()": "core.middleware.request_logging.RequestIdFilter",
+        }
+    },
+    "formatters": {
+        "colored": {
+            "()": "colorlog.ColoredFormatter",
+            "format": "%(log_color)s[%(asctime)s] %(levelname)s [Req:%(request_id)s] [User:%(user_id)s] [%(request_path)s] [%(name)s:%(lineno)d] %(message)s",
+            "datefmt": "%Y-%m-%d %H:%M:%S",
+            "log_colors": {
+                "DEBUG": "cyan",
+                "INFO": "green",
+                "WARNING": "yellow",
+                "ERROR": "red",
+                "CRITICAL": "bold_red",
+            },
+            "style": "%",
+            "force_color": True,
+        },
+        "json": {
+            "()": "core.middleware.request_logging.AppJsonFormatter",
+            "format": "%(message)s",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "level": LOG_LEVEL,
+            "formatter": "colored",
+            "filters": ["request_id"],
+        },
+        "file_app": {
+            "level": LOG_LEVEL,
+            "class": "logging.handlers.RotatingFileHandler",
+            "filename": os.path.join(BASE_DIR, "logs/django.log"),
+            "maxBytes": 1024 * 1024 * 50,  # 50 MB
+            "backupCount": 7,
+            "encoding": "utf-8",
+            "formatter": "json",
+            "filters": ["request_id"],
+        },
+        "file_error": {
+            "level": "ERROR" if ERROR_ONLY else "WARNING",
+            "class": "logging.handlers.RotatingFileHandler",
+            "filename": os.path.join(BASE_DIR, "logs/errors.log"),
+            "maxBytes": 1024 * 1024 * 50,  # 50 MB
+            "backupCount": 7,
+            "encoding": "utf-8",
+            "formatter": "json",
+            "filters": ["request_id"],
+        },
+    },
+    "root": {
+        "handlers": ["console", "file_app", "file_error"],
+        "level": LOG_LEVEL,
+    },
+    "loggers": {
+        "django": {
+            "handlers": ["console", "file_app", "file_error"],
+            "level": LOG_LEVEL,
+            "propagate": False,
+        },
+        # Third-party: Reduce noise from drf_spectacular / server requests if needed
+        "django.server": {
+            "handlers": ["console", "file_app", "file_error"],
+            "level": "WARNING", # Only show 4xx/5xx in console, hide standard HTTP 200 GET logs
+            "propagate": False,
+        },
+        
+        # Suppress noise from the development autoreloader
+        "django.utils.autoreload": {
+            "handlers": ["console", "file_app", "file_error"],
+            "level": "INFO", 
+            "propagate": False,
+        },
+        
+        # Suppress noisy KeyError traces from django-debug-toolbar rendering
+        "django.template": {
+            "handlers": ["console", "file_app", "file_error"],
+            "level": "INFO", 
+            "propagate": False,
+        },
+        
+        # Database Query Logging (Toggleable via .env)
+        "django.db.backends": {
+            "handlers": ["console", "file_app", "file_error"],
+            "level": SQL_LOG_LEVEL,
+            "propagate": False,
+        },
+    },
+}
+
+# ------------------------------------------------------------------------------
+# Auto-configure loggers for all local apps
+# ------------------------------------------------------------------------------
+for app in INSTALLED_APPS:
+    if app.startswith("apps.") or app in ["core", "master", "softdelete"]:
+        LOGGING["loggers"][app] = {
+            "handlers": ["console", "file_app", "file_error"],
+            "level": LOG_LEVEL,
+            "propagate": False,  # Prevent logs from bubbling up to the root logger
+        }

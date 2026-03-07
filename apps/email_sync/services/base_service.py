@@ -1,0 +1,53 @@
+"""
+Base Email Service
+==================
+Defines the core business logic interface for email synchronization.
+"""
+
+import logging
+from typing import Any, Dict, List, Optional
+from apps.email_sync.models import EmailLog
+from apps.leads.models import Lead
+
+logger = logging.getLogger(__name__)
+
+class BaseEmailService:
+    """Abstract base service for parsing, sending, and processing emails."""
+    
+    provider_name = "generic"
+
+    def fetch_emails(self, **kwargs) -> List[Dict[str, Any]]:
+        """Fetch emails from the provider. Must be implemented by subclasses."""
+        raise NotImplementedError("Subclasses must implement fetch_emails.")
+
+    def send_email(self, recipient: str, subject: str, body: str, **kwargs) -> bool:
+        """Send an email via the provider. Must be implemented by subclasses."""
+        raise NotImplementedError("Subclasses must implement send_email.")
+
+    def parse_payload(self, raw_payload: Any) -> Dict[str, Any]:
+        """Normalize the provider's raw payload into a standard dict."""
+        raise NotImplementedError("Subclasses must implement parse_payload.")
+
+    def process_email(self, parsed_data: Dict[str, Any]) -> Optional[EmailLog]:
+        """
+        Processes normalized email data and saves it to the database as an EmailLog.
+        """
+        # Common logic to check if EmailLog already exists by message_id
+        message_id = parsed_data.get('message_id')
+        if not message_id:
+            logger.warning(f"[{self.provider_name}] Cannot process email missing message_id.")
+            return None
+
+        # Try to find existing log
+        existing_log = EmailLog.objects.filter(message_id=message_id).first()
+        if existing_log:
+            logger.info(f"[{self.provider_name}] EmailLog {message_id} already exists.")
+            return existing_log
+
+        # Save new log
+        email_log = EmailLog.objects.create(
+            provider=self.provider_name,
+            **parsed_data
+        )
+        logger.info(f"[{self.provider_name}] Created new EmailLog: {email_log.id}")
+        return email_log

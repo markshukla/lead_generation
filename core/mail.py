@@ -1,4 +1,4 @@
-from lead_generation import settings
+from django.conf import settings
 from django.template.loader import render_to_string
 from django.core.mail import EmailMultiAlternatives
 

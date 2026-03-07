@@ -1,0 +1,142 @@
+# =========================================================
+# Python Version
+# =========================================================
+# NOTE:
+# This project is tested on Python 3.11.14
+# Make sure your environment uses the same version to avoid compatibility issues
+# python==3.11.14
+
+
+# =========================================================
+# Core Framework
+# =========================================================
+Django==4.2.19                     # Main web framework
+djangorestframework==3.15.2        # REST API support
+
+
+# =========================================================
+# Environment & Configuration
+# =========================================================
+django-environ==0.11.2             # Manage environment variables (.env)
+
+
+# =========================================================
+# Authentication & Security
+# =========================================================
+djangorestframework-simplejwt==5.3.1   # JWT authentication
+PyJWT==2.10.1                          # JWT handling
+cryptography==46.0.3                   # Encryption backend
+rsa==4.9.1                              # RSA encryption support
+
+
+# =========================================================
+# API Documentation & Filtering
+# =========================================================
+drf-spectacular==0.27.2            # OpenAPI / Swagger docs
+django-filter==24.3                # Filtering support in APIs
+
+
+# =========================================================
+# CORS & Middleware
+# =========================================================
+django-cors-headers==4.4.0         # Handle cross-origin requests
+
+
+# =========================================================
+# Admin UI
+# =========================================================
+django-jazzmin==3.0.1              # Enhanced Django admin UI
+
+
+# =========================================================
+# Soft Delete
+# =========================================================
+django-softdelete==0.11.5          # Soft delete support for models
+
+
+# =========================================================
+# Database
+# =========================================================
+psycopg2-binary==2.9.8             # PostgreSQL adapter (stable)
+psycopg-binary==3.2.13           
+sqlparse==0.5.5                    # SQL parsing (Django dependency)
+
+
+# =========================================================
+# AWS S3 Storage (Attachments / Media)
+# =========================================================
+boto3==1.42.34                     # AWS SDK
+botocore==1.42.34                  # Core AWS library
+s3transfer==0.16.0                 # S3 transfer manager
+django-storages==1.14.6            # Django S3 integration
+
+
+# =========================================================
+# Email Integrations
+# =========================================================
+msal==1.34.0                       # Microsoft Outlook / Graph API
+
+# Gmail Integration (Google APIs)
+google-api-python-client==2.190.0
+google-auth==2.29.0
+google-auth-oauthlib==1.2.4
+google-auth-httplib2==0.3.0
+
+# Auto-installed dependencies (can be optional but pinned for stability)
+google-api-core==2.30.0
+googleapis-common-protos==1.72.0
+
+
+# =========================================================
+# HTTP Requests
+# =========================================================
+requests==2.32.5                  # HTTP client
+urllib3==2.6.3
+certifi==2026.1.4
+idna==3.11
+charset-normalizer==3.4.4
+
+
+# =========================================================
+# Date & Time Handling
+# =========================================================
+python-dateutil==2.9.0.post0
+pytz==2025.2
+tzdata==2025.3
+
+
+# =========================================================
+# File Processing / Data Handling
+# =========================================================
+openpyxl==3.1.5                  # Excel file handling
+pandas==2.3.3                   # Data processing
+numpy==1.26.4                   # Numerical operations
+
+
+# =========================================================
+# Utility Libraries
+# =========================================================
+phonenumbers==9.0.22            # Phone parsing/validation
+python-magic==0.4.27            # File type detection
+
+
+# =========================================================
+# Geo Location (IP Tracking)
+# =========================================================
+geoip2==5.1.0
+maxminddb==2.8.2
+
+
+# =========================================================
+# Low-level Dependencies
+# =========================================================
+cffi==2.0.0
+pycparser==2.23
+six==1.17.0
+
+# =========================================================
+# Advanced Logging Features
+# =========================================================
+colorlog==6.10.1    
+colored==2.3.1             # Color-coded console logs
+python-json-logger==4.0.0      # JSON structured logging

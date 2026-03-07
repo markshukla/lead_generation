@@ -1,0 +1,134 @@
+"""
+Candidate Model
+===============
+Core domain object representing a job candidate in the system.
+Linked to a recruiter (User), an optional LinkedIn data source,
+and supports file uploads for resume and offer letter.
+"""
+
+from django.contrib.auth import get_user_model
+from django.contrib.postgres.fields import ArrayField
+from django.db import models
+from django.db.models import Q
+
+from core.models import BaseModel
+from apps.candidates.choices import CandidateSource, CandidateStatus
+
+
+User = get_user_model()
+
+
+class Candidate(BaseModel):
+    """
+    A job candidate managed by the platform.
+
+    Fields are grouped into:
+      - Identity   : email, name, phone
+      - Professional: title, company, location, experience
+      - Compensation: CTC, notice period
+      - Online      : LinkedIn, GitHub, portfolio
+      - Taxonomy    : skills, tags, status, source
+      - Documents   : resume, offer_letter
+      - Relations   : user (recruiter), linkedin_raw_data
+    """
+
+    # ----- Identity -------------------------------------------------------
+    primary_email = models.EmailField(
+        max_length=254,
+        db_index=True,
+        help_text="Main contact email. Unique among active candidates.",
+    )
+    secondary_emails = ArrayField(
+        base_field=models.EmailField(),
+        default=list,
+        blank=True,
+        help_text="Additional emails found from email sync / signatures.",
+    )
+    full_name = models.CharField(max_length=200, help_text="Candidate's full name.")
+    phone     = models.CharField(max_length=50, blank=True, null=True, help_text="Candidate's contact phone number.")
+
+    # ----- Professional ---------------------------------------------------
+    current_location     = models.CharField(max_length=255, blank=True, null=True, help_text="City or region where the candidate currently lives.")
+    preferred_location   = models.CharField(max_length=255, blank=True, null=True, help_text="City or region the candidate wants to relocate to.")
+    current_title        = models.CharField(max_length=255, blank=True, null=True, help_text="Current job title (e.g. Software Engineer).")
+    current_company      = models.CharField(max_length=255, blank=True, null=True, help_text="Current employer name.")
+    current_designation  = models.CharField(max_length=255, blank=True, null=True, help_text="Current formal designation.")
+    designation_applied_for = models.CharField(max_length=255, blank=True, null=True, help_text="The role they are being interviewed for.")
+    years_of_experience  = models.DecimalField(max_digits=4, decimal_places=2, blank=True, null=True, help_text="Total years of professional experience.")
+
+    # ----- Compensation ---------------------------------------------------
+    current_ctc    = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True, help_text="Current Cost to Company (Annual).")
+    expected_ctc   = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True, help_text="Expected Cost to Company (Annual).")
+    notice_period  = models.CharField(max_length=100, blank=True, null=True, help_text="Notice period duration (e.g. 30 Days, Immediate).")
+
+    # ----- Online Profiles ------------------------------------------------
+    linkedin_url   = models.URLField(blank=True, null=True, db_index=True, help_text="Link to LinkedIn profile.")
+    github_url     = models.URLField(blank=True, null=True, help_text="Link to GitHub profile.")
+    portfolio_url  = models.URLField(blank=True, null=True, help_text="Link to personal portfolio or website.")
+
+    # ----- Taxonomy -------------------------------------------------------
+    status = models.CharField(
+        max_length=30,
+        choices=CandidateStatus.choices,
+        default=CandidateStatus.NEW,
+        db_index=True,
+    )
+    source = models.CharField(
+        max_length=30,
+        choices=CandidateSource.choices,
+        default=CandidateSource.MANUAL,
+        db_index=True,
+    )
+    skills = ArrayField(
+        base_field=models.CharField(max_length=100),
+        default=list,
+        blank=True,
+        help_text="List of technical or professional skills (e.g. Python, React).",
+    )
+    tags = ArrayField(
+        base_field=models.CharField(max_length=100),
+        default=list,
+        blank=True,
+        help_text="Internal tracking tags (e.g. Urgent, Relocating).",
+    )
+    notes = models.TextField(blank=True, help_text="Recruiter notes and interview feedback.")
+
+    # ----- Documents ------------------------------------------------------
+    resume       = models.FileField(upload_to="resumes/", blank=True, null=True, help_text="Candidate's CV/Resume document.")
+    offer_letter = models.FileField(upload_to="offer_letters/", blank=True, null=True, help_text="Drafted or signed offer letter.")
+
+    # ----- Relations ------------------------------------------------------
+    user = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="candidates",
+        help_text="Recruiter who owns / manages this candidate.",
+    )
+    linkedin_raw_data = models.OneToOneField(
+        "email_sync.LinkedInRawData",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="candidate",
+        help_text="Raw structured data extracted from LinkedIn scrape.",
+    )
+
+    class Meta:
+        db_table = "candidate"
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["primary_email"],
+                condition=Q(is_active=True),
+                name="uniq_candidate_primary_email_active",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["status", "user"]),
+            models.Index(fields=["linkedin_url"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.full_name} <{self.primary_email}>"
