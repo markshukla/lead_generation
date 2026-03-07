@@ -298,6 +298,11 @@ LOG_LEVEL = "DEBUG" if ENVIRONMENT == "development" else "INFO"
 LOG_SQL = env.bool("LOG_SQL", default=False)
 SQL_LOG_LEVEL = "DEBUG" if LOG_SQL and ENVIRONMENT == "development" else "INFO"
 ERROR_ONLY = ENVIRONMENT != "development"
+
+# Ensure the logs directory exists to prevent ValueError on new environments
+LOG_DIR = os.path.join(BASE_DIR, "logs")
+os.makedirs(LOG_DIR, exist_ok=True)
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
@@ -336,7 +341,7 @@ LOGGING = {
         "file_app": {
             "level": LOG_LEVEL,
             "class": "logging.handlers.RotatingFileHandler",
-            "filename": os.path.join(BASE_DIR, "logs/django.log"),
+            "filename": os.path.join(LOG_DIR, "django.log"),
             "maxBytes": 1024 * 1024 * 50,  # 50 MB
             "backupCount": 7,
             "encoding": "utf-8",
@@ -346,7 +351,7 @@ LOGGING = {
         "file_error": {
             "level": "ERROR" if ERROR_ONLY else "WARNING",
             "class": "logging.handlers.RotatingFileHandler",
-            "filename": os.path.join(BASE_DIR, "logs/errors.log"),
+            "filename": os.path.join(LOG_DIR, "errors.log"),
             "maxBytes": 1024 * 1024 * 50,  # 50 MB
             "backupCount": 7,
             "encoding": "utf-8",
