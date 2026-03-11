@@ -21,6 +21,7 @@ class NoteViewSet(viewsets.ModelViewSet):
     """
 
 
+    queryset = Note.objects.all()
 
     def get_queryset(self):
         qs = (

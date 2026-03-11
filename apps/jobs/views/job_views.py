@@ -45,7 +45,7 @@ class JobDescriptionViewSet(viewsets.ModelViewSet):
       ?ordering=<field> → e.g. -created_at, salary_min
     """
 
-
+    queryset           = JobDescription.objects.all()
     parser_classes     = [MultiPartParser, FormParser]
     filter_backends    = [SearchFilter, OrderingFilter]
     search_fields      = [

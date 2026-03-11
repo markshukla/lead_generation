@@ -100,6 +100,10 @@ class RequestLoggingMiddleware:
         # Process the request
         response = self.get_response(request)
         
+        # Re-check User ID in case it was updated during the request (e.g. login)
+        if hasattr(request, "user") and getattr(request.user, "is_authenticated", False):
+            _thread_locals.user_id = str(request.user.id)
+        
         # Calculate duration
         duration_ms = round((time.time() - start_time) * 1000, 2)
         

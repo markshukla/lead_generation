@@ -42,6 +42,12 @@ class CandidateListSerializer(serializers.ModelSerializer):
 
     user = CandidateOwnerSerializer(read_only=True)
 
+    job_applied_for = serializers.CharField(source="designation_applied_for", read_only=True)
+    date_applied = serializers.DateTimeField(source="created_at", read_only=True)
+    linkedin_profile = serializers.URLField(source="linkedin_url", read_only=True)
+    interviews_count = serializers.SerializerMethodField()
+    interview_schedule = serializers.SerializerMethodField()
+
     class Meta:
         model  = Candidate
         fields = [
@@ -56,10 +62,26 @@ class CandidateListSerializer(serializers.ModelSerializer):
             "source",
             "user",
             "years_of_experience",
+            "job_applied_for",
+            "date_applied",
+            "linkedin_profile",
+            "interviews_count",
+            "interview_schedule",
             "created_at",
             "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
+
+    def get_interviews_count(self, obj):
+        return getattr(obj, "calendar_events_count", obj.calendar_events.count())
+
+    def get_interview_schedule(self, obj):
+        events = obj.calendar_events.all()
+        if events:
+            event = events[0]
+            if event.start_at:
+                return event.start_at.strftime("%I:%M %p - %b %d, %Y")
+        return None
 
 
 class CandidateDetailSerializer(serializers.ModelSerializer):
@@ -136,6 +158,11 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
             "expected_ctc", "current_ctc",
             "years_of_experience",
         ]
+        extra_kwargs = {
+            "primary_email": {
+                "validators": [],
+            }
+        }
 
     # ------------------------------------------------------------------
     # Field-level validation

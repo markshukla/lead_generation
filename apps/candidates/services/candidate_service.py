@@ -14,6 +14,7 @@ import logging
 from typing import Optional
 
 from django.db import transaction
+from django.db.models import Q
 from django.http import HttpResponse
 
 from apps.candidates.models import Candidate
@@ -30,13 +31,19 @@ def get_candidate_queryset(user=None):
     """
     Return the base queryset for candidates.
 
-    If `user` is provided and is not staff, scope results to candidates
-    owned by that user.
+    - Superusers / staff see ALL candidates.
+    - Regular recruiters see candidates they own + any unassigned (user=None) candidates.
     """
-    qs = Candidate.objects.select_related("user", "linkedin_raw_data")
-    if user and not user.is_staff:
-        qs = qs.filter(user=user)
+    qs = Candidate.objects.select_related("user", "linkedin_raw_data").prefetch_related("calendar_events")
+    if user:
+        if user.is_staff or user.is_superuser:
+            # Staff / superusers see everything
+            pass
+        else:
+            # Normal users: own candidates OR unassigned ones
+            qs = qs.filter(Q(user=user) | Q(user__isnull=True))
     return qs.order_by("-created_at")
+
 
 
 def get_candidate_or_none(pk: int) -> Optional[Candidate]:

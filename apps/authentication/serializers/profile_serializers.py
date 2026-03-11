@@ -15,6 +15,7 @@ from rest_framework.response import Response
 
 from apps.authentication.helpers import handle_file_field_update
 from apps.authentication.models import Session, User
+from apps.companies.models.company_member_model import CompanyMember
 
 
 # ---------------------------------------------------------------------------
@@ -27,13 +28,14 @@ class PersonalInfoSerializer(serializers.ModelSerializer):
 
     id / email / phone are read-only; name + pictures are updatable.
     """
+    role = serializers.SerializerMethodField()
 
     class Meta:
         model = User
         fields = [
             "id", "email", "phone",
             "first_name", "last_name",
-            "profile_picture", "designation",
+            "profile_picture", "designation", "role"
         ]
         extra_kwargs = {
             "id":              {"read_only": True},
@@ -62,12 +64,26 @@ class PersonalInfoSerializer(serializers.ModelSerializer):
         instance.save()
         return instance
 
+    def get_role(self, instance):
+        # Fetch the user's active company membership role.
+        # Uses the first active membership found or falls back to the instance role.
+        company_member = CompanyMember.objects.filter(user=instance, is_active=True).first()
+        if company_member and company_member.role:
+            return company_member.role.name
+        return instance.role or instance.designation
+
     def to_representation(self, instance):
         data    = super().to_representation(instance)
         request = self.context.get("request")
 
         data["email"] = instance.email if instance.email and instance.email.strip() else None
         data["phone"] = instance.phone if instance.phone and instance.phone.strip() else None
+        
+        # Ensure that empty strings drop to None to let frontend gracefully default to initials
+        if data.get("first_name") == "":
+            data["first_name"] = None
+        if data.get("last_name") == "":
+            data["last_name"] = None
 
         if instance.profile_picture:
             data["profile_picture"] = (

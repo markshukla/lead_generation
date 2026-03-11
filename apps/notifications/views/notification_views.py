@@ -18,6 +18,8 @@ from apps.notifications.services.helpers import (
     unread_count,
 )
 
+from apps.notifications.models import Notification
+
 
 class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
     """
@@ -28,6 +30,8 @@ class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
     POST /notifications/mark-read/    → bulk mark read
     GET  /notifications/unread-count/ → bell count
     """
+
+    queryset = Notification.objects.all()
 
     serializer_class = NotificationListSerializer
 

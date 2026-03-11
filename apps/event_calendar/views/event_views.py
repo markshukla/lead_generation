@@ -17,6 +17,7 @@ class CalendarEventViewSet(ModelViewSet):
     Users can only access their own events.
     """
 
+    queryset           = CalendarEvent.objects.all()
     serializer_class   = CalendarEventSerializer
     filter_backends    = [OrderingFilter]
     ordering_fields    = ["start_at", "end_at"]
