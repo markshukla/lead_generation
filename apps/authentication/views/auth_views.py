@@ -12,14 +12,15 @@ import logging
 
 from django.utils import timezone
 from rest_framework import generics, status
-from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenRefreshView, TokenVerifyView
-from drf_spectacular.utils import extend_schema, extend_schema_view
+from drf_spectacular.utils import extend_schema
 
 from apps.authentication import api_descriptions, serializers, services
 from apps.authentication.models import Session
+from core.mixins import PublicAPIMixin
+from core.throttles import AuthRateThrottle
 
 logger = logging.getLogger(__name__)
 
@@ -29,23 +30,26 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 @extend_schema(**api_descriptions.CUSTOM_JWT_LOGIN_DESCRIPTION)
-class CustomTokenObtainPairView(generics.CreateAPIView):
+class CustomTokenObtainPairView(PublicAPIMixin, generics.CreateAPIView):
     """Email/Phone + password login. Returns access + refresh tokens + user data."""
 
-    permission_classes = [AllowAny]
+    throttle_classes   = [AuthRateThrottle]
     serializer_class   = serializers.CustomTokenObtainPairSerializer
 
     def create(self, request, *args, **kwargs):
         ser = self.get_serializer(data=request.data)
         ser.is_valid(raise_exception=True)
-        return Response(ser.validated_data, status=status.HTTP_200_OK)
+        return Response(
+            {"success": True, "data": ser.validated_data},
+            status=status.HTTP_200_OK,
+        )
 
 
 # ---------------------------------------------------------------------------
 # SSO Base — plug-and-play: add a new provider by subclassing
 # ---------------------------------------------------------------------------
 
-class BaseLoginAPIView(generics.CreateAPIView):
+class BaseLoginAPIView(PublicAPIMixin, generics.CreateAPIView):
     """
     Common SSO login flow:
       1. SSO token validated by serializer → ``validated_data["user"]`` populated
@@ -53,7 +57,7 @@ class BaseLoginAPIView(generics.CreateAPIView):
       3. Response returned with tokens + user
     """
 
-    permission_classes = [AllowAny]
+    throttle_classes   = [AuthRateThrottle]
     serializer_class   = None       # must be set by subclass
 
     def create(self, request, *args, **kwargs):
@@ -64,7 +68,7 @@ class BaseLoginAPIView(generics.CreateAPIView):
         data = services.UserLoginService(user).authenticate()
         data["message"] = "Logged in successfully."
 
-        return Response(data, status=status.HTTP_200_OK)
+        return Response({"success": True, "data": data}, status=status.HTTP_200_OK)
 
 
 @extend_schema(**api_descriptions.GOOGLE_LOGIN_DESCRIPTION)
@@ -89,57 +93,40 @@ class LinkedinLoginAPIView(BaseLoginAPIView):
 @extend_schema(**api_descriptions.CUSTOM_LOGOUT_DESCRIPTION)
 class CustomLogoutView(generics.GenericAPIView):
     """
-    Terminate all active sessions for the request user.
+    Logout: terminate DB sessions and blacklist the refresh token.
 
-    Note: JWT tokens are not revoked unless blacklisting is enabled in SimpleJWT.
+    The access token cannot be revoked (SimpleJWT only blacklists refresh
+    tokens). It will expire naturally after ACCESS_TOKEN_LIFETIME.
     """
 
+    throttle_classes   = [AuthRateThrottle]
+    serializer_class   = serializers.LogoutSerializer
 
     def post(self, request, *args, **kwargs):
-        # 1. Terminate DB-backed Session
+        ser = self.get_serializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+
+        # 1. Terminate all active DB sessions for this user
         Session.objects.filter(
             user=request.user,
             end_time__gte=timezone.now(),
         ).update(end_time=timezone.now())
 
-        # 2. Blacklist the refresh token (disabling new access token generation)
+        # 2. Blacklist the refresh token (prevents new access tokens)
         try:
-            refresh_token = request.data.get("refresh")
-            if refresh_token:
-                token = RefreshToken(refresh_token)
-                token.blacklist()
+            token = RefreshToken(ser.validated_data["refresh"])
+            token.blacklist()
         except Exception as exc:
             logger.warning("Failed to blacklist refresh token on logout: %s", exc)
+            return Response(
+                {"success": False, "error": {"code": "TOKEN_ERROR", "message": "Invalid or expired refresh token."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
-        # 3. Additionally blacklist the current Access token so the user is instantly cut off
-        try:
-            # We fetch the Access Token from the request authorization header 
-            # and explicitly blacklist it
-            auth_header = request.headers.get("Authorization", "")
-            if auth_header.startswith("Bearer "):
-                access_token = auth_header.split(" ")[1]
-                from rest_framework_simplejwt.tokens import AccessToken
-                # Need to convert AccessToken to a token object that can be blacklisted.
-                # In SimpleJWT, OutstadingToken/Blacklist is generally tied to RefreshTokens, 
-                # but we can force it or just rely on the session termination. Let's explicitly kill the token.
-                from rest_framework_simplejwt.token_blacklist.models import OutstandingToken, BlacklistedToken
-                token_obj = AccessToken(access_token)
-                
-                # We need an outstanding token entry to blacklist it
-                out_token, _ = OutstandingToken.objects.get_or_create(
-                    jti=token_obj["jti"],
-                    defaults={
-                        "token": access_token,
-                        "created_at": timezone.now(),
-                        "expires_at": timezone.datetime.fromtimestamp(token_obj["exp"], tz=timezone.utc),
-                        "user": request.user
-                    }
-                )
-                BlacklistedToken.objects.get_or_create(token=out_token)
-        except Exception as exc:
-            logger.warning("Failed to blacklist access token on logout: %s", exc)
-
-        return Response({"message": "Logged out successfully."}, status=status.HTTP_200_OK)
+        return Response(
+            {"success": True, "data": {"message": "Logged out successfully."}},
+            status=status.HTTP_200_OK,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -147,16 +134,16 @@ class CustomLogoutView(generics.GenericAPIView):
 # ---------------------------------------------------------------------------
 
 @extend_schema(**api_descriptions.TOKEN_VERIFY_DESCRIPTION)
-class CustomTokenVerifyView(TokenVerifyView):
+class CustomTokenVerifyView(PublicAPIMixin, TokenVerifyView):
     """Verify a JWT access token."""
-    permission_classes = [AllowAny]
+    throttle_classes = [AuthRateThrottle]
 
 
 @extend_schema(**api_descriptions.TOKEN_REFRESH_DESCRIPTION)
-class CustomTokenRefreshView(TokenRefreshView):
+class CustomTokenRefreshView(PublicAPIMixin, TokenRefreshView):
     """Refresh access token and extend active session end-time (best effort)."""
 
-    permission_classes = [AllowAny]
+    throttle_classes = [AuthRateThrottle]
 
     def post(self, request, *args, **kwargs):
         response = super().post(request, *args, **kwargs)

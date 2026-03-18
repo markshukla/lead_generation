@@ -7,10 +7,10 @@ logger = logging.getLogger(__name__)
 
 class GmailAPIClient:
     """A decoupled, memory-efficient client for fetching Gmail data."""
-    
+
     def __init__(self, access_token, refresh_token, client_id, client_secret):
         creds = Credentials(
-            token=access_token,
+            token=access_token or None,
             refresh_token=refresh_token,
             token_uri="https://oauth2.googleapis.com/token",
             client_id=client_id,

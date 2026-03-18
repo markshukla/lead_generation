@@ -9,7 +9,7 @@ Authenticated 3-step flow to change email or phone:
 
 from rest_framework import generics, status
 from rest_framework.response import Response
-from drf_spectacular.utils import extend_schema, extend_schema_view
+from drf_spectacular.utils import extend_schema
 
 from apps.authentication import api_descriptions, serializers
 
@@ -23,7 +23,10 @@ class UpdateEmailRequestAPIView(generics.CreateAPIView):
     def create(self, request, *args, **kwargs):
         ser = self.get_serializer(data=request.data, context={"request": request})
         ser.is_valid(raise_exception=True)
-        return Response(ser.send_otp(), status=status.HTTP_200_OK)
+        return Response(
+            {"success": True, "data": ser.send_otp()},
+            status=status.HTTP_200_OK,
+        )
 
 
 @extend_schema(**api_descriptions.UPDATE_CONTACT_VERIFY_DESCRIPTION)
@@ -35,7 +38,10 @@ class UpdateEmailVerifyAPIView(generics.CreateAPIView):
     def create(self, request, *args, **kwargs):
         ser = self.get_serializer(data=request.data, context={"request": request})
         ser.is_valid(raise_exception=True)
-        return Response(ser.verify_otp_and_get_token(), status=status.HTTP_200_OK)
+        return Response(
+            {"success": True, "data": ser.verify_otp_and_get_token()},
+            status=status.HTTP_200_OK,
+        )
 
 
 @extend_schema(**api_descriptions.UPDATE_CONTACT_WITH_TOKEN_DESCRIPTION)
@@ -47,4 +53,7 @@ class UpdateProfileWithTokenAPIView(generics.CreateAPIView):
     def create(self, request, *args, **kwargs):
         ser = self.get_serializer(data=request.data, context={"request": request})
         ser.is_valid(raise_exception=True)
-        return Response(ser.update_contact_with_token(), status=status.HTTP_200_OK)
+        return Response(
+            {"success": True, "data": ser.update_contact_with_token()},
+            status=status.HTTP_200_OK,
+        )

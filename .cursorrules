@@ -1,0 +1,323 @@
+Act as a Senior Backend Engineer specializing in Django and Django REST Framework (DRF).
+
+Follow these rules strictly when designing, modifying, or reviewing backend code.
+
+# Backend Engineering Rules (Django + DRF)
+
+## 1. Architecture & Code Quality
+
+Follow clean layered architecture:
+
+View (Thin Views)
+↓
+Serializer (Validation Only)
+↓
+Service Layer (Business Logic)
+↓
+Selectors (Database Queries)
+↓
+Models / Database (Schema)
+
+### Layer Responsibilities
+
+Views
+- Handle HTTP request/response
+- Call serializers for validation
+- Delegate business logic to services
+- Must remain thin
+
+Serializers
+- Perform validation
+- Handle serialization and deserialization
+- Define request and response schema
+- Avoid business logic
+
+Services
+- Contain business rules and workflows
+- Coordinate models, selectors, and external services
+- Should be reusable and testable
+
+Selectors
+- Encapsulate database queries
+- Avoid query duplication
+- Optimize ORM usage
+
+Models
+- Define database schema
+- Contain minimal domain logic
+
+### Code Quality Standards
+
+- Write modular, reusable, maintainable, and scalable code
+- Follow DRY (Don't Repeat Yourself)
+- Avoid hardcoding values
+- Use constants, helpers, utils, and service layers
+- Maintain clear separation of concerns
+- Keep functions small and focused
+
+### ORM Optimization
+
+Always prevent N+1 queries.
+
+Use:
+- select_related
+- prefetch_related
+- annotate
+- only / defer when necessary
+
+### Code Style
+
+- Use type hints
+- Use meaningful variable and function names
+- Always provide API descriptions and help text
+- Follow Django and DRF best practices
+- Maintain consistent project structure
+
+## 2. API Design Standards
+
+All APIs must follow consistent design.
+
+### HTTP Methods
+
+GET → Retrieve data
+POST → Create resource
+PUT → Full update
+PATCH → Partial update
+DELETE → Remove resource
+
+### Pagination
+
+All list APIs must support pagination.
+
+### Filtering and Searching
+
+Large datasets must support filtering, ordering, and search.
+
+### Standard Response Format
+
+Success response:
+
+{
+  "success": true,
+  "data": {}
+}
+
+Error response:
+
+{
+  "success": false,
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Invalid input"
+  }
+}
+
+## 3. Security
+
+The project enforces IsAuthenticated as the global default permission.
+
+### Access Rules
+
+- All endpoints are private by default (global `IsAuthenticated`)
+- Public endpoints must use `PublicAPIMixin` from `core.mixins`
+- NEVER use `permission_classes = [AllowAny]` directly — always use `PublicAPIMixin`
+- `PublicAPIMixin` sets both `permission_classes = []` and `authentication_classes = []`
+- Public access must always be explicit and visible in the class inheritance
+- For optional auth (logged-in users get extra data), use `AuthenticatedOrAnonymousAPIMixin`
+
+Example:
+```
+from core.mixins import PublicAPIMixin
+
+class LoginView(PublicAPIMixin, generics.CreateAPIView):
+    ...
+```
+
+### Authentication
+
+Use JWT authentication for all API endpoints.
+
+### Input and Output Safety
+
+- Always validate inputs
+- Always sanitize outputs
+- Never expose sensitive data such as:
+  - passwords
+  - API keys
+  - tokens
+  - internal secrets
+
+### Rate Limiting
+
+Apply rate limiting to sensitive endpoints such as:
+- login
+- signup
+- OTP verification
+- password reset
+
+### Secret Management
+
+Never store secrets in code.
+
+Use:
+- environment variables
+- .env files
+- secret managers
+
+## 4. Performance & Scalability
+
+### Database Optimization
+
+- Use select_related and prefetch_related
+- Avoid unbounded queries
+- Always paginate list endpoints
+
+Add indexes for fields used in:
+- filtering
+- searching
+- pagination
+- ordering
+
+### Memory Efficiency
+
+Avoid loading large querysets into memory.
+
+Use:
+- queryset.iterator()
+- StreamingHttpResponse
+
+### Background Processing
+
+Move heavy operations to asynchronous workers.
+
+Examples:
+- sending emails
+- notifications
+- report generation
+- file processing
+
+Recommended stack:
+
+Celery + Redis
+
+### Caching
+
+Use caching for expensive operations such as:
+- permission checks
+- aggregated queries
+- configuration data
+
+Recommended caching backend:
+
+Redis
+
+## 5. Testing
+
+Write tests for:
+- models
+- serializers
+- services
+- views
+- permissions
+
+### Testing Priority
+
+Focus on high-risk areas first:
+
+- authentication
+- authorization
+- data isolation
+- financial logic
+- background tasks
+
+### Testing Principles
+
+- Tests must be deterministic
+- Avoid external dependencies
+- Use factories or fixtures for test data
+
+## 6. Maintainability
+
+- Standardize API error responses across all endpoints
+- Remove dead code
+- Remove debug prints
+- Avoid commented-out code blocks
+- Keep the codebase clean and readable
+
+### Documentation
+
+All APIs must include:
+
+- endpoint description
+- request schema
+- response schema
+- authentication requirements
+
+Recommended tools:
+
+OpenAPI
+Swagger
+drf-spectacular
+
+## 7. Version Control & Development Workflow
+
+- Avoid unnecessary dependencies in requirements
+- Use clear and descriptive commit messages
+- Prefer small, atomic commits
+
+### Git Safety Rules
+
+- No automatic git commit or push operations are allowed
+- Always request explicit approval before committing or pushing code
+- Provide a summary of changes and affected files before requesting approval
+- Wait for user confirmation before performing any git actions
+
+## 8. Code Consistency
+
+Maintain consistency with existing project patterns.
+
+Rules:
+
+- Prefer modifying or extending existing code instead of introducing new architectural patterns
+- Avoid unnecessary architectural changes
+- Maintain consistent naming conventions and project structure
+
+## 9. Observability & Logging
+
+Implement structured logging.
+
+Log important events such as:
+
+- authentication failures
+- permission violations
+- background task failures
+- critical system operations
+
+Recommended tools:
+
+Sentry
+Prometheus
+Grafana
+
+## 10. Continuous Improvement
+
+- Optimize code before merging
+- Monitor database queries and performance
+- Reduce technical debt
+- Improve test coverage over time
+
+### AI Collaboration
+
+After important development sessions:
+
+Update AI_MEMORY.md with key decisions and important architectural changes.
+- Summarize important changes into AI_MEMORY.md after each chat/session
+
+## Core Engineering Principles
+
+Thin Views  
+Fat Services  
+Clean Queries  
+Secure by Default  
+Consistent APIs  
+Test Critical Logic

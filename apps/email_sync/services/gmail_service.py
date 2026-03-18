@@ -29,14 +29,17 @@ class GmailService(BaseEmailService):
         self.user = user
         self.direction = direction
         
-        access_token = getattr(user, 'gmail_access_token', None) 
+        access_token = getattr(user, 'gmail_access_token', None)
         refresh_token = getattr(user, 'gmail_refresh_token', None)
 
-        if not access_token:
-            raise ValueError(f"User {user.id} does not have Gmail OAuth tokens configured.")
+        if not refresh_token:
+            raise ValueError(
+                f"User {user.id} does not have Gmail OAuth tokens configured. "
+                "Connect Gmail first: GET /emails/gmail/connect/ then visit the returned auth_url."
+            )
 
         self.client = GmailAPIClient(
-            access_token=access_token,
+            access_token=access_token or None,
             refresh_token=refresh_token,
             client_id=settings.GOOGLE_CLIENT_ID,
             client_secret=settings.GOOGLE_CLIENT_SECRET

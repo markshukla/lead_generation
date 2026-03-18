@@ -64,12 +64,22 @@ class PersonalInfoSerializer(serializers.ModelSerializer):
         instance.save()
         return instance
 
+    def _get_active_memberships(self, instance):
+        """Single query for all active company memberships — reused by get_role() and to_representation()."""
+        if not hasattr(instance, "_cached_memberships"):
+            instance._cached_memberships = list(
+                CompanyMember.objects.filter(
+                    user=instance,
+                    is_active=True,
+                    company__is_active=True,
+                ).select_related("company", "role")
+            )
+        return instance._cached_memberships
+
     def get_role(self, instance):
-        # Fetch the user's active company membership role.
-        # Uses the first active membership found or falls back to the instance role.
-        company_member = CompanyMember.objects.filter(user=instance, is_active=True).first()
-        if company_member and company_member.role:
-            return company_member.role.name
+        members = self._get_active_memberships(instance)
+        if members and members[0].role:
+            return members[0].role.name
         return instance.role or instance.designation
 
     def to_representation(self, instance):
@@ -78,8 +88,7 @@ class PersonalInfoSerializer(serializers.ModelSerializer):
 
         data["email"] = instance.email if instance.email and instance.email.strip() else None
         data["phone"] = instance.phone if instance.phone and instance.phone.strip() else None
-        
-        # Ensure that empty strings drop to None to let frontend gracefully default to initials
+
         if data.get("first_name") == "":
             data["first_name"] = None
         if data.get("last_name") == "":
@@ -92,6 +101,17 @@ class PersonalInfoSerializer(serializers.ModelSerializer):
             )
         else:
             data["profile_picture"] = None
+
+        members = self._get_active_memberships(instance)
+        data["companies"] = [
+            {
+                "id": str(m.company.id),
+                "name": m.company.name,
+                "domain": m.company.domain,
+                "role": m.role.name if m.role else None,
+            }
+            for m in members
+        ]
 
         return data
 
@@ -182,14 +202,17 @@ class UpdateNameSerializer(serializers.Serializer):
             profile_picture_url = request.build_absolute_uri(user.profile_picture.url)
 
         return Response({
-            "message": "Name updated successfully.",
-            "user": {
-                "id":              user.id,
-                "first_name":      user.first_name,
-                "last_name":       user.last_name,
-                "email":           user.email if user.email and user.email.strip() else None,
-                "phone":           user.phone if user.phone and user.phone.strip() else None,
-                "profile_picture": profile_picture_url,
+            "success": True,
+            "data": {
+                "message": "Name updated successfully.",
+                "user": {
+                    "id":              user.id,
+                    "first_name":      user.first_name,
+                    "last_name":       user.last_name,
+                    "email":           user.email if user.email and user.email.strip() else None,
+                    "phone":           user.phone if user.phone and user.phone.strip() else None,
+                    "profile_picture": profile_picture_url,
+                },
             },
         })
 
@@ -214,13 +237,16 @@ class UpdateProfilePictureSerializer(serializers.Serializer):
             profile_picture_url = request.build_absolute_uri(user.profile_picture.url)
 
         return Response({
-            "message": "Profile picture updated successfully.",
-            "user": {
-                "id":              user.id,
-                "first_name":      user.first_name,
-                "last_name":       user.last_name,
-                "email":           user.email if user.email and user.email.strip() else None,
-                "phone":           user.phone if user.phone and user.phone.strip() else None,
-                "profile_picture": profile_picture_url,
+            "success": True,
+            "data": {
+                "message": "Profile picture updated successfully.",
+                "user": {
+                    "id":              user.id,
+                    "first_name":      user.first_name,
+                    "last_name":       user.last_name,
+                    "email":           user.email if user.email and user.email.strip() else None,
+                    "phone":           user.phone if user.phone and user.phone.strip() else None,
+                    "profile_picture": profile_picture_url,
+                },
             },
         })

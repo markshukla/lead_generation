@@ -7,7 +7,6 @@ EmailLog + LinkedInRawData ViewSets with Outlook/Gmail sync actions.
 from rest_framework import viewsets, mixins, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.permissions import AllowAny, IsAuthenticated
 from drf_spectacular.utils import extend_schema_view
 
 from apps.email_sync.models import EmailLog, LinkedInRawData
@@ -20,7 +19,7 @@ from apps.email_sync.serializers import (
     LinkedInRawDataDetailSerializer,
 )
 from apps.email_sync import api_descriptions
-from core import custom_pagination, mixins as core_mixins
+from core import custom_pagination
 from core.enums import DirectionChoice
 
 
@@ -35,69 +34,69 @@ class EmailLogViewSet(
 ):
     """Full CRUD for EmailLog + Outlook/Gmail sync actions."""
 
-    queryset         = EmailLog.objects.all().order_by("-sent_at")
     serializer_class = EmailLogSerializer
     pagination_class = custom_pagination.CustomPagination
 
-    def get_permissions(self):
-        if self.action in ["sync_gmail_inbox", "sync_gmail_sent", "sync_outlook_inbox", "sync_outlook_sent"]:
-            return [IsAuthenticated()]
-        return [AllowAny()]
+    def get_queryset(self):
+        return EmailLog.objects.filter(user=self.request.user).order_by("-sent_at")
+
+    # ── Shared sync helper ────────────────────────────────────────────────────
+
+    def _run_sync(self, request, channel_cls, direction, success_msg, **sync_kwargs):
+        """Shared logic for all sync actions — eliminates duplicate try/except/Response."""
+        max_pages = request.data.get("max_pages") or request.query_params.get("max_pages")
+        try:
+            count = channel_cls(user=request.user, direction=direction).run_sync(
+                max_pages=max_pages, **sync_kwargs
+            )
+            return Response({"success": True, "data": {"message": success_msg.format(count=count), "count": count}})
+        except ValueError as exc:
+            return Response({"success": False, "error": {"code": "VALIDATION_ERROR", "message": str(exc)}}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            return Response({"success": False, "error": {"code": "SERVER_ERROR", "message": str(exc)}}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # ── Outlook ──────────────────────────────────────────────────────────────
 
     @action(detail=False, methods=["post"], url_path="outlook/inbox/sync")
     def sync_outlook_inbox(self, request):
-        folder    = request.data.get("folder") or request.query_params.get("folder") or "Inbox"
-        max_pages = request.data.get("max_pages") or request.query_params.get("max_pages")
-        try:
-            count = OutlookChannel(user=request.user, direction=DirectionChoice.INBOUND).run_sync(folder=folder, max_pages=max_pages)
-            return Response({"status": "success", "message": f"Outlook Inbox sync complete. {count} new emails saved.",
-                             "total_emails_in_db": EmailLog.objects.count()})
-        except Exception as exc:
-            return Response({"status": "error", "message": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        folder = request.data.get("folder") or request.query_params.get("folder") or "Inbox"
+        return self._run_sync(
+            request, OutlookChannel, DirectionChoice.INBOUND,
+            "Outlook Inbox sync complete. {count} new emails saved.",
+            folder=folder,
+        )
 
     @action(detail=False, methods=["post"], url_path="outlook/sent/sync")
     def sync_outlook_sent(self, request):
-        max_pages = request.data.get("max_pages") or request.query_params.get("max_pages")
-        try:
-            count = OutlookChannel(user=request.user, direction=DirectionChoice.OUTBOUND).run_sync(folder="SentItems", max_pages=max_pages)
-            return Response({"status": "success", "message": f"Outlook SentItems sync complete. {count} new emails saved.",
-                             "total_emails_in_db": EmailLog.objects.count()})
-        except Exception as exc:
-            return Response({"status": "error", "message": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return self._run_sync(
+            request, OutlookChannel, DirectionChoice.OUTBOUND,
+            "Outlook SentItems sync complete. {count} new emails saved.",
+            folder="SentItems",
+        )
 
     # ── Gmail ─────────────────────────────────────────────────────────────────
 
     @action(detail=False, methods=["post"], url_path="gmail/inbox/sync")
     def sync_gmail_inbox(self, request):
-        max_pages = request.data.get("max_pages") or request.query_params.get("max_pages")
-        try:
-            count = GmailChannel(user=request.user, direction=DirectionChoice.INBOUND).run_sync(
-                label_ids=["INBOX"], max_pages=max_pages
-            )
-            return Response({"status": "success", "message": f"Gmail Inbox sync complete. Saved {count} new emails."})
-        except ValueError as exc:
-            return Response({"status": "error", "message": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        except Exception as exc:
-            return Response({"status": "error", "message": str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return self._run_sync(
+            request, GmailChannel, DirectionChoice.INBOUND,
+            "Gmail Inbox sync complete. Saved {count} new emails.",
+            label_ids=["INBOX"],
+        )
 
     @action(detail=False, methods=["post"], url_path="gmail/sent/sync")
     def sync_gmail_sent(self, request):
-        max_pages = request.data.get("max_pages") or request.query_params.get("max_pages")
-        try:
-            count = GmailChannel(user=request.user, direction=DirectionChoice.OUTBOUND).run_sync(
-                label_ids=["SENT"], max_pages=max_pages
-            )
-            return Response({"status": "success", "message": f"Gmail Sent sync complete. Saved {count} new emails."})
-        except ValueError as exc:
-            return Response({"status": "error", "message": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        except Exception as exc:
-            return Response({"status": "error", "message": str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return self._run_sync(
+            request, GmailChannel, DirectionChoice.OUTBOUND,
+            "Gmail Sent sync complete. Saved {count} new emails.",
+            label_ids=["SENT"],
+        )
 
 
 @extend_schema_view(**api_descriptions.LINKEDIN_SCHEMA)
-class LinkedInRawDataViewSet(core_mixins.PublicAPIMixin, viewsets.ModelViewSet):
+class LinkedInRawDataViewSet(viewsets.ModelViewSet):
+    """LinkedIn raw data CRUD — requires authentication (global default)."""
+
     queryset         = LinkedInRawData.objects.all()
     pagination_class = custom_pagination.CustomPagination
 

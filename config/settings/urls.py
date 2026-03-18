@@ -15,7 +15,7 @@ from django.http import JsonResponse
 
 
 def health_check(request):
-    return JsonResponse({"status": "ok"})
+    return JsonResponse({"success": True, "data": {"status": "ok"}})
 
 
 urlpatterns = [
@@ -32,6 +32,7 @@ urlpatterns = [
     path("notes/", include("apps.notes.urls")),
     path("event-calendar/", include("apps.event_calendar.urls")),
     path("notifications/", include("apps.notifications.urls")),
+    path("master/", include("master.urls")),
 ]
 
 urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)

@@ -156,6 +156,16 @@ REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": env.int("PAGE_SIZE", default=10),
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.AnonRateThrottle",
+        "rest_framework.throttling.UserRateThrottle",
+    ],
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": "30/minute",
+        "user": "120/minute",
+        "auth": "5/minute",
+    },
+    "EXCEPTION_HANDLER": "core.exception_handler.custom_exception_handler",
 }
 
 SIMPLE_JWT = {
@@ -173,6 +183,15 @@ SPECTACULAR_SETTINGS = {
     "VERSION": env("API_VERSION", default="1.0.0"),
     "SERVE_INCLUDE_SCHEMA": False,
     "SCHEMA_PATH_PREFIX": r"/api/",
+    "COMPONENT_SECURITY_SCHEMES": {
+        "bearerAuth": {
+            "type": "http",
+            "scheme": "bearer",
+            "bearerFormat": "JWT",
+            "description": "JWT access token from POST /auth/login/. Enter token only (no 'Bearer ' prefix).",
+        },
+    },
+    "SECURITY": [{"bearerAuth": []}],
 }
 
 # ------------------------------------------------------------------------------
@@ -180,6 +199,18 @@ SPECTACULAR_SETTINGS = {
 # ------------------------------------------------------------------------------
 CORS_ORIGIN_ALLOW_ALL = env.bool("CORS_ORIGIN_ALLOW_ALL", default=DEBUG)
 CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
+CORS_ALLOW_HEADERS = [
+    "accept",
+    "accept-encoding",
+    "authorization",
+    "content-type",
+    "dnt",
+    "origin",
+    "user-agent",
+    "x-csrftoken",
+    "x-requested-with",
+    "x-company-id",
+]
 
 # ------------------------------------------------------------------------------
 # Internationalization
@@ -272,6 +303,11 @@ LINKEDIN_USERINFO_URL = env("LINKEDIN_USERINFO_URL")
 AZURE_CLIENT_ID = env("AZURE_CLIENT_ID")
 AZURE_TENANT_ID = env("AZURE_TENANT_ID", default="consumers")
 AZURE_AUTHORITY = f"https://login.microsoftonline.com/{AZURE_TENANT_ID}"
+
+# ------------------------------------------------------------------------------
+# Frontend (for OAuth redirects)
+# ------------------------------------------------------------------------------
+FRONTEND_URL = env.str("FRONTEND_URL", default="http://localhost:3000")
 
 # ------------------------------------------------------------------------------
 # Attachments

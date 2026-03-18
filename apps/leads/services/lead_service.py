@@ -7,6 +7,7 @@ Business logic for Lead CRUD.
 from django.db import transaction
 
 from apps.leads.models import Lead
+from core.utils import update_instance
 
 
 def get_lead_queryset(user=None):
@@ -27,7 +28,4 @@ def create_lead(validated_data: dict, owner) -> Lead:
 
 @transaction.atomic
 def update_lead(instance: Lead, validated_data: dict) -> Lead:
-    for field, value in validated_data.items():
-        setattr(instance, field, value)
-    instance.save()
-    return instance
+    return update_instance(instance, validated_data)

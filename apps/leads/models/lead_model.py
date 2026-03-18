@@ -197,14 +197,13 @@ class Lead(BaseModel):
                 {"report_to": "A lead cannot report to itself."}
         )
 
-    # Prevent cross-company reporting
+        # Prevent cross-company reporting
         if self.report_to:
             if not self.company_name:
                 raise ValidationError(
                     {"company_name": "Company must be set if reporting manager is selected."}
                 )
-
-        if self.report_to.company_name != self.company_name:
-            raise ValidationError(
-                {"report_to": "A lead can only report to a manager within the same company."}
-            )
+            if self.report_to.company_name != self.company_name:
+                raise ValidationError(
+                    {"report_to": "A lead can only report to a manager within the same company."}
+                )

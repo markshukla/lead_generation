@@ -56,5 +56,9 @@ _api_docs.json
 _api_docs.md
 _api_docs.html
 
-# Setup Scripts
+# deployments_ec2
+nginx/
+docker-compose.yml
+Dockerfile
+
 auth_setup.py

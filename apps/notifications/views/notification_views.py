@@ -52,10 +52,10 @@ class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
         updated = mark_selected_as_read(request.user, ids) if ids else mark_all_as_read(request.user)
 
         return Response(
-            {"updated": updated, "message": "Notifications marked as read"},
+            {"success": True, "data": {"updated": updated, "message": "Notifications marked as read"}},
             status=status.HTTP_200_OK,
         )
 
     @action(detail=False, methods=["get"], url_path="unread-count")
     def unread_count(self, request):
-        return Response({"count": unread_count(request.user)})
+        return Response({"success": True, "data": {"count": unread_count(request.user)}})

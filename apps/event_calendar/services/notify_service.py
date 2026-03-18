@@ -4,18 +4,7 @@ from django.core.mail import EmailMessage
 from apps.event_calendar.models import CalendarEvent, CalendarEventRecipient
 from apps.event_calendar.choices import RecipientType
 from apps.notifications.services.notification_create import create_notifications
-
-
-def _uniq_users(users):
-    seen, out = set(), []
-    for u in users:
-        if not u:
-            continue
-        if u.id in seen:
-            continue
-        seen.add(u.id)
-        out.append(u)
-    return out
+from core.utils import dedupe_by_id
 
 
 def _uniq_emails(emails):
@@ -50,7 +39,7 @@ def _build_event_recipients(event: CalendarEvent):
             elif r.recipient_type == RecipientType.CC:
                 cc_emails.append(r.email)
 
-    return _uniq_users(internal_users), _uniq_emails(to_emails), _uniq_emails(cc_emails)
+    return dedupe_by_id(internal_users), _uniq_emails(to_emails), _uniq_emails(cc_emails)
 
 
 def notify_calendar_event_created(event_id):

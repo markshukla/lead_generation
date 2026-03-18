@@ -14,11 +14,12 @@ import logging
 from typing import Optional
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.http import HttpResponse
 
 from apps.candidates.models import Candidate
 from apps.candidates.choices import CandidateStatus
+from core.utils import update_instance
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +35,12 @@ def get_candidate_queryset(user=None):
     - Superusers / staff see ALL candidates.
     - Regular recruiters see candidates they own + any unassigned (user=None) candidates.
     """
-    qs = Candidate.objects.select_related("user", "linkedin_raw_data").prefetch_related("calendar_events")
+    qs = (
+        Candidate.objects
+        .select_related("user", "linkedin_raw_data")
+        .prefetch_related("calendar_events")
+        .annotate(calendar_events_count=Count("calendar_events"))
+    )
     if user:
         if user.is_staff or user.is_superuser:
             # Staff / superusers see everything
@@ -74,10 +80,7 @@ def create_candidate(validated_data: dict, owner=None) -> Candidate:
 @transaction.atomic
 def update_candidate(instance: Candidate, validated_data: dict) -> Candidate:
     """Full or partial update of a Candidate record."""
-    for field, value in validated_data.items():
-        setattr(instance, field, value)
-    instance.save()
-    return instance
+    return update_instance(instance, validated_data)
 
 
 # ---------------------------------------------------------------------------
@@ -108,7 +111,7 @@ def export_candidates_csv(queryset) -> HttpResponse:
         "Status", "Source", "Experience (Years)", "Current CTC", "Expected CTC",
     ])
 
-    for c in queryset:
+    for c in queryset.iterator(chunk_size=500):
         writer.writerow([
             c.full_name,
             c.primary_email,

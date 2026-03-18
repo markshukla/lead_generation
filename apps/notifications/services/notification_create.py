@@ -3,20 +3,7 @@ from django.utils import timezone
 from apps.notifications.models import Notification
 from apps.notifications.choices import NotificationChannel, NotificationStatus
 from apps.notifications.services.dispatch import dispatch_outlook_sync
-
-
-
-def _dedupe_users(users):
-    seen = set()
-    out = []
-    for u in users or []:
-        if not u:
-            continue
-        if u.id in seen:
-            continue
-        seen.add(u.id)
-        out.append(u)
-    return out
+from core.utils import dedupe_by_id
 
 
 def _default_channels():
@@ -41,7 +28,7 @@ def create_notifications(
     """
     data = data or {}
     channels = channels or _default_channels()
-    users = _dedupe_users(users)
+    users = dedupe_by_id(users)
     now = timezone.now()
 
     # Enforce idempotency for any channel that can “send”

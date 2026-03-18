@@ -5,6 +5,7 @@ from apps.authentication.serializers.auth_serializers import (
     GoogleLoginSerializer,
     FacebookLoginSerializer,
     LinkedinLoginSerializer,
+    LogoutSerializer,
 )
 from apps.authentication.serializers.otp_serializers import (
     EmailVerifySerializer,
@@ -52,6 +53,7 @@ __all__ = [
     "GoogleLoginSerializer",
     "FacebookLoginSerializer",
     "LinkedinLoginSerializer",
+    "LogoutSerializer",
     # otp
     "EmailVerifySerializer",
     "PhoneVerifySerializer",

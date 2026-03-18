@@ -18,7 +18,6 @@ from apps.leads.api_descriptions import (
     LeadViewSet_id_GET,
     LeadViewSet_id_PUT,
     LeadViewSet_id_PATCH,
-    LeadViewSet_id_PATCH,
     LeadViewSet_id_DELETE,
 )
 from core.mixins import PermissionBaseViewSet
@@ -51,14 +50,16 @@ class LeadViewSet(PermissionBaseViewSet):
         "company_domain", "phone",
     ]
     ordering_fields = ["created_at", "first_name", "last_name", "company_name", "status"]
-    ordering_fields = ["created_at", "first_name", "last_name", "company_name", "status"]
     ordering        = ["-created_at"]
 
     def get_queryset(self):
         user = self.request.user
-        if user.is_authenticated:
-            return Lead.objects.select_related("owner").filter(owner=user).order_by("-created_at")
-        return Lead.objects.none()
+        if not user.is_authenticated:
+            return Lead.objects.none()
+        qs = Lead.objects.select_related("owner").order_by("-created_at")
+        if user.is_superuser or user.is_staff:
+            return qs
+        return qs.filter(owner=user)
 
     def get_serializer_class(self):
         if self.action == "list":

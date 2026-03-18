@@ -1,25 +1,13 @@
+import logging
+
 from django.conf import settings
 import requests
 
-
-# def send_sms_func(phone_number, body):
-#     payload = {
-#         "variables_values": str(body),
-#         "route": "otp",
-#         "numbers": phone_number,
-#     }
-
-#     headers = {
-#         "authorization": settings.FAST2SMS_API_KEY,
-#         "Content-Type": "application/json",
-#     }
-
-#     response = requests.post(settings.FAST2SMS_URL, json=payload, headers=headers)
-#     # return response
+logger = logging.getLogger(__name__)
 
 
 def send_sms_func(phone_number, body):
-    """Send OTP with a custom message using 2Factor API"""
+    """Send OTP with a custom message using 2Factor API."""
     url = f"{settings.TWO_FACTOR_URL}/{settings.TWO_FACTOR_API_KEY}/SMS/{phone_number}/{body}"
 
     try:
@@ -28,10 +16,9 @@ def send_sms_func(phone_number, body):
 
         if response.status_code == 200 and response_data.get("Status") == "Success":
             return True
-        else:
-            # Log error
-            print(f"SMS sending failed: {response_data}")
-            return False
-    except requests.RequestException as e:
-        print(f"SMS sending error: {e}")
+
+        logger.warning("SMS sending failed for %s: %s", phone_number, response_data)
+        return False
+    except requests.RequestException:
+        logger.exception("SMS sending error for %s", phone_number)
         return False

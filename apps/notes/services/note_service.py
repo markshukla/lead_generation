@@ -6,6 +6,7 @@ Note Service
 from django.db import transaction
 
 from apps.notes.models import Note
+from core.utils import update_instance
 
 
 def get_note_queryset(user, lead_id=None, candidate_id=None):
@@ -31,7 +32,4 @@ def create_note(validated_data: dict, user) -> Note:
 
 @transaction.atomic
 def update_note(instance: Note, validated_data: dict) -> Note:
-    for field, value in validated_data.items():
-        setattr(instance, field, value)
-    instance.save()
-    return instance
+    return update_instance(instance, validated_data)

@@ -261,3 +261,14 @@ class LinkedinLoginSerializer(SSOLoginSerializer):
             return response.json().get("email")
         except Exception as exc:
             raise CustomValidationError({"message": str(exc)})
+
+
+# ---------------------------------------------------------------------------
+# Logout
+# ---------------------------------------------------------------------------
+
+class LogoutSerializer(serializers.Serializer):
+    """Requires the refresh token so it can be blacklisted on logout."""
+    refresh = serializers.CharField(
+        help_text="The refresh token issued at login. Required to invalidate the session.",
+    )

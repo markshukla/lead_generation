@@ -6,11 +6,15 @@ PublicAPIMixin should only be used for explicitly public endpoints.
 """
 
 from rest_framework import viewsets
+from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.filters import SearchFilter, OrderingFilter
+from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema, extend_schema_view
 
+from core import custom_pagination
 from apps.jobs.models import JobDescription
+from apps.jobs import services as job_services
 from apps.jobs.serializers import (
     JobDescriptionListSerializer,
     JobDescriptionDetailSerializer,
@@ -37,7 +41,9 @@ from apps.jobs.api_descriptions import (
 class JobDescriptionViewSet(viewsets.ModelViewSet):
     """
     CRUD ViewSet for JobDescription.
-    Requires authentication — scoped to jobs linked to the user's own leads.
+    Requires authentication. Jobs are scoped to:
+    - User's own leads (always)
+    - When X-Company-Id present: also leads owned by users in that company
 
     Query filters:
       ?lead_id=<id>  → filter by lead
@@ -45,9 +51,10 @@ class JobDescriptionViewSet(viewsets.ModelViewSet):
       ?ordering=<field> → e.g. -created_at, salary_min
     """
 
-    queryset           = JobDescription.objects.all()
-    parser_classes     = [MultiPartParser, FormParser]
-    filter_backends    = [SearchFilter, OrderingFilter]
+    queryset            = JobDescription.objects.all()
+    parser_classes      = [MultiPartParser, FormParser]
+    filter_backends     = [SearchFilter, OrderingFilter]
+    pagination_class    = custom_pagination.CustomPagination
     search_fields      = [
         "client_job_designation",
         "market_job_designation",
@@ -58,16 +65,11 @@ class JobDescriptionViewSet(viewsets.ModelViewSet):
     ordering           = ["-created_at"]
 
     def get_queryset(self):
-        qs = (
-            JobDescription.objects
-            .select_related("lead", "lead__owner")
-            .filter(lead__owner=self.request.user)   # scoped to authenticated user's own leads
-            .order_by("-created_at")
+        return job_services.get_job_queryset_for_user(
+            user=self.request.user,
+            company_id=self.request.headers.get("X-Company-Id"),
+            lead_id=self.request.query_params.get("lead_id"),
         )
-        lead_id = self.request.query_params.get("lead_id")
-        if lead_id:
-            qs = qs.filter(lead_id=lead_id)
-        return qs
 
     def get_serializer_class(self):
         if self.action == "list":
@@ -75,3 +77,20 @@ class JobDescriptionViewSet(viewsets.ModelViewSet):
         if self.action == "retrieve":
             return JobDescriptionDetailSerializer
         return JobDescriptionCreateUpdateSerializer
+
+    @extend_schema(
+        tags=["Job Descriptions"],
+        summary="Jobs dashboard stats",
+        description="Returns aggregate counts for the Jobs Management dashboard.",
+    )
+    @action(detail=False, methods=["get"], url_path="stats")
+    def stats(self, request):
+        """
+        GET /jobs/job-descriptions/stats/
+        Returns aggregate counts for the Jobs Management dashboard.
+        """
+        data = job_services.get_job_stats(
+            user=request.user,
+            company_id=request.headers.get("X-Company-Id"),
+        )
+        return Response({"success": True, "data": data})

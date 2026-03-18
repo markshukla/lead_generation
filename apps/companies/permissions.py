@@ -1,9 +1,13 @@
+import logging
+
 from rest_framework import permissions
 from rest_framework.exceptions import PermissionDenied
 from django.utils.translation import gettext_lazy as _
 
 from apps.companies.models import Company
 from apps.companies.services.company_service import user_has_permission
+
+logger = logging.getLogger(__name__)
 
 
 class HasCompanyPermission(permissions.IsAuthenticated):
@@ -35,6 +39,10 @@ class HasCompanyPermission(permissions.IsAuthenticated):
         if not super().has_permission(request, view):
             return False
 
+        # Superusers and staff bypass company permission checks
+        if getattr(request.user, 'is_superuser', False) or getattr(request.user, 'is_staff', False):
+            return True
+
         # 1. Determine what permission is required for this view/action
         required_permission = getattr(view, "required_permission", None)
         
@@ -42,9 +50,12 @@ class HasCompanyPermission(permissions.IsAuthenticated):
         if hasattr(view, "get_required_permission"):
             required_permission = view.get_required_permission()
 
-        # If no permission is strictly required by the view, allow access 
         if not required_permission:
-            return True
+            logger.warning(
+                "HasCompanyPermission used on %s without required_permission — denying by default.",
+                view.__class__.__name__,
+            )
+            return False
 
         # 2. Extract company expected for this request
         expected_company_id = self.get_company_id(request, view)

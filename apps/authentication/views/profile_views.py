@@ -9,10 +9,9 @@ Handles:
 """
 
 from django.db.models import Min
-from rest_framework import generics, status
-from rest_framework.permissions import IsAuthenticated
+from rest_framework import generics
 from rest_framework.response import Response
-from drf_spectacular.utils import extend_schema, extend_schema_view
+from drf_spectacular.utils import extend_schema
 
 from apps.authentication import api_descriptions, serializers, models
 from core import custom_pagination
@@ -68,9 +67,12 @@ class RecentActivityListAPIView(generics.ListAPIView):
         )["first_login"]
 
         response.data = {
-            "sessions":               response.data,
-            "distinct_devices_count": distinct_devices,
-            "first_login":            first_login,
+            "success": True,
+            "data": {
+                "sessions":               response.data,
+                "distinct_devices_count": distinct_devices,
+                "first_login":            first_login,
+            },
         }
         return response
 

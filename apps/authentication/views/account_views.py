@@ -9,7 +9,7 @@ Authenticated flows for deleting a user account:
 
 from rest_framework import generics, status
 from rest_framework.response import Response
-from drf_spectacular.utils import extend_schema, extend_schema_view
+from drf_spectacular.utils import extend_schema
 
 from apps.authentication import api_descriptions, serializers
 
@@ -18,11 +18,13 @@ from apps.authentication import api_descriptions, serializers
 class DeleteAccountReasonAPIView(generics.CreateAPIView):
     serializer_class = serializers.DeleteAccountReasonSerializer
 
-
     def create(self, request, *args, **kwargs):
         ser = self.get_serializer(data=request.data, context={"request": request})
         ser.is_valid(raise_exception=True)
-        return Response(ser.save_reason(), status=status.HTTP_200_OK)
+        return Response(
+            {"success": True, "data": ser.save_reason()},
+            status=status.HTTP_200_OK,
+        )
 
 
 @extend_schema(**api_descriptions.DELETE_ACCOUNT_PHONE_PASSWORD_DESCRIPTION)
@@ -33,7 +35,8 @@ class DeleteAccountPhonePasswordAPIView(generics.CreateAPIView):
         ser = self.get_serializer(data=request.data, context={"request": request})
         ser.is_valid(raise_exception=True)
         return Response(
-            ser.delete_account_with_phone_password(), status=status.HTTP_200_OK
+            {"success": True, "data": ser.delete_account_with_phone_password()},
+            status=status.HTTP_200_OK,
         )
 
 
@@ -45,5 +48,6 @@ class DeleteAccountEmailGoogleAPIView(generics.CreateAPIView):
         ser = self.get_serializer(data=request.data, context={"request": request})
         ser.is_valid(raise_exception=True)
         return Response(
-            ser.delete_account_with_email_google(), status=status.HTTP_200_OK
+            {"success": True, "data": ser.delete_account_with_email_google()},
+            status=status.HTTP_200_OK,
         )

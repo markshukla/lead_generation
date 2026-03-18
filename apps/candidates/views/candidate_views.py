@@ -10,7 +10,6 @@ Uses a ModelViewSet with:
 
 import logging
 
-from django.http import HttpResponse
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.filters import SearchFilter, OrderingFilter
@@ -62,12 +61,12 @@ class CandidateViewSet(viewsets.ModelViewSet):
 
     filter_backends    = [SearchFilter, OrderingFilter]
     search_fields      = [
-        "first_name", "last_name",
-        "email", "phone",
+        "full_name",
+        "primary_email", "phone",
         "current_company", "current_designation",
         "skills",
     ]
-    ordering_fields    = ["created_at", "first_name", "last_name", "status", "experience_years"]
+    ordering_fields    = ["created_at", "full_name", "status", "years_of_experience"]
     ordering           = ["-created_at"]
 
     def get_queryset(self):
@@ -113,14 +112,14 @@ class CandidateViewSet(viewsets.ModelViewSet):
         valid_statuses = [s.value for s in CandidateStatus]
         if new_status not in valid_statuses:
             return Response(
-                {"detail": f"Invalid status. Choices: {valid_statuses}"},
+                {"success": False, "error": {"code": "VALIDATION_ERROR", "message": f"Invalid status. Choices: {valid_statuses}"}},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         candidate.status = new_status
         candidate.save(update_fields=["status"])
         return Response(
-            {"message": f"Status updated to '{new_status}'.", "id": candidate.id},
+            {"success": True, "data": {"message": f"Status updated to '{new_status}'.", "id": candidate.id}},
             status=status.HTTP_200_OK,
         )
 

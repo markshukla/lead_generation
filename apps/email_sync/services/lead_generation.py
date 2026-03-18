@@ -95,22 +95,18 @@ class LeadGenerationService:
 
         else:
             lead = Lead.objects.create(
-                user=user,  # Using 'user' field as per your Lead model definition (formerly owner)
+                owner=user,
                 first_name=parsed_data['first_name'],
                 last_name=parsed_data['last_name'],
                 email=parsed_data['email'],
                 phone=parsed_data['phone'],
                 company_name=parsed_data['company_name'],
-                # company_domain=parsed_data['company_domain'], # Uncomment if your Lead model has this
-                
-                # Fill location from IP data if available
+                company_domain=parsed_data['company_domain'],
                 city=email_log.ip_city,
                 country=email_log.ip_country,
                 timezone=email_log.ip_timezone,
-                
                 lead_source=f"{email_log.get_provider_display()} / Email Sync" if email_log.provider else "Email Sync",
                 status=LeadStatusChoice.NEW,
-                # notes=f"Auto-created from Subject: {email_log.subject}"
             )
             created = True
 

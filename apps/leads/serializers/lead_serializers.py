@@ -7,26 +7,16 @@ Three-tier strategy:
   - LeadCreateUpdateSerializer → write with email validation + domain derivation
 """
 
-from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
 from apps.leads.models import Lead
-
-User = get_user_model()
-
-
-class LeadOwnerSerializer(serializers.ModelSerializer):
-    """Minimal owner representation (safe for API)."""
-
-    class Meta:
-        model  = User
-        fields = ("id", "first_name", "last_name", "email")
+from core.serializers import UserMiniSerializer
 
 
 class LeadListSerializer(serializers.ModelSerializer):
     """Lightweight serializer for list screens."""
 
-    owner = LeadOwnerSerializer(read_only=True)
+    owner = UserMiniSerializer(read_only=True)
 
     class Meta:
         model  = Lead
@@ -43,7 +33,7 @@ class LeadListSerializer(serializers.ModelSerializer):
 class LeadDetailSerializer(serializers.ModelSerializer):
     """Full serializer for detail/retrieve screen."""
 
-    owner = LeadOwnerSerializer(read_only=True)
+    owner = UserMiniSerializer(read_only=True)
 
     class Meta:
         model            = Lead

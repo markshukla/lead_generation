@@ -7,27 +7,11 @@ Three-tier serializer strategy:
   - CandidateCreateUpdateSerializer → write serializer with validation
 """
 
-from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
 from apps.candidates.models import Candidate
-
-User = get_user_model()
-
-
-# ---------------------------------------------------------------------------
-# Nested helpers
-# ---------------------------------------------------------------------------
-
-class CandidateOwnerSerializer(serializers.ModelSerializer):
-    """
-    Minimal user payload for the 'user' (recruiter) field.
-    Only exposes non-sensitive identifiers.
-    """
-
-    class Meta:
-        model  = User
-        fields = ("id", "first_name", "last_name", "email")
+from core.serializers import UserMiniSerializer
+from core.validations import validate_non_negative
 
 
 # ---------------------------------------------------------------------------
@@ -40,7 +24,7 @@ class CandidateListSerializer(serializers.ModelSerializer):
     Omits large text / file fields to keep response fast.
     """
 
-    user = CandidateOwnerSerializer(read_only=True)
+    user = UserMiniSerializer(read_only=True)
 
     job_applied_for = serializers.CharField(source="designation_applied_for", read_only=True)
     date_applied = serializers.DateTimeField(source="created_at", read_only=True)
@@ -73,7 +57,7 @@ class CandidateListSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "created_at", "updated_at"]
 
     def get_interviews_count(self, obj):
-        return getattr(obj, "calendar_events_count", obj.calendar_events.count())
+        return getattr(obj, "calendar_events_count", 0)
 
     def get_interview_schedule(self, obj):
         events = obj.calendar_events.all()
@@ -89,7 +73,7 @@ class CandidateDetailSerializer(serializers.ModelSerializer):
     Full read-only representation of a candidate including all fields.
     """
 
-    user                = CandidateOwnerSerializer(read_only=True)
+    user                = UserMiniSerializer(read_only=True)
     linkedin_raw_data_id = serializers.IntegerField(
         source="linkedin_raw_data.id", read_only=True, allow_null=True
     )
@@ -187,19 +171,13 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
         return email
 
     def validate_years_of_experience(self, value):
-        if value is not None and value < 0:
-            raise serializers.ValidationError("Years of experience cannot be negative.")
-        return value
+        return validate_non_negative(value, "Years of experience")
 
     def validate_expected_ctc(self, value):
-        if value is not None and value < 0:
-            raise serializers.ValidationError("Expected CTC cannot be negative.")
-        return value
+        return validate_non_negative(value, "Expected CTC")
 
     def validate_current_ctc(self, value):
-        if value is not None and value < 0:
-            raise serializers.ValidationError("Current CTC cannot be negative.")
-        return value
+        return validate_non_negative(value, "Current CTC")
 
     # ------------------------------------------------------------------
     # Cross-field validation
