@@ -51,6 +51,14 @@ class JobDescription(BaseModel):
         help_text="Employment arrangement (Full Time, Contract, etc).",
     )
 
+    status          = models.CharField(
+        max_length=20,
+        choices=enums.JobStatusChoice.choices,
+        default=enums.JobStatusChoice.OPEN,
+        db_index=True,
+        help_text="Job posting status (Open, Closed, On Hold, Draft).",
+    )
+
     jd_description  = models.FileField(
         upload_to="jd_descriptions/",
         null=True,

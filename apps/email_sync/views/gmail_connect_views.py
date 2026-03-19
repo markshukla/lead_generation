@@ -2,20 +2,20 @@
 Gmail OAuth Connect Views
 =========================
 Allows authenticated users to connect their Gmail account for sync.
-Flow: POST /connect/ → get auth_url → user visits → callback saves tokens.
+Flow: GET /connect/ → get auth_url → user visits → callback saves tokens.
 """
 
 import logging
-from urllib.parse import urlencode, quote
+from urllib.parse import quote
 
 from django.conf import settings
 from django.core.signing import Signer, BadSignature
 from django.shortcuts import redirect
-from django.http import JsonResponse
 from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from google_auth_oauthlib.flow import Flow
+
 logger = logging.getLogger(__name__)
 
 GMAIL_SCOPES = [
@@ -59,12 +59,15 @@ class GmailConnectAPIView(APIView):
             )
 
         try:
+            # Generate a signed state for security
+            state = Signer().sign(str(request.user.id))
+
             flow = Flow.from_client_config(
                 {
                     "web": {
                         "client_id": client_id,
                         "client_secret": client_secret,
-                        "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                        "auth_uri": "https://accounts.google.com/o/oauth2/v2/auth",
                         "token_uri": "https://oauth2.googleapis.com/token",
                         "redirect_uris": [_get_redirect_uri(request)],
                     }
@@ -72,13 +75,15 @@ class GmailConnectAPIView(APIView):
                 scopes=GMAIL_SCOPES,
                 redirect_uri=_get_redirect_uri(request),
             )
+
+            # Pass state directly to authorization_url
             auth_url, _ = flow.authorization_url(
                 access_type="offline",
                 include_granted_scopes="true",
                 prompt="consent",
+                state=state,
             )
-            state = Signer().sign(str(request.user.id))
-            auth_url += "&" + urlencode({"state": state})
+
             return Response({"success": True, "data": {"auth_url": auth_url}})
         except Exception as exc:
             logger.exception("Gmail connect URL generation failed: %s", exc)
@@ -130,7 +135,7 @@ class GmailCallbackView(APIView):
                     "web": {
                         "client_id": client_id,
                         "client_secret": client_secret,
-                        "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                        "auth_uri": "https://accounts.google.com/o/oauth2/v2/auth",
                         "token_uri": "https://oauth2.googleapis.com/token",
                         "redirect_uris": [_get_redirect_uri(request)],
                     }
@@ -138,18 +143,21 @@ class GmailCallbackView(APIView):
                 scopes=GMAIL_SCOPES,
                 redirect_uri=_get_redirect_uri(request),
             )
+
+            # Exchange code for credentials
             flow.fetch_token(code=code)
             credentials = flow.credentials
+
+            # Save tokens to user model
+            user.gmail_access_token = credentials.token
+            user.gmail_refresh_token = credentials.refresh_token
+            user.save(update_fields=["gmail_access_token", "gmail_refresh_token"])
+
+            logger.info("User %s connected Gmail successfully.", user.id)
+            return self._redirect_success()
         except Exception as exc:
             logger.exception("Gmail token exchange failed: %s", exc)
             return self._redirect_error("Failed to get Gmail access. Please try again.")
-
-        user.gmail_access_token = credentials.token
-        user.gmail_refresh_token = credentials.refresh_token
-        user.save(update_fields=["gmail_access_token", "gmail_refresh_token"])
-
-        logger.info("User %s connected Gmail successfully.", user.id)
-        return self._redirect_success()
 
     def _redirect_error(self, message: str):
         frontend_url = getattr(settings, "FRONTEND_URL", "http://localhost:3000")

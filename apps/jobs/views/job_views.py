@@ -1,14 +1,11 @@
 """
-Job Views
-=========
-Requires authentication — job descriptions are sensitive business data.
-PublicAPIMixin should only be used for explicitly public endpoints.
+Job Views — thin ViewSet delegating to services.
 """
 
 from rest_framework import viewsets
 from rest_framework.decorators import action
-from rest_framework.parsers import FormParser, MultiPartParser
-from rest_framework.filters import SearchFilter, OrderingFilter
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.filters import OrderingFilter, SearchFilter
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema, extend_schema_view
 
@@ -21,6 +18,8 @@ from apps.jobs.serializers import (
     JobDescriptionCreateUpdateSerializer,
 )
 from apps.jobs.api_descriptions import (
+    SEARCH_FIELDS,
+    ORDERING_FIELDS,
     JobDescriptionViewSet_GET,
     JobDescriptionViewSet_POST,
     JobDescriptionViewSet_id_GET,
@@ -28,6 +27,17 @@ from apps.jobs.api_descriptions import (
     JobDescriptionViewSet_id_PATCH,
     JobDescriptionViewSet_id_DELETE,
 )
+
+
+def _job_query_kwargs(request):
+    q, h = request.query_params, request.headers
+    return {
+        "company_id": h.get("X-Company-Id") or None,
+        "lead_id": q.get("lead_id") or None,
+        "job_type": q.get("job_type") or None,
+        "job_location": q.get("job_location") or None,
+        "status": q.get("status") or None,
+    }
 
 
 @extend_schema_view(
@@ -39,36 +49,19 @@ from apps.jobs.api_descriptions import (
     destroy=extend_schema(**JobDescriptionViewSet_id_DELETE),
 )
 class JobDescriptionViewSet(viewsets.ModelViewSet):
-    """
-    CRUD ViewSet for JobDescription.
-    Requires authentication. Jobs are scoped to:
-    - User's own leads (always)
-    - When X-Company-Id present: also leads owned by users in that company
+    """CRUD for JobDescription. Scoped by user/company. Filters: lead_id, job_type, job_location, status."""
 
-    Query filters:
-      ?lead_id=<id>  → filter by lead
-      ?search=<term> → search by designation or location
-      ?ordering=<field> → e.g. -created_at, salary_min
-    """
-
-    queryset            = JobDescription.objects.all()
-    parser_classes      = [MultiPartParser, FormParser]
-    filter_backends     = [SearchFilter, OrderingFilter]
-    pagination_class    = custom_pagination.CustomPagination
-    search_fields      = [
-        "client_job_designation",
-        "market_job_designation",
-        "job_location",
-        "lead__company_name",
-    ]
-    ordering_fields    = ["created_at", "salary_min", "salary_max", "experience_min"]
-    ordering           = ["-created_at"]
+    queryset = JobDescription.objects.all()
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
+    filter_backends = [SearchFilter, OrderingFilter]
+    pagination_class = custom_pagination.CustomPagination
+    search_fields = SEARCH_FIELDS
+    ordering_fields = ORDERING_FIELDS
+    ordering = ["-created_at"]
 
     def get_queryset(self):
         return job_services.get_job_queryset_for_user(
-            user=self.request.user,
-            company_id=self.request.headers.get("X-Company-Id"),
-            lead_id=self.request.query_params.get("lead_id"),
+            user=self.request.user, **_job_query_kwargs(self.request)
         )
 
     def get_serializer_class(self):
@@ -78,19 +71,20 @@ class JobDescriptionViewSet(viewsets.ModelViewSet):
             return JobDescriptionDetailSerializer
         return JobDescriptionCreateUpdateSerializer
 
-    @extend_schema(
-        tags=["Job Descriptions"],
-        summary="Jobs dashboard stats",
-        description="Returns aggregate counts for the Jobs Management dashboard.",
-    )
+    def perform_create(self, serializer):
+        instance = job_services.create_job(validated_data=serializer.validated_data)
+        serializer.instance = instance
+
+    def perform_update(self, serializer):
+        job_services.update_job(
+            instance=serializer.instance,
+            validated_data=serializer.validated_data,
+        )
+
+    @extend_schema(tags=["Job Descriptions"], summary="Jobs dashboard stats")
     @action(detail=False, methods=["get"], url_path="stats")
     def stats(self, request):
-        """
-        GET /jobs/job-descriptions/stats/
-        Returns aggregate counts for the Jobs Management dashboard.
-        """
         data = job_services.get_job_stats(
-            user=request.user,
-            company_id=request.headers.get("X-Company-Id"),
+            user=request.user, company_id=request.headers.get("X-Company-Id")
         )
         return Response({"success": True, "data": data})

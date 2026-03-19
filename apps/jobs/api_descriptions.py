@@ -4,9 +4,15 @@ from core import enums
 
 JOBS_TAG = ["Job Descriptions"]
 
+# ViewSet filter config
+SEARCH_FIELDS = ["client_job_designation", "market_job_designation", "job_location", "lead__company_name"]
+ORDERING_FIELDS = ["created_at", "salary_min", "salary_max", "experience_min"]
+
 JOB_TYPE_ENUM = [value for value, _label in enums.JobTypeChoice.choices]
 JOB_TYPE_LABELS = {value: label for value, label in enums.JobTypeChoice.choices}
 JOB_TYPE_HELP = ", ".join([f"{k} = {v}" for k, v in JOB_TYPE_LABELS.items()])
+
+JOB_STATUS_ENUM = [value for value, _label in enums.JobStatusChoice.choices]
 
 
 # List Job Descriptions (GET)
@@ -39,6 +45,11 @@ JobDescriptionViewSet_POST = {
                     "type": "string",
                     "enum": JOB_TYPE_ENUM,
                     "description": f"Job type (optional). Allowed: {JOB_TYPE_HELP}",
+                },
+                "status": {
+                    "type": "string",
+                    "enum": JOB_STATUS_ENUM,
+                    "description": "Job status (optional). Default: open.",
                 },
                 "jd_description": {
                     "type": "string",

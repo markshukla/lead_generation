@@ -9,6 +9,7 @@ Three-tier strategy:
 
 from rest_framework import serializers
 
+from core import enums
 from apps.jobs.models import JobDescription
 from apps.leads.models import Lead
 
@@ -17,52 +18,69 @@ class JobLeadMiniSerializer(serializers.ModelSerializer):
     """Minimal Lead representation embedded in job responses."""
 
     class Meta:
-        model  = Lead
+        model = Lead
         fields = ("id", "first_name", "last_name", "email", "company_name")
 
 
 class JobDescriptionListSerializer(serializers.ModelSerializer):
-    lead    = JobLeadMiniSerializer(read_only=True)
+    """Lightweight serializer for list views."""
+
+    lead = JobLeadMiniSerializer(read_only=True)
     lead_id = serializers.IntegerField(source="lead.id", read_only=True)
 
     class Meta:
-        model  = JobDescription
+        model = JobDescription
         fields = [
             "id", "lead_id", "lead",
             "client_job_id", "client_job_designation", "market_job_designation",
             "salary_min", "salary_max", "salary_currency",
             "experience_min", "experience_max",
-            "job_location", "job_type", "jd_description",
+            "job_location", "job_type", "status", "jd_description",
             "created_at", "updated_at",
         ]
         read_only_fields = ["id", "lead", "lead_id", "created_at", "updated_at"]
 
 
 class JobDescriptionDetailSerializer(serializers.ModelSerializer):
-    lead    = JobLeadMiniSerializer(read_only=True)
+    """Full read-only representation for retrieve."""
+
+    lead = JobLeadMiniSerializer(read_only=True)
     lead_id = serializers.IntegerField(source="lead.id", read_only=True)
 
     class Meta:
-        model            = JobDescription
-        fields           = "__all__"
+        model = JobDescription
+        fields = "__all__"
         read_only_fields = ["id", "lead", "lead_id", "created_at", "updated_at"]
 
 
 class JobDescriptionCreateUpdateSerializer(serializers.ModelSerializer):
-    lead           = serializers.PrimaryKeyRelatedField(queryset=Lead.objects.all(), required=True)
+    """Write serializer with validation. Delegates create/update to service via view."""
+
+    lead = serializers.PrimaryKeyRelatedField(queryset=Lead.objects.all(), required=True)
+    client_job_id = serializers.IntegerField(required=False, allow_null=True)
+    job_type = serializers.ChoiceField(
+        choices=enums.JobTypeChoice.choices,
+        required=False,
+        default=enums.JobTypeChoice.FULL_TIME,
+    )
+    status = serializers.ChoiceField(
+        choices=enums.JobStatusChoice.choices,
+        required=False,
+        default=enums.JobStatusChoice.OPEN,
+    )
     jd_description = serializers.FileField(required=False, allow_null=True)
 
     class Meta:
-        model  = JobDescription
+        model = JobDescription
         fields = [
             "lead",
             "client_job_id", "client_job_designation", "market_job_designation",
             "salary_min", "salary_max", "salary_currency",
             "experience_min", "experience_max",
-            "job_location", "job_type", "jd_description",
+            "job_location", "job_type", "status", "jd_description",
         ]
 
-    def validate(self, attrs):
+    def validate(self, attrs: dict) -> dict:
         smin, smax = attrs.get("salary_min"), attrs.get("salary_max")
         if smin is not None and smax is not None and smin > smax:
             raise serializers.ValidationError({"salary_max": "salary_max must be >= salary_min."})

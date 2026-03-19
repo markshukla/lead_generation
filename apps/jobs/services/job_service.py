@@ -19,6 +19,9 @@ def get_job_queryset_for_user(
     user,
     company_id: Optional[str] = None,
     lead_id: Optional[str] = None,
+    job_type: Optional[str] = None,
+    job_location: Optional[str] = None,
+    status: Optional[str] = None,
 ) -> QuerySet[JobDescription]:
     """
     Return jobs visible to the user.
@@ -51,6 +54,12 @@ def get_job_queryset_for_user(
             qs = base.filter(lead__owner=user)
     if lead_id:
         qs = qs.filter(lead_id=lead_id)
+    if job_type:
+        qs = qs.filter(job_type=job_type)
+    if job_location:
+        qs = qs.filter(job_location__icontains=job_location)
+    if status:
+        qs = qs.filter(status=status)
     return qs
 
 

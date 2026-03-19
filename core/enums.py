@@ -48,6 +48,16 @@ class JobTypeChoice(models.TextChoices):
     PART_TIME = "part_time", "Part Time Employment"
     CONTRACT = "contract", "Contract/Freelance"
     REMOTE = "remote", "Remote Work"
+
+
+class JobStatusChoice(models.TextChoices):
+    """
+    Job posting lifecycle status.
+    """
+    OPEN = "open", "Open"
+    CLOSED = "closed", "Closed"
+    ON_HOLD = "on_hold", "On Hold"
+    DRAFT = "draft", "Draft"
   
 
 
