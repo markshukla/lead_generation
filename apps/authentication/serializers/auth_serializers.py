@@ -53,27 +53,13 @@ class CustomTokenObtainPairSerializer(serializers.Serializer):
 
     def validate(self, attrs):
         validate_email_or_phone_exist(attrs)
-
-        email    = attrs.get("email")
-        phone    = attrs.get("phone")
-        password = attrs.get("password")
-
-        user = (
-            User.objects.filter(email=email).first()
-            if email
-            else User.objects.filter(phone=phone).first()
-        )
-
-        if user is None or not user.check_password(password):
-            raise CustomValidationError({"message": "Invalid login credentials."})
-
-        data = services.UserLoginService(user).authenticate()
-
         request = self.context.get("request")
-        if request:
-            services.save_session(request, user, login_method=1)
-
-        return data
+        return services.login_with_password(
+            email=attrs.get("email"),
+            phone=attrs.get("phone"),
+            password=attrs.get("password"),
+            request=request,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -129,19 +115,14 @@ class SSOLoginSerializer(BaseAuthSerializer):
 
     def get_user(self, validated_data) -> User:
         email = self.get_email_from_token(validated_data["access_token"])
-        try:
-            user = User.objects.get(email=email)
-        except User.DoesNotExist:
-            user = User.objects.create_user(
-                email=email, 
-                password=User.objects.make_random_password()
-            )
-
         request = self.context.get("request")
-        if request:
-            services.save_session(request, user, self.login_method)
-
-        return user
+        if not request:
+            raise CustomValidationError({"message": "Request context is required."})
+        return services.get_or_create_sso_user(
+            email=email,
+            request=request,
+            login_method=self.login_method,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -270,5 +251,7 @@ class LinkedinLoginSerializer(SSOLoginSerializer):
 class LogoutSerializer(serializers.Serializer):
     """Requires the refresh token so it can be blacklisted on logout."""
     refresh = serializers.CharField(
+        required=False,
+        allow_blank=True,
         help_text="The refresh token issued at login. Required to invalidate the session.",
     )

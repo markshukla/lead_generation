@@ -12,10 +12,11 @@ from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema
 
 from apps.authentication import api_descriptions, serializers
+from core.mixins import SuccessResponseEnvelopeMixin
 
 
 @extend_schema(**api_descriptions.DELETE_ACCOUNT_REASON_DESCRIPTION)
-class DeleteAccountReasonAPIView(generics.CreateAPIView):
+class DeleteAccountReasonAPIView(SuccessResponseEnvelopeMixin, generics.CreateAPIView):
     serializer_class = serializers.DeleteAccountReasonSerializer
 
     def create(self, request, *args, **kwargs):
@@ -28,7 +29,7 @@ class DeleteAccountReasonAPIView(generics.CreateAPIView):
 
 
 @extend_schema(**api_descriptions.DELETE_ACCOUNT_PHONE_PASSWORD_DESCRIPTION)
-class DeleteAccountPhonePasswordAPIView(generics.CreateAPIView):
+class DeleteAccountPhonePasswordAPIView(SuccessResponseEnvelopeMixin, generics.CreateAPIView):
     serializer_class = serializers.DeleteAccountPhonePasswordSerializer
 
     def create(self, request, *args, **kwargs):
@@ -41,7 +42,7 @@ class DeleteAccountPhonePasswordAPIView(generics.CreateAPIView):
 
 
 @extend_schema(**api_descriptions.DELETE_ACCOUNT_EMAIL_GOOGLE_DESCRIPTION)
-class DeleteAccountEmailGoogleAPIView(generics.CreateAPIView):
+class DeleteAccountEmailGoogleAPIView(SuccessResponseEnvelopeMixin, generics.CreateAPIView):
     serializer_class = serializers.DeleteAccountEmailGoogleSerializer
 
     def create(self, request, *args, **kwargs):

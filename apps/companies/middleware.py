@@ -1,7 +1,7 @@
 import logging
 from django.utils.deprecation import MiddlewareMixin
-from django.http import JsonResponse
-from apps.companies.models import Company, CompanyMember
+
+from apps.companies import selectors as company_selectors
 
 logger = logging.getLogger(__name__)
 
@@ -33,19 +33,14 @@ class CompanyContextMiddleware(MiddlewareMixin):
             # If user is not authenticated, we can't resolve their membership.
             return None
 
-        try:
-            # Optimize fetching by selecting related member role
-            member = CompanyMember.objects.select_related('company', 'role').get(
-                company_id=company_id,
-                user=request.user,
-                is_active=True,
-                company__is_active=True
-            )
-            
+        member = company_selectors.get_active_membership(
+            user=request.user,
+            company_id=company_id,
+        )
+        if member:
             request.company = member.company
             request.company_member = member
-            
-        except CompanyMember.DoesNotExist:
+        else:
             # The company might not exist, might be inactive,
             # or the user might not be an active member.
             logger.warning(
@@ -56,6 +51,5 @@ class CompanyContextMiddleware(MiddlewareMixin):
             # but leaving it as None lets the view handle the permission denial,
             # which might be preferable for endpoints that gracefully fallback if company=None.
             # Based on user preference, we will let DRF block it if needed.
-            pass
 
         return None

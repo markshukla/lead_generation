@@ -1,27 +1,13 @@
 """
 Note Service
 ============
+Write helpers for Note.
 """
 
 from django.db import transaction
 
 from apps.notes.models import Note
 from core.utils import update_instance
-
-
-def get_note_queryset(user, lead_id=None, candidate_id=None):
-    """Return notes for the given user, optionally filtered by lead or candidate."""
-    qs = (
-        Note.objects
-        .select_related("user", "lead", "candidate")
-        .filter(user=user)
-        .order_by("-created_at")
-    )
-    if lead_id:
-        qs = qs.filter(lead_id=lead_id)
-    if candidate_id:
-        qs = qs.filter(candidate_id=candidate_id)
-    return qs
 
 
 @transaction.atomic

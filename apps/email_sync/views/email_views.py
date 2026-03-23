@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema_view
 
 from apps.email_sync.models import EmailLog, LinkedInRawData
+from apps.email_sync import selectors as email_selectors
 from apps.email_sync.channels.outlook_channel import OutlookChannel
 from apps.email_sync.channels.gmail_channel import GmailChannel
 from apps.email_sync.serializers import (
@@ -21,10 +22,12 @@ from apps.email_sync.serializers import (
 from apps.email_sync import api_descriptions
 from core import custom_pagination
 from core.enums import DirectionChoice
+from core.mixins import SuccessResponseEnvelopeMixin
 
 
 @extend_schema_view(**api_descriptions.EMAIL_LOG_VIEWSET_SCHEMA)
 class EmailLogViewSet(
+    SuccessResponseEnvelopeMixin,
     mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
     mixins.CreateModelMixin,
@@ -38,7 +41,7 @@ class EmailLogViewSet(
     pagination_class = custom_pagination.CustomPagination
 
     def get_queryset(self):
-        return EmailLog.objects.filter(user=self.request.user).order_by("-sent_at")
+        return email_selectors.get_email_log_queryset(user=self.request.user)
 
     # ── Shared sync helper ────────────────────────────────────────────────────
 
@@ -94,11 +97,14 @@ class EmailLogViewSet(
 
 
 @extend_schema_view(**api_descriptions.LINKEDIN_SCHEMA)
-class LinkedInRawDataViewSet(viewsets.ModelViewSet):
+class LinkedInRawDataViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
     """LinkedIn raw data CRUD — requires authentication (global default)."""
 
-    queryset         = LinkedInRawData.objects.all()
+    queryset         = LinkedInRawData.objects.none()
     pagination_class = custom_pagination.CustomPagination
+
+    def get_queryset(self):
+        return email_selectors.get_linkedin_raw_data_queryset(user=self.request.user)
 
     def get_serializer_class(self):
         if self.action == "list":

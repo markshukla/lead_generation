@@ -11,17 +11,16 @@ from apps.notifications.serializers import (
     NotificationListSerializer,
     NotificationBulkActionSerializer,
 )
+from apps.notifications.models import Notification
 from apps.notifications.services.helpers import (
     get_user_notifications,
     mark_all_as_read,
     mark_selected_as_read,
     unread_count,
 )
+from core.mixins import SuccessResponseEnvelopeMixin
 
-from apps.notifications.models import Notification
-
-
-class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
+class NotificationViewSet(SuccessResponseEnvelopeMixin, viewsets.ReadOnlyModelViewSet):
     """
     Read-only notifications API.
 
@@ -31,7 +30,7 @@ class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
     GET  /notifications/unread-count/ → bell count
     """
 
-    queryset = Notification.objects.all()
+    queryset = Notification.objects.none()
 
     serializer_class = NotificationListSerializer
 

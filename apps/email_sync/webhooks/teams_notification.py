@@ -1,8 +1,9 @@
 import requests
 import logging
 from django.conf import settings
+
+from apps.email_sync import selectors as email_selectors
 from apps.email_sync.providers.outlook_client import MicrosoftGraphClient
-from apps.email_sync.models import TeamsChannelConfig
 
 
 logger = logging.getLogger(__name__)
@@ -57,7 +58,9 @@ class TeamsNotificationService:
         Finds ALL active channels configured for 'New Lead' alerts.
         """
         # 1. Fetch Config from DB
-        channels = TeamsChannelConfig.objects.filter(is_active=True, notify_on_new_lead=True)
+        channels = email_selectors.get_active_teams_channels().filter(
+            notify_on_new_lead=True
+        )
         
         if not channels.exists():
             logger.info("Skipping Teams alert: No active channels configured.")

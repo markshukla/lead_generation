@@ -16,6 +16,7 @@ from rest_framework.filters import SearchFilter, OrderingFilter
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema, extend_schema_view
 
+from apps.candidates import selectors
 from apps.candidates import services
 from apps.candidates.api_descriptions import (
     CandidateAPIView_GET,
@@ -32,6 +33,7 @@ from apps.candidates.serializers import (
     CandidateDetailSerializer,
     CandidateCreateUpdateSerializer,
 )
+from core.mixins import SuccessResponseEnvelopeMixin
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +46,7 @@ logger = logging.getLogger(__name__)
     partial_update=extend_schema(**CandidateAPIView_PATCH),
     destroy=extend_schema(**CandidateAPIView_DELETE),
 )
-class CandidateViewSet(viewsets.ModelViewSet):
+class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
     """
     Full CRUD ViewSet for Candidate.
 
@@ -70,7 +72,7 @@ class CandidateViewSet(viewsets.ModelViewSet):
     ordering           = ["-created_at"]
 
     def get_queryset(self):
-        return services.get_candidate_queryset(user=self.request.user)
+        return selectors.get_candidate_queryset(user=self.request.user)
 
     def get_serializer_class(self):
         if self.action == "list":
@@ -116,8 +118,7 @@ class CandidateViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        candidate.status = new_status
-        candidate.save(update_fields=["status"])
+        services.update_candidate_status(instance=candidate, new_status=new_status)
         return Response(
             {"success": True, "data": {"message": f"Status updated to '{new_status}'.", "id": candidate.id}},
             status=status.HTTP_200_OK,

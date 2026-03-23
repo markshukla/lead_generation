@@ -10,6 +10,7 @@ Three-tier strategy:
 from rest_framework import serializers
 
 from apps.leads.models import Lead
+from apps.leads import selectors as lead_selectors
 from core.serializers import UserMiniSerializer
 
 
@@ -61,10 +62,8 @@ class LeadCreateUpdateSerializer(serializers.ModelSerializer):
 
     def validate_email(self, value: str) -> str:
         email = (value or "").strip().lower()
-        qs    = Lead.objects.filter(email__iexact=email)
-        if self.instance:
-            qs = qs.exclude(pk=self.instance.pk)
-        if qs.exists():
+        exclude_pk = self.instance.pk if self.instance else None
+        if lead_selectors.lead_email_exists(email=email, exclude_pk=exclude_pk):
             raise serializers.ValidationError("A lead with this email already exists.")
         return email
 

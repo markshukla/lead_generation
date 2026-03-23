@@ -13,7 +13,10 @@ from django.utils import timezone
 from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from apps.authentication import selectors as auth_selectors
 from apps.authentication.models import Session, User
+from apps.companies import selectors as company_selectors
+from core.validations import CustomValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -42,15 +45,7 @@ class UserLoginService:
 
     def get_user_data(self) -> dict:
         """Return the user payload embedded in login responses."""
-        from apps.companies.models import CompanyMember
-        
-        # Fetch active companies for this user
-        members = CompanyMember.objects.filter(
-            user=self.user,
-            is_active=True,
-            company__is_active=True
-        ).select_related('company', 'role')
-        
+        members = company_selectors.get_active_memberships_for_user(user=self.user)
         companies_data = [
             {
                 "id": str(m.company.id),
@@ -85,6 +80,33 @@ class UserLoginService:
         return data
 
 
+def login_with_password(*, email: str | None, phone: str | None, password: str, request) -> dict:
+    """Authenticate a user via email/phone and create a session."""
+    user = auth_selectors.get_user_by_email_or_phone(email=email, phone=phone)
+    if user is None or not user.check_password(password):
+        raise CustomValidationError({"message": "Invalid login credentials."})
+
+    data = UserLoginService(user).authenticate()
+    save_session(request, user, login_method=1)
+    return data
+
+
+@transaction.atomic
+def get_or_create_sso_user(*, email: str, request, login_method: int) -> User:
+    """
+    Return the SSO user for an email, creating one when needed.
+
+    New SSO-only users start with an unusable password. This keeps SSO onboarding
+    simple while still allowing email/password login later through the existing
+    password setup/reset flow.
+    """
+    user = auth_selectors.get_user_by_email(email=email)
+    if user is None:
+        user = User.objects.create_user(email=email)
+    save_session(request, user, login_method=login_method)
+    return user
+
+
 # ---------------------------------------------------------------------------
 # Session Management
 # ---------------------------------------------------------------------------
@@ -112,13 +134,34 @@ def save_session(request, user: User, login_method: int = 1) -> Session:
 
 
 @transaction.atomic
+def terminate_user_sessions(*, user: User) -> int:
+    """Terminate all active sessions for a user."""
+    return auth_selectors.get_active_sessions_queryset(user=user).update(
+        end_time=timezone.now()
+    )
+
+
+@transaction.atomic
+def logout_user(*, user: User, refresh: str | None = None) -> dict:
+    """Terminate active sessions and blacklist the refresh token."""
+    terminate_user_sessions(user=user)
+    if refresh:
+        try:
+            RefreshToken(refresh).blacklist()
+        except Exception as exc:
+            logger.warning("Failed to blacklist refresh token on logout: %s", exc)
+            raise CustomValidationError({"message": "Invalid or expired refresh token."})
+    return {"message": "Logged out successfully."}
+
+
+@transaction.atomic
 def extend_session_end_time(user_id: int, hours: int = 1) -> None:
     """
     Extend the most recent session's end_time by `hours`.
 
     Called on every token refresh so active users are not logged out.
     """
-    session = Session.objects.filter(user_id=user_id).order_by("-start_time").first()
+    session = auth_selectors.get_latest_session(user_id=user_id)
     if session:
         session.end_time = timezone.now() + timedelta(hours=hours)
         session.save(update_fields=["end_time"])

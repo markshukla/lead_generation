@@ -16,6 +16,8 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from google_auth_oauthlib.flow import Flow
 
+from apps.authentication import selectors as auth_selectors
+
 logger = logging.getLogger(__name__)
 
 GMAIL_SCOPES = [
@@ -115,12 +117,12 @@ class GmailCallbackView(APIView):
         except BadSignature:
             return self._redirect_error("Invalid state. Please try connecting again.")
 
-        from django.contrib.auth import get_user_model
-
-        User = get_user_model()
         try:
-            user = User.objects.get(pk=int(user_id))
-        except (User.DoesNotExist, ValueError):
+            user_pk = int(user_id)
+        except ValueError:
+            return self._redirect_error("User not found.")
+        user = auth_selectors.get_user_by_id(user_id=user_pk)
+        if user is None:
             return self._redirect_error("User not found.")
 
         client_id = getattr(settings, "GOOGLE_CLIENT_ID_WEB", None) or getattr(settings, "GOOGLE_CLIENT_ID", None)

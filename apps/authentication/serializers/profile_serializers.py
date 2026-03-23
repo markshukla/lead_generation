@@ -11,11 +11,10 @@ Covers:
 """
 
 from rest_framework import serializers
-from rest_framework.response import Response
 
 from apps.authentication.helpers import handle_file_field_update
 from apps.authentication.models import Session, User
-from apps.companies.models.company_member_model import CompanyMember
+from apps.companies import selectors as company_selectors
 
 
 # ---------------------------------------------------------------------------
@@ -68,11 +67,7 @@ class PersonalInfoSerializer(serializers.ModelSerializer):
         """Single query for all active company memberships — reused by get_role() and to_representation()."""
         if not hasattr(instance, "_cached_memberships"):
             instance._cached_memberships = list(
-                CompanyMember.objects.filter(
-                    user=instance,
-                    is_active=True,
-                    company__is_active=True,
-                ).select_related("company", "role")
+                company_selectors.get_active_memberships_for_user(user=instance)
             )
         return instance._cached_memberships
 
@@ -183,39 +178,6 @@ class UpdateNameSerializer(serializers.Serializer):
             )
         return attrs
 
-    def update_name(self) -> Response:
-        user    = self.context["request"].user
-        request = self.context["request"]
-
-        first_name = self.validated_data.get("first_name")
-        last_name  = self.validated_data.get("last_name")
-
-        if first_name is not None:
-            user.first_name = first_name
-        if last_name is not None:
-            user.last_name = last_name
-
-        user.save()
-
-        profile_picture_url = None
-        if getattr(user, "profile_picture", None):
-            profile_picture_url = request.build_absolute_uri(user.profile_picture.url)
-
-        return Response({
-            "success": True,
-            "data": {
-                "message": "Name updated successfully.",
-                "user": {
-                    "id":              user.id,
-                    "first_name":      user.first_name,
-                    "last_name":       user.last_name,
-                    "email":           user.email if user.email and user.email.strip() else None,
-                    "phone":           user.phone if user.phone and user.phone.strip() else None,
-                    "profile_picture": profile_picture_url,
-                },
-            },
-        })
-
 
 # ---------------------------------------------------------------------------
 # Profile Picture Update
@@ -223,30 +185,3 @@ class UpdateNameSerializer(serializers.Serializer):
 
 class UpdateProfilePictureSerializer(serializers.Serializer):
     profile_picture = serializers.ImageField(required=False, allow_null=True)
-
-    def update_profile_picture(self) -> Response:
-        user    = self.context["request"].user
-        request = self.context["request"]
-
-        validated = {"profile_picture": self.validated_data.get("profile_picture")}
-        handle_file_field_update(user, "profile_picture", validated)
-        user.save(update_fields=["profile_picture"])
-
-        profile_picture_url = None
-        if user.profile_picture:
-            profile_picture_url = request.build_absolute_uri(user.profile_picture.url)
-
-        return Response({
-            "success": True,
-            "data": {
-                "message": "Profile picture updated successfully.",
-                "user": {
-                    "id":              user.id,
-                    "first_name":      user.first_name,
-                    "last_name":       user.last_name,
-                    "email":           user.email if user.email and user.email.strip() else None,
-                    "phone":           user.phone if user.phone and user.phone.strip() else None,
-                    "profile_picture": profile_picture_url,
-                },
-            },
-        })

@@ -1,23 +1,13 @@
 """
 Lead Service
 ============
-Business logic for Lead CRUD.
+Business logic for Lead writes.
 """
 
 from django.db import transaction
 
 from apps.leads.models import Lead
 from core.utils import update_instance
-
-
-def get_lead_queryset(user=None):
-    """Scope queryset to authenticated user's own leads."""
-    qs = Lead.objects.select_related("owner").order_by("-created_at")
-    if user and user.is_authenticated:
-        qs = qs.filter(owner=user)
-    else:
-        qs = qs.none()
-    return qs
 
 
 @transaction.atomic

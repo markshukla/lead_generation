@@ -6,8 +6,11 @@ Defines the core business logic interface for email synchronization.
 
 import logging
 from typing import Any, Dict, List, Optional
+
+from django.db import transaction
+
+from apps.email_sync import selectors as email_selectors
 from apps.email_sync.models import EmailLog
-from apps.leads.models import Lead
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +31,7 @@ class BaseEmailService:
         """Normalize the provider's raw payload into a standard dict."""
         raise NotImplementedError("Subclasses must implement parse_payload.")
 
+    @transaction.atomic
     def process_email(self, parsed_data: Dict[str, Any]) -> Optional[EmailLog]:
         """
         Processes normalized email data and saves it to the database as an EmailLog.
@@ -39,15 +43,21 @@ class BaseEmailService:
             return None
 
         # Try to find existing log
-        existing_log = EmailLog.objects.filter(message_id=message_id).first()
+        existing_log = email_selectors.get_email_log_by_message_id(message_id=message_id)
         if existing_log:
             logger.info(f"[{self.provider_name}] EmailLog {message_id} already exists.")
             return existing_log
 
         # Save new log
-        email_log = EmailLog.objects.create(
-            provider=self.provider_name,
-            **parsed_data
+        email_log, created = EmailLog.objects.get_or_create(
+            message_id=message_id,
+            defaults={
+                "provider": self.provider_name,
+                **parsed_data,
+            },
         )
+        if not created:
+            logger.info(f"[{self.provider_name}] EmailLog {message_id} already exists.")
+            return email_log
         logger.info(f"[{self.provider_name}] Created new EmailLog: {email_log.id}")
         return email_log

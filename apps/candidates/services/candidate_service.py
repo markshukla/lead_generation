@@ -9,54 +9,16 @@ should stay thin.
 """
 
 import csv
-import io
 import logging
-from typing import Optional
 
 from django.db import transaction
-from django.db.models import Count, Q
 from django.http import HttpResponse
 
-from apps.candidates.models import Candidate
 from apps.candidates.choices import CandidateStatus
+from apps.candidates.models import Candidate
 from core.utils import update_instance
 
 logger = logging.getLogger(__name__)
-
-
-# ---------------------------------------------------------------------------
-# Retrieval helpers
-# ---------------------------------------------------------------------------
-
-def get_candidate_queryset(user=None):
-    """
-    Return the base queryset for candidates.
-
-    - Superusers / staff see ALL candidates.
-    - Regular recruiters see candidates they own + any unassigned (user=None) candidates.
-    """
-    qs = (
-        Candidate.objects
-        .select_related("user", "linkedin_raw_data")
-        .prefetch_related("calendar_events")
-        .annotate(calendar_events_count=Count("calendar_events"))
-    )
-    if user:
-        if user.is_staff or user.is_superuser:
-            # Staff / superusers see everything
-            pass
-        else:
-            # Normal users: own candidates OR unassigned ones
-            qs = qs.filter(Q(user=user) | Q(user__isnull=True))
-    return qs.order_by("-created_at")
-
-
-
-def get_candidate_or_none(pk: int) -> Optional[Candidate]:
-    try:
-        return Candidate.objects.get(pk=pk)
-    except Candidate.DoesNotExist:
-        return None
 
 
 # ---------------------------------------------------------------------------
@@ -90,6 +52,14 @@ def update_candidate(instance: Candidate, validated_data: dict) -> Candidate:
 def bulk_update_status(queryset, new_status: str) -> int:
     """Update status for a queryset of candidates. Returns update count."""
     return queryset.update(status=new_status)
+
+
+@transaction.atomic
+def update_candidate_status(*, instance: Candidate, new_status: str) -> Candidate:
+    """Update a single candidate status."""
+    instance.status = new_status
+    instance.save(update_fields=["status"])
+    return instance
 
 
 # ---------------------------------------------------------------------------

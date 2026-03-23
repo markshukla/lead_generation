@@ -3,6 +3,7 @@ from email.utils import parseaddr
 from django.db import transaction
 from django.core.exceptions import ValidationError
 from apps.authentication.models import User
+from apps.leads import selectors as lead_selectors
 from apps.leads.models import Lead
 from core.enums import LeadStatusChoice
 
@@ -75,7 +76,7 @@ class LeadGenerationService:
             raise ValidationError("Cannot create lead from a Bounce/System email.")
 
         parsed_data = LeadGenerationService.extract_details_from_email(email_log)
-        existing_lead = Lead.objects.filter(email=parsed_data['email']).first()
+        existing_lead = lead_selectors.get_lead_by_email(email=parsed_data["email"])
         
         created = False
         lead = None

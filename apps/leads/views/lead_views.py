@@ -6,7 +6,8 @@ Lead Views
 from rest_framework.filters import SearchFilter, OrderingFilter
 from drf_spectacular.utils import extend_schema, extend_schema_view
 
-from apps.leads.models import Lead
+from apps.leads import selectors as lead_selectors
+from apps.leads import services as lead_services
 from apps.leads.serializers import (
     LeadListSerializer,
     LeadDetailSerializer,
@@ -53,13 +54,7 @@ class LeadViewSet(PermissionBaseViewSet):
     ordering        = ["-created_at"]
 
     def get_queryset(self):
-        user = self.request.user
-        if not user.is_authenticated:
-            return Lead.objects.none()
-        qs = Lead.objects.select_related("owner").order_by("-created_at")
-        if user.is_superuser or user.is_staff:
-            return qs
-        return qs.filter(owner=user)
+        return lead_selectors.get_lead_queryset(user=self.request.user)
 
     def get_serializer_class(self):
         if self.action == "list":
@@ -69,4 +64,14 @@ class LeadViewSet(PermissionBaseViewSet):
         return LeadCreateUpdateSerializer
 
     def perform_create(self, serializer):
-        serializer.save(owner=self.request.user)
+        instance = lead_services.create_lead(
+            validated_data=serializer.validated_data,
+            owner=self.request.user,
+        )
+        serializer.instance = instance
+
+    def perform_update(self, serializer):
+        lead_services.update_lead(
+            instance=serializer.instance,
+            validated_data=serializer.validated_data,
+        )

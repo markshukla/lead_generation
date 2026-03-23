@@ -8,18 +8,18 @@ Handles:
   - Profile picture update (UpdateProfilePictureAPIView)
 """
 
-from django.db.models import Min
 from rest_framework import generics
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema
 
-from apps.authentication import api_descriptions, serializers, models
+from apps.authentication import api_descriptions, selectors, serializers, services
 from core import custom_pagination
+from core.mixins import SuccessResponseEnvelopeMixin
 
 
 @extend_schema(**api_descriptions.PROFILE_LIST_DESCRIPTION, methods=["GET"])
 @extend_schema(**api_descriptions.PROFILE_UPDATE_DESCRIPTION, methods=["PUT", "PATCH", "POST"])
-class ProfileListAPIView(generics.RetrieveUpdateAPIView):
+class ProfileListAPIView(SuccessResponseEnvelopeMixin, generics.RetrieveUpdateAPIView):
     """
     GET  → retrieve authenticated user's profile.
     PUT / PATCH / POST → update profile (POST treated as PATCH for legacy compat).
@@ -36,35 +36,21 @@ class ProfileListAPIView(generics.RetrieveUpdateAPIView):
 
 
 @extend_schema(**api_descriptions.RECENT_ACTIVITY_DESCRIPTION)
-class RecentActivityListAPIView(generics.ListAPIView):
+class RecentActivityListAPIView(SuccessResponseEnvelopeMixin, generics.ListAPIView):
     """List recent login sessions with distinct-device count and first-login timestamp."""
 
     serializer_class   = serializers.SessionSerializer
     pagination_class   = custom_pagination.CustomPagination
 
     def get_queryset(self):
-        return (
-            models.Session.objects
-            .select_related("user")
-            .filter(user_id=self.request.user.id)
-            .order_by("-start_time")
-        )
+        return selectors.get_session_queryset_for_user(user_id=self.request.user.id)
 
     def list(self, request, *args, **kwargs):
         response = super().list(request, *args, **kwargs)
 
         user_id = request.user.id
-
-        distinct_devices = (
-            models.Session.objects
-            .filter(user_id=user_id, device_id__isnull=False)
-            .values("device_id")
-            .distinct()
-            .count()
-        )
-        first_login = models.Session.objects.filter(user_id=user_id).aggregate(
-            first_login=Min("start_time")
-        )["first_login"]
+        distinct_devices = selectors.get_distinct_device_count(user_id=user_id)
+        first_login = selectors.get_first_login(user_id=user_id)
 
         response.data = {
             "success": True,
@@ -78,17 +64,23 @@ class RecentActivityListAPIView(generics.ListAPIView):
 
 
 @extend_schema(**api_descriptions.UPDATE_NAME_DESCRIPTION)
-class UpdateNameAPIView(generics.GenericAPIView):
+class UpdateNameAPIView(SuccessResponseEnvelopeMixin, generics.GenericAPIView):
     serializer_class = serializers.UpdateNameSerializer
 
     def patch(self, request, *args, **kwargs):
         ser = self.get_serializer(data=request.data, context={"request": request})
         ser.is_valid(raise_exception=True)
-        return ser.update_name()
+        data = services.update_user_name(
+            user=request.user,
+            first_name=ser.validated_data.get("first_name"),
+            last_name=ser.validated_data.get("last_name"),
+            request=request,
+        )
+        return Response(data)
 
 
 @extend_schema(**api_descriptions.UPDATE_PROFILE_PICTURE_DESCRIPTION)
-class UpdateProfilePictureAPIView(generics.GenericAPIView):
+class UpdateProfilePictureAPIView(SuccessResponseEnvelopeMixin, generics.GenericAPIView):
     serializer_class = serializers.UpdateProfilePictureSerializer
 
     def patch(self, request, *args, **kwargs):
@@ -104,4 +96,9 @@ class UpdateProfilePictureAPIView(generics.GenericAPIView):
 
         ser = self.get_serializer(data=data, context={"request": request})
         ser.is_valid(raise_exception=True)
-        return ser.update_profile_picture()
+        payload = services.update_profile_picture(
+            user=request.user,
+            profile_picture=ser.validated_data.get("profile_picture"),
+            request=request,
+        )
+        return Response(payload)

@@ -19,6 +19,7 @@ from rest_framework.settings import api_settings
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.exceptions import PermissionDenied
 from rest_framework import viewsets
+from rest_framework.response import Response
 
 from apps.companies.permissions import HasCompanyPermission
 
@@ -27,7 +28,35 @@ from apps.companies.permissions import HasCompanyPermission
 # Permission / Auth mixins
 # ---------------------------------------------------------------------------
 
-class PublicAPIMixin:
+class SuccessResponseEnvelopeMixin:
+    """
+    Wrap all successful DRF Response payloads in the standard API envelope.
+
+    Success:
+        {"success": true, "data": ...}
+
+    Error responses are handled by the custom exception handler.
+    Non-DRF responses such as redirects and file downloads are left untouched.
+    """
+
+    @staticmethod
+    def _is_success_enveloped(data) -> bool:
+        return (
+            isinstance(data, dict)
+            and data.get("success") is True
+            and "data" in data
+        )
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        if isinstance(response, Response) and not getattr(response, "exception", False):
+            if response.status_code == 204:
+                response.status_code = 200
+                response.data = {"success": True, "data": None}
+            elif 200 <= response.status_code < 300 and not self._is_success_enveloped(response.data):
+                response.data = {"success": True, "data": response.data}
+        return super().finalize_response(request, response, *args, **kwargs)
+
+class PublicAPIMixin(SuccessResponseEnvelopeMixin):
     """
     Use on ViewSets / APIViews that are **intentionally public**.
 
@@ -43,7 +72,7 @@ class PublicAPIMixin:
     authentication_classes = []
 
 
-class AuthenticatedOrAnonymousAPIMixin:
+class AuthenticatedOrAnonymousAPIMixin(SuccessResponseEnvelopeMixin):
     """
     Removes the permission gate but keeps the default authentication chain.
     The `request.user` will be set if a valid token is present (anonymous
@@ -54,7 +83,7 @@ class AuthenticatedOrAnonymousAPIMixin:
     authentication_classes = api_settings.DEFAULT_AUTHENTICATION_CLASSES
 
 
-class PermissionBaseViewSet(viewsets.ModelViewSet):
+class PermissionBaseViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
     """
     A foundational ViewSet that automatically integrates with `HasCompanyPermission`.
     

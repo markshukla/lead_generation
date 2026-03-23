@@ -12,9 +12,9 @@ import phonenumbers
 
 from rest_framework import serializers
 
+from apps.authentication import selectors as auth_selectors
 from apps.authentication import services
 from apps.authentication.helpers import validate_email_or_phone_exist
-from apps.authentication.models import User
 from core.validations import CustomValidationError
 
 
@@ -41,9 +41,9 @@ class PasswordResetSendOTPSerializer(serializers.Serializer):
         email = attrs.get("email")
         phone = attrs.get("phone")
 
-        if email and not User.objects.filter(email=email).exists():
+        if email and not auth_selectors.user_email_exists(email=email):
             raise CustomValidationError({"message": "No account found with this email."})
-        if phone and not User.objects.filter(phone=phone).exists():
+        if phone and not auth_selectors.user_phone_exists(phone=phone):
             raise CustomValidationError({"message": "No account found with this phone number."})
 
         return attrs

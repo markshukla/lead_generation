@@ -12,10 +12,11 @@ from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema
 
 from apps.authentication import api_descriptions, serializers
+from core.mixins import SuccessResponseEnvelopeMixin
 
 
 @extend_schema(**api_descriptions.UPDATE_CONTACT_REQUEST_DESCRIPTION)
-class UpdateEmailRequestAPIView(generics.CreateAPIView):
+class UpdateEmailRequestAPIView(SuccessResponseEnvelopeMixin, generics.CreateAPIView):
     """Step 1 — send OTP to new email or phone."""
 
     serializer_class = serializers.UpdateContactRequestSerializer
@@ -23,14 +24,11 @@ class UpdateEmailRequestAPIView(generics.CreateAPIView):
     def create(self, request, *args, **kwargs):
         ser = self.get_serializer(data=request.data, context={"request": request})
         ser.is_valid(raise_exception=True)
-        return Response(
-            {"success": True, "data": ser.send_otp()},
-            status=status.HTTP_200_OK,
-        )
+        return Response(ser.send_otp(), status=status.HTTP_200_OK)
 
 
 @extend_schema(**api_descriptions.UPDATE_CONTACT_VERIFY_DESCRIPTION)
-class UpdateEmailVerifyAPIView(generics.CreateAPIView):
+class UpdateEmailVerifyAPIView(SuccessResponseEnvelopeMixin, generics.CreateAPIView):
     """Step 2 — verify OTP, receive temp_token."""
 
     serializer_class = serializers.UpdateContactVerifySerializer
@@ -38,14 +36,11 @@ class UpdateEmailVerifyAPIView(generics.CreateAPIView):
     def create(self, request, *args, **kwargs):
         ser = self.get_serializer(data=request.data, context={"request": request})
         ser.is_valid(raise_exception=True)
-        return Response(
-            {"success": True, "data": ser.verify_otp_and_get_token()},
-            status=status.HTTP_200_OK,
-        )
+        return Response(ser.verify_otp_and_get_token(), status=status.HTTP_200_OK)
 
 
 @extend_schema(**api_descriptions.UPDATE_CONTACT_WITH_TOKEN_DESCRIPTION)
-class UpdateProfileWithTokenAPIView(generics.CreateAPIView):
+class UpdateProfileWithTokenAPIView(SuccessResponseEnvelopeMixin, generics.CreateAPIView):
     """Step 3 — consume token and update email/phone."""
 
     serializer_class = serializers.UpdateContactWithTokenSerializer
@@ -53,7 +48,4 @@ class UpdateProfileWithTokenAPIView(generics.CreateAPIView):
     def create(self, request, *args, **kwargs):
         ser = self.get_serializer(data=request.data, context={"request": request})
         ser.is_valid(raise_exception=True)
-        return Response(
-            {"success": True, "data": ser.update_contact_with_token()},
-            status=status.HTTP_200_OK,
-        )
+        return Response(ser.update_contact_with_token(), status=status.HTTP_200_OK)

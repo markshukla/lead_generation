@@ -10,6 +10,7 @@ Three-tier strategy:
 from rest_framework import serializers
 
 from core import enums
+from apps.leads import selectors as lead_selectors
 from apps.jobs.models import JobDescription
 from apps.leads.models import Lead
 
@@ -56,7 +57,10 @@ class JobDescriptionDetailSerializer(serializers.ModelSerializer):
 class JobDescriptionCreateUpdateSerializer(serializers.ModelSerializer):
     """Write serializer with validation. Delegates create/update to service via view."""
 
-    lead = serializers.PrimaryKeyRelatedField(queryset=Lead.objects.all(), required=True)
+    lead = serializers.PrimaryKeyRelatedField(
+        queryset=lead_selectors.get_lead_write_queryset(),
+        required=True,
+    )
     client_job_id = serializers.IntegerField(required=False, allow_null=True)
     job_type = serializers.ChoiceField(
         choices=enums.JobTypeChoice.choices,

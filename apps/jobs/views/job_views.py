@@ -10,7 +10,9 @@ from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema, extend_schema_view
 
 from core import custom_pagination
+from core.mixins import SuccessResponseEnvelopeMixin
 from apps.jobs.models import JobDescription
+from apps.jobs import selectors as job_selectors
 from apps.jobs import services as job_services
 from apps.jobs.serializers import (
     JobDescriptionListSerializer,
@@ -48,10 +50,10 @@ def _job_query_kwargs(request):
     partial_update=extend_schema(**JobDescriptionViewSet_id_PATCH),
     destroy=extend_schema(**JobDescriptionViewSet_id_DELETE),
 )
-class JobDescriptionViewSet(viewsets.ModelViewSet):
+class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
     """CRUD for JobDescription. Scoped by user/company. Filters: lead_id, job_type, job_location, status."""
 
-    queryset = JobDescription.objects.all()
+    queryset = JobDescription.objects.none()
     parser_classes = [JSONParser, MultiPartParser, FormParser]
     filter_backends = [SearchFilter, OrderingFilter]
     pagination_class = custom_pagination.CustomPagination
@@ -60,7 +62,7 @@ class JobDescriptionViewSet(viewsets.ModelViewSet):
     ordering = ["-created_at"]
 
     def get_queryset(self):
-        return job_services.get_job_queryset_for_user(
+        return job_selectors.get_job_queryset_for_user(
             user=self.request.user, **_job_query_kwargs(self.request)
         )
 

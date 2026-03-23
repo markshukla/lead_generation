@@ -6,6 +6,7 @@ Covers Permission, Role, Company, and CompanyMember.
 
 from rest_framework import serializers
 
+from apps.companies import selectors as company_selectors
 from apps.companies.models import Company, CompanyMember, Permission, Role
 
 
@@ -20,7 +21,7 @@ class RoleSerializer(serializers.ModelSerializer):
     permissions = PermissionSerializer(many=True, read_only=True)
     permission_ids = serializers.PrimaryKeyRelatedField(
         many=True,
-        queryset=Permission.objects.all(),
+        queryset=company_selectors.get_permission_queryset(),
         source="permissions",
         write_only=True,
         required=False,

@@ -1,10 +1,9 @@
 import logging
 
 from rest_framework import permissions
-from rest_framework.exceptions import PermissionDenied
 from django.utils.translation import gettext_lazy as _
 
-from apps.companies.models import Company
+from apps.companies import selectors as company_selectors
 from apps.companies.services.company_service import user_has_permission
 
 logger = logging.getLogger(__name__)
@@ -67,15 +66,10 @@ class HasCompanyPermission(permissions.IsAuthenticated):
         if not expected_company_id:
             # If a strict company is required but not provided in headers/URL,
             # try to fallback to the user's ONLY active company.
-            from apps.companies.models import CompanyMember
-            members = CompanyMember.objects.filter(
-                user=request.user, 
-                is_active=True, 
-                company__is_active=True
-            ).select_related('company', 'role')
-            
-            if members.count() == 1:
-                company_member = members.first()
+            company_member = company_selectors.get_single_active_membership(
+                user=request.user
+            )
+            if company_member:
                 company = company_member.company
                 expected_company_id = str(company.id)
                 request.company = company
@@ -87,18 +81,15 @@ class HasCompanyPermission(permissions.IsAuthenticated):
         # Fallback: resolve company if middleware couldn't (e.g., due to DRF Token Auth) 
         # and it wasn't auto-resolved above.
         if not company or str(company.id) != str(expected_company_id):
-            from apps.companies.models import CompanyMember
-            try:
-                company_member = CompanyMember.objects.select_related('company', 'role').get(
-                    company_id=expected_company_id,
-                    user=request.user,
-                    is_active=True,
-                    company__is_active=True
-                )
+            company_member = company_selectors.get_active_membership(
+                user=request.user,
+                company_id=expected_company_id,
+            )
+            if company_member:
                 company = company_member.company
                 request.company = company
                 request.company_member = company_member
-            except CompanyMember.DoesNotExist:
+            else:
                 self.message = _("Permission Denied: Invalid, inactive, or unauthorized company access.")
                 return False
 

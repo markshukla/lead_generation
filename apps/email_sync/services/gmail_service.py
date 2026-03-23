@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from django.conf import settings
 from django.utils import timezone
 
+from apps.leads import selectors as lead_selectors
 from apps.email_sync.services.base_service import BaseEmailService
 from apps.email_sync.providers.gmail_client import GmailAPIClient
 from apps.email_sync.services.attachment_service import AttachmentParserService
@@ -78,8 +79,7 @@ class GmailService(BaseEmailService):
         # But wait, BaseService doesn't know about user or direction or attachments natively
         # So we return the dict mapped exactly to EmailLog fields
         
-        from apps.leads.models import Lead
-        lead = Lead.objects.filter(email__iexact=clean_sender).first()
+        lead = lead_selectors.get_lead_by_email(email=clean_sender)
 
         return {
             "user": self.user,

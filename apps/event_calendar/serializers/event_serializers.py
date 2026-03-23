@@ -10,11 +10,6 @@ from apps.event_calendar.models import (
     CalendarEventRecipient,
     CalendarEventAttachment,
 )
-from apps.event_calendar.services import (
-    calendar_event_create,
-    calendar_event_update,
-    CalendarEventServiceError,
-)
 
 
 class CalendarEventRecipientSerializer(serializers.ModelSerializer):
@@ -59,18 +54,3 @@ class CalendarEventSerializer(serializers.ModelSerializer):
         if start and end and start > end:
             raise serializers.ValidationError("Event start time must be before end time.")
         return attrs
-
-    def create(self, validated_data):
-        try:
-            return calendar_event_create(
-                created_by=self.context["request"].user,
-                data=validated_data,
-            )
-        except CalendarEventServiceError as exc:
-            raise serializers.ValidationError({"detail": str(exc)})
-
-    def update(self, instance, validated_data):
-        try:
-            return calendar_event_update(instance=instance, data=validated_data)
-        except CalendarEventServiceError as exc:
-            raise serializers.ValidationError({"detail": str(exc)})

@@ -15,6 +15,7 @@ from drf_spectacular.utils import extend_schema
 
 from apps.authentication import api_descriptions, serializers
 from core import mixins
+from core.mixins import SuccessResponseEnvelopeMixin
 from core.throttles import AuthRateThrottle
 
 
@@ -26,10 +27,7 @@ class PasswordResetSendOTPAPIView(mixins.PublicAPIMixin, generics.CreateAPIView)
     def create(self, request, *args, **kwargs):
         ser = self.get_serializer(data=request.data)
         ser.is_valid(raise_exception=True)
-        return Response(
-            {"success": True, "data": ser.send_otp()},
-            status=status.HTTP_200_OK,
-        )
+        return Response(ser.send_otp(), status=status.HTTP_200_OK)
 
 
 @extend_schema(**api_descriptions.PASSWORD_RESET_VERIFY_OTP_DESCRIPTION)
@@ -40,24 +38,18 @@ class PasswordResetVerifyOTPAPIView(mixins.PublicAPIMixin, generics.CreateAPIVie
     def create(self, request, *args, **kwargs):
         ser = self.get_serializer(data=request.data)
         ser.is_valid(raise_exception=True)
-        return Response(
-            {"success": True, "data": ser.verify_otp()},
-            status=status.HTTP_200_OK,
-        )
+        return Response(ser.verify_otp(), status=status.HTTP_200_OK)
 
 
 @extend_schema(**api_descriptions.PASSWORD_RESET_DESCRIPTION)
 class PasswordResetAPIView(mixins.PublicAPIMixin, generics.CreateAPIView):
     serializer_class   = serializers.PasswordResetSerializer
-    throttle_classes   = [AuthRateThrottle]
+    throttle_classes   = []
 
     def create(self, request, *args, **kwargs):
         ser = self.get_serializer(data=request.data)
         ser.is_valid(raise_exception=True)
-        return Response(
-            {"success": True, "data": ser.reset_password()},
-            status=status.HTTP_200_OK,
-        )
+        return Response(ser.reset_password(), status=status.HTTP_200_OK)
 
 
 @extend_schema(**api_descriptions.RESEND_PASSWORD_RESET_OTP_DESCRIPTION)
@@ -67,7 +59,7 @@ class ResendPasswordResetOTPAPIView(PasswordResetSendOTPAPIView):
 
 
 @extend_schema(**api_descriptions.UPDATE_PASSWORD_DESCRIPTION)
-class UpdatePasswordAPIView(generics.GenericAPIView):
+class UpdatePasswordAPIView(SuccessResponseEnvelopeMixin, generics.GenericAPIView):
     """Change password for an authenticated user."""
 
     serializer_class = serializers.UpdatePasswordSerializer
@@ -75,7 +67,4 @@ class UpdatePasswordAPIView(generics.GenericAPIView):
     def post(self, request, *args, **kwargs):
         ser = self.get_serializer(data=request.data, context={"request": request})
         ser.is_valid(raise_exception=True)
-        return Response(
-            {"success": True, "data": ser.update_password()},
-            status=status.HTTP_200_OK,
-        )
+        return Response(ser.update_password(), status=status.HTTP_200_OK)

@@ -11,9 +11,9 @@ Legacy aliases preserved for backward compatibility.
 
 from rest_framework import serializers
 
+from apps.authentication import selectors as auth_selectors
 from apps.authentication import services
 from apps.authentication.helpers import validate_email_or_phone_exist
-from apps.authentication.models import User
 from core.validations import CustomValidationError
 
 
@@ -34,10 +34,10 @@ class UpdateContactRequestSerializer(serializers.Serializer):
         email = attrs.get("email")
         phone = attrs.get("phone")
 
-        if email and User.objects.filter(email=email).exclude(id=user.id).exists():
+        if email and auth_selectors.user_email_exists(email=email, exclude_user_id=user.id):
             raise CustomValidationError({"message": "This email is already in use."})
 
-        if phone and User.objects.filter(phone=phone).exclude(id=user.id).exists():
+        if phone and auth_selectors.user_phone_exists(phone=phone, exclude_user_id=user.id):
             raise CustomValidationError({"message": "This phone number is already in use."})
 
         return attrs
@@ -72,10 +72,10 @@ class UpdateContactVerifySerializer(serializers.Serializer):
         email = attrs.get("email")
         phone = attrs.get("phone")
 
-        if email and User.objects.filter(email=email).exclude(id=user.id).exists():
+        if email and auth_selectors.user_email_exists(email=email, exclude_user_id=user.id):
             raise CustomValidationError({"message": "This email is already in use."})
 
-        if phone and User.objects.filter(phone=phone).exclude(id=user.id).exists():
+        if phone and auth_selectors.user_phone_exists(phone=phone, exclude_user_id=user.id):
             raise CustomValidationError({"message": "This phone number is already in use."})
 
         return attrs
@@ -127,10 +127,10 @@ class UpdateContactWithTokenSerializer(serializers.Serializer):
         if not new_email and not new_phone:
             raise CustomValidationError({"message": "Either new_email or new_phone is required."})
 
-        if new_email and User.objects.filter(email=new_email).exclude(id=user.id).exists():
+        if new_email and auth_selectors.user_email_exists(email=new_email, exclude_user_id=user.id):
             raise CustomValidationError({"message": "This email is already in use by another user."})
 
-        if new_phone and User.objects.filter(phone=new_phone).exclude(id=user.id).exists():
+        if new_phone and auth_selectors.user_phone_exists(phone=new_phone, exclude_user_id=user.id):
             raise CustomValidationError({"message": "This phone number is already in use by another user."})
 
         return attrs
@@ -163,7 +163,7 @@ class UpdateProfileWithTokenSerializer(serializers.Serializer):
 
     def validate_new_email(self, value):
         user = self.context["request"].user
-        if User.objects.filter(email=value).exclude(id=user.id).exists():
+        if auth_selectors.user_email_exists(email=value, exclude_user_id=user.id):
             raise CustomValidationError({"message": "This email is already in use by another user."})
         return value
 

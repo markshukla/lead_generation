@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from django.utils import timezone
 
+from apps.leads import selectors as lead_selectors
 from apps.email_sync.services.base_service import BaseEmailService
 from apps.email_sync.providers.outlook_client import MicrosoftGraphClient
 from apps.email_sync.services.attachment_service import AttachmentParserService
@@ -80,8 +81,7 @@ class OutlookService(BaseEmailService):
         ip_addr = safe_ip(raw_ip)
         geo = resolve_geo(ip_addr) if ip_addr else None
 
-        from apps.leads.models import Lead
-        lead = Lead.objects.filter(email__iexact=sender_email).first()
+        lead = lead_selectors.get_lead_by_email(email=sender_email)
 
         return {
             "user": self.user,

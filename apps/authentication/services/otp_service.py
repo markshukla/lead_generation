@@ -16,6 +16,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from apps.authentication import selectors as auth_selectors
 from apps.authentication.models import EmailPhoneVerification
 from core.mail import send_mail_func
 from core.sms import send_sms_func
@@ -115,9 +116,8 @@ def verify_email_or_phone_otp(*, otp: str, email: str = None, phone: str = None)
 
     lookup = {"email": email} if email else {"phone": phone}
 
-    try:
-        verification = EmailPhoneVerification.objects.get(**lookup)
-    except EmailPhoneVerification.DoesNotExist:
+    verification = auth_selectors.get_verification_by_lookup(email=email, phone=phone)
+    if verification is None:
         raise CustomValidationError({"message": "No verification record found."})
 
     if not verification.is_otp_valid(otp):
@@ -150,13 +150,13 @@ def validate_and_register_user(validated_data: dict, token: str) -> dict:
 
     lookup = {"email": email} if email else {"phone": phone}
 
-    try:
-        verification = EmailPhoneVerification.objects.get(
-            temp_token=token,
-            temp_token_expiry__gte=timezone.now(),
-            **lookup,
-        )
-    except EmailPhoneVerification.DoesNotExist:
+    verification = auth_selectors.get_verification_by_temp_token(
+        token=token,
+        email=email,
+        phone=phone,
+        require_lookup=True,
+    )
+    if verification is None:
         raise CustomValidationError({"message": "Invalid or expired token."})
 
     if not verification.is_verified:

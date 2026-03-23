@@ -10,6 +10,7 @@ Three-tier serializer strategy:
 from rest_framework import serializers
 
 from apps.candidates.models import Candidate
+from apps.candidates import selectors as candidate_selectors
 from core.serializers import UserMiniSerializer
 from core.validations import validate_non_negative
 
@@ -60,11 +61,9 @@ class CandidateListSerializer(serializers.ModelSerializer):
         return getattr(obj, "calendar_events_count", 0)
 
     def get_interview_schedule(self, obj):
-        events = obj.calendar_events.all()
-        if events:
-            event = events[0]
-            if event.start_at:
-                return event.start_at.strftime("%I:%M %p - %b %d, %Y")
+        start_at = getattr(obj, "next_interview_start_at", None)
+        if start_at:
+            return start_at.strftime("%I:%M %p - %b %d, %Y")
         return None
 
 
@@ -158,12 +157,11 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
         Duplicate emails are allowed if the previous record was soft-deleted.
         """
         email = (value or "").strip().lower()
-        qs    = Candidate.objects.filter(primary_email__iexact=email)
-
-        if self.instance:
-            qs = qs.exclude(pk=self.instance.pk)
-
-        if qs.exists():
+        exclude_pk = self.instance.pk if self.instance else None
+        if candidate_selectors.candidate_primary_email_exists(
+            email=email,
+            exclude_pk=exclude_pk,
+        ):
             raise serializers.ValidationError(
                 "An active candidate with this email already exists."
             )

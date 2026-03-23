@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.core.mail import EmailMessage
 
+from apps.event_calendar import selectors
 from apps.event_calendar.models import CalendarEvent, CalendarEventRecipient
 from apps.event_calendar.choices import RecipientType
 from apps.notifications.services.notification_create import create_notifications
@@ -28,7 +29,7 @@ def _build_event_recipients(event: CalendarEvent):
     internal_users = [event.created_by] if event.created_by else []
     to_emails, cc_emails = [], []
 
-    qs = CalendarEventRecipient.objects.filter(event=event).select_related("user")
+    qs = selectors.get_event_recipients_queryset(event=event)
     for r in qs:
         if r.user_id:
             internal_users.append(r.user)
@@ -43,7 +44,9 @@ def _build_event_recipients(event: CalendarEvent):
 
 
 def notify_calendar_event_created(event_id):
-    event = CalendarEvent.objects.get(id=event_id)
+    event = selectors.get_calendar_event_by_id(event_id=event_id)
+    if event is None:
+        return
     internal_users, to_emails, cc_emails = _build_event_recipients(event)
 
     title = f"Event created: {event.subject}"

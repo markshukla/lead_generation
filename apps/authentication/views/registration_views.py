@@ -16,7 +16,7 @@ from core.throttles import AuthRateThrottle
 class UserRegistrationAPIView(PublicAPIMixin, generics.CreateAPIView):
     """Create a new user account (requires prior OTP verification token)."""
 
-    throttle_classes   = [AuthRateThrottle]
+    throttle_classes   = []
     serializer_class   = serializers.UserCreateSerializer
 
     def create(self, request, *args, **kwargs):

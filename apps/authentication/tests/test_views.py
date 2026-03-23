@@ -19,9 +19,11 @@ class TestAuthAPIViews:
     def test_login_success(self):
         response = self.client.post(self.login_url, {"email": "apiuser@example.com", "password": "securepassword"})
         assert response.status_code == status.HTTP_200_OK
-        assert "access" in response.data
-        assert "refresh" in response.data
-        assert "user" in response.data
+        payload = response.data["data"]
+        assert response.data["success"] is True
+        assert "access" in payload
+        assert "refresh" in payload
+        assert "user" in payload
 
     def test_login_invalid_password(self):
         response = self.client.post(self.login_url, {"email": "apiuser@example.com", "password": "wrongpassword"})
@@ -34,12 +36,15 @@ class TestAuthAPIViews:
             start_time=timezone.now(),
             end_time=timezone.now() + timedelta(hours=1)
         )
-        refresh = self.client.post(self.login_url, {"email": "apiuser@example.com", "password": "securepassword"}).data["access"]
+        refresh = self.client.post(
+            self.login_url,
+            {"email": "apiuser@example.com", "password": "securepassword"},
+        ).data["data"]["access"]
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {refresh}")
 
         response = self.client.post(self.logout_url)
         assert response.status_code == status.HTTP_200_OK
-        assert response.data["message"] == "Logged out successfully."
+        assert response.data["data"]["message"] == "Logged out successfully."
         
         # Verify session was terminated
         session = Session.objects.filter(user=self.user).last()
@@ -58,8 +63,9 @@ class TestProfileAPIViews:
     def test_get_profile(self):
         response = self.client.get(self.profile_url)
         assert response.status_code == status.HTTP_200_OK
-        assert response.data["email"] == self.user.email
-        assert response.data["first_name"] == self.user.first_name
+        payload = response.data["data"]
+        assert payload["email"] == self.user.email
+        assert payload["first_name"] == self.user.first_name
 
     def test_update_profile_details(self):
         payload = {"designation": "Senior Engineer", "first_name": "UpdatedName"}
@@ -75,7 +81,7 @@ class TestProfileAPIViews:
         response = self.client.patch(self.name_url, payload)
         
         assert response.status_code == status.HTTP_200_OK
-        assert response.data["message"] == "Name updated successfully."
+        assert response.data["data"]["message"] == "Name updated successfully."
         self.user.refresh_from_db()
         assert self.user.first_name == "NewFirst"
         assert self.user.last_name == "NewLast"
@@ -95,7 +101,7 @@ class TestPasswordResetAPIViews:
         # Step 1: Request OTP
         response = self.client.post(self.send_otp_url, {"email": "reset@example.com"})
         assert response.status_code == status.HTTP_200_OK
-        assert response.data["message"] == "OTP sent successfully."
+        assert response.data["data"]["message"] == "OTP sent successfully."
 
         # Grab the OTP from DB 
         from apps.authentication.models import EmailPhoneVerification
@@ -104,8 +110,8 @@ class TestPasswordResetAPIViews:
         # Step 2: Verify OTP
         response = self.client.post(self.verify_otp_url, {"email": "reset@example.com", "otp": record.otp})
         assert response.status_code == status.HTTP_200_OK
-        assert "token" in response.data
-        temp_token = response.data["token"]
+        assert "token" in response.data["data"]
+        temp_token = response.data["data"]["token"]
 
         # Step 3: Reset Password
         payload = {
@@ -177,7 +183,7 @@ class TestSSOLoginViews:
         url = reverse("auth-login-google")
         response = self.client.post(url, {"platform": "web", "access_token": "fake_token"})
         assert response.status_code == status.HTTP_200_OK, response.data
-        assert "access" in response.data
+        assert "access" in response.data["data"]
 
     @patch("apps.authentication.serializers.auth_serializers.google_id_token.verify_oauth2_token")
     def test_google_login_invalid_token(self, mock_verify):
@@ -235,7 +241,7 @@ class TestContactAPIViews:
             "otp": record.otp
         })
         assert response.status_code == status.HTTP_200_OK
-        temp_token = response.data["token"]
+        temp_token = response.data["data"]["token"]
 
         # Step 3: Update Contact
         response = self.client.post(self.update_url, {

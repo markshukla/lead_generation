@@ -1,7 +1,11 @@
 
 from apps.authentication.services.auth_service import (
     UserLoginService,
+    get_or_create_sso_user,
+    login_with_password,
+    logout_user,
     save_session,
+    terminate_user_sessions,
     extend_session_end_time,
 )
 from apps.authentication.services.otp_service import (
@@ -13,7 +17,9 @@ from apps.authentication.services.otp_service import (
 )
 from apps.authentication.services.profile_service import (
     reset_password,
+    update_profile_picture,
     update_email_with_token,
+    update_user_name,
     update_phone_with_token,
     update_user_password,
 )
@@ -27,7 +33,11 @@ from apps.authentication.services.account_service import (
 __all__ = [
     # auth
     "UserLoginService",
+    "get_or_create_sso_user",
+    "login_with_password",
+    "logout_user",
     "save_session",
+    "terminate_user_sessions",
     "extend_session_end_time",
     # otp
     "generate_email_otp",
@@ -37,7 +47,9 @@ __all__ = [
     "send_password_reset_otp",
     # profile
     "reset_password",
+    "update_profile_picture",
     "update_email_with_token",
+    "update_user_name",
     "update_phone_with_token",
     "update_user_password",
     # account
