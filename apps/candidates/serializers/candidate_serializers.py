@@ -8,9 +8,10 @@ Three-tier serializer strategy:
 """
 
 from rest_framework import serializers
-
+from rest_framework.fields import empty
 from apps.candidates.models import Candidate
 from apps.candidates import selectors as candidate_selectors
+from core.s3_helper import build_private_file_url
 from core.serializers import UserMiniSerializer
 from core.validations import validate_non_negative
 
@@ -30,6 +31,8 @@ class CandidateListSerializer(serializers.ModelSerializer):
     job_applied_for = serializers.CharField(source="designation_applied_for", read_only=True)
     date_applied = serializers.DateTimeField(source="created_at", read_only=True)
     linkedin_profile = serializers.URLField(source="linkedin_url", read_only=True)
+    resume = serializers.SerializerMethodField()
+    offer_letter = serializers.SerializerMethodField()
     interviews_count = serializers.SerializerMethodField()
     interview_schedule = serializers.SerializerMethodField()
 
@@ -50,6 +53,8 @@ class CandidateListSerializer(serializers.ModelSerializer):
             "job_applied_for",
             "date_applied",
             "linkedin_profile",
+            "resume",
+            "offer_letter",
             "interviews_count",
             "interview_schedule",
             "created_at",
@@ -66,6 +71,12 @@ class CandidateListSerializer(serializers.ModelSerializer):
             return start_at.strftime("%I:%M %p - %b %d, %Y")
         return None
 
+    def get_resume(self, obj):
+        return build_private_file_url(obj.resume, request=self.context.get("request"))
+
+    def get_offer_letter(self, obj):
+        return build_private_file_url(obj.offer_letter, request=self.context.get("request"))
+
 
 class CandidateDetailSerializer(serializers.ModelSerializer):
     """
@@ -76,6 +87,8 @@ class CandidateDetailSerializer(serializers.ModelSerializer):
     linkedin_raw_data_id = serializers.IntegerField(
         source="linkedin_raw_data.id", read_only=True, allow_null=True
     )
+    resume = serializers.SerializerMethodField()
+    offer_letter = serializers.SerializerMethodField()
     secondary_emails = serializers.ListField(
         child=serializers.EmailField(), required=False, allow_empty=True
     )
@@ -91,10 +104,37 @@ class CandidateDetailSerializer(serializers.ModelSerializer):
         fields           = "__all__"
         read_only_fields = ["id", "created_at", "updated_at"]
 
+    def get_resume(self, obj):
+        return build_private_file_url(obj.resume, request=self.context.get("request"))
+
+    def get_offer_letter(self, obj):
+        return build_private_file_url(obj.offer_letter, request=self.context.get("request"))
+
 
 # ---------------------------------------------------------------------------
 # Write serializer
 # ---------------------------------------------------------------------------
+
+class LenientUploadedFileField(serializers.FileField):
+    """
+    Prefer the real uploaded file when multipart input contains both a text
+    placeholder and a file value for the same key.
+
+    Some clients send existing file URLs/paths alongside the new upload.
+    DRF treats multipart as HTML input and can pick the string value first,
+    which then raises "The submitted data was not a file". For optional file
+    fields we safely ignore stray strings and only validate actual uploads.
+    """
+
+    def get_value(self, dictionary):
+        if hasattr(dictionary, "getlist") and self.field_name in dictionary:
+            values = dictionary.getlist(self.field_name)
+            for item in reversed(values):
+                if hasattr(item, "name") and hasattr(item, "size"):
+                    return item
+            return empty
+        return super().get_value(dictionary)
+
 
 class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
     """
@@ -121,8 +161,8 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
         required=False,
         allow_empty=True,
     )
-    resume       = serializers.FileField(required=False, allow_null=True)
-    offer_letter = serializers.FileField(required=False, allow_null=True)
+    resume       = LenientUploadedFileField(required=False, allow_null=True)
+    offer_letter = LenientUploadedFileField(required=False, allow_null=True)
 
     class Meta:
         model  = Candidate

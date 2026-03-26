@@ -8,6 +8,7 @@ import uuid
 import logging
 from datetime import datetime
 from typing import Optional
+from urllib.parse import urlparse, unquote
 from django.conf import settings
 from botocore.exceptions import ClientError
 
@@ -47,6 +48,71 @@ def get_s3_client():
         )
   
     return boto3.client("s3", region_name=settings.AWS_S3_REGION_NAME)
+
+
+def extract_s3_key(file_or_path) -> Optional[str]:
+    """
+    Normalize a Django FieldFile / S3 URL / plain key into an S3 object key.
+    """
+    if not file_or_path:
+        return None
+
+    if hasattr(file_or_path, "name") and getattr(file_or_path, "name", None):
+        return str(file_or_path.name)
+
+    raw = str(file_or_path).strip()
+    if not raw:
+        return None
+
+    if raw.startswith("http://") or raw.startswith("https://"):
+        parsed = urlparse(raw)
+        path = unquote(parsed.path.lstrip("/"))
+        media_prefix = getattr(settings, "PUBLIC_MEDIA_LOCATION", "media").strip("/")
+        if media_prefix and path.startswith(f"{media_prefix}/"):
+            return path[len(media_prefix) + 1 :]
+        return path
+
+    return raw.lstrip("/")
+
+
+def build_private_file_url(file_or_path, request=None, expires_in: int = 3600) -> Optional[str]:
+    """
+    Return a URL suitable for client preview/download.
+
+    - On S3: generate a presigned GET URL for private objects.
+    - On local storage: return the file URL (absolute if request is available).
+    """
+    if not file_or_path:
+        return None
+
+    if getattr(settings, "USE_S3", False):
+        key = extract_s3_key(file_or_path)
+        if not key:
+            return None
+        try:
+            return get_s3_client().generate_presigned_url(
+                "get_object",
+                Params={
+                    "Bucket": settings.AWS_STORAGE_BUCKET_NAME,
+                    "Key": key,
+                },
+                ExpiresIn=expires_in,
+            )
+        except ClientError as exc:
+            logger.error("Failed to generate S3 presigned URL for %s: %s", key, exc)
+            try:
+                return file_or_path.url
+            except Exception:
+                return None
+
+    try:
+        url = file_or_path.url if hasattr(file_or_path, "url") else str(file_or_path)
+    except Exception:
+        return None
+
+    if request and url and not url.startswith(("http://", "https://")):
+        return request.build_absolute_uri(url)
+    return url
 
 def upload_attachment_to_s3(
     file_bytes: bytes,
