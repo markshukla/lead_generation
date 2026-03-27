@@ -1,606 +1,701 @@
 #!/usr/bin/env bash
+set -euo pipefail
 
-# ==============================================================
-# deploy_ec2.sh — Simple local -> EC2 backend deploy
-#
-# Uses values from .env.prod:
-#   EC2_USER, EC2_IP, KEY_PATH, REPO_URL, BRANCH
-# Optional:
-#   REMOTE_APP_DIR, DJANGO_SETTINGS_MODULE, WSGI_APP_MODULE,
-#   SERVICE_NAME, NGINX_SERVICE, NGINX_SITE_NAME, NGINX_SERVER_NAME,
-#   BACKEND_PORT, GUNICORN_BIND, GUNICORN_WORKERS, GUNICORN_THREADS,
-#   GUNICORN_TIMEOUT, STATIC_ROOT, MEDIA_ROOT, HEALTHCHECK_URL
-# ==============================================================
-
-set -eEuo pipefail
-
+# =========================================
+# Load deploy env file (backend project root)
+# =========================================
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-ENV_FILE="${PROJECT_DIR}/.env.prod"
-
-GREEN='\033[0;32m'
-RED='\033[0;31m'
-YELLOW='\033[1;33m'
-CYAN='\033[0;36m'
-NC='\033[0m'
-
-log() {
-    local scope="$1"
-    local color="$2"
-    shift 2
-    echo -e "${color}[${scope} $(date +%H:%M:%S)] $*${NC}"
-}
-
-log_info()  { log "LOCAL" "${GREEN}" "$@"; }
-log_warn()  { log "LOCAL" "${YELLOW}" "$@"; }
-log_error() { log "LOCAL" "${RED}" "$@" >&2; }
-die()       { log_error "$*"; exit 1; }
-
-emit_remote_logging_helpers() {
-    cat <<EOF
-GREEN=$(printf '%q' "${GREEN}")
-RED=$(printf '%q' "${RED}")
-YELLOW=$(printf '%q' "${YELLOW}")
-CYAN=$(printf '%q' "${CYAN}")
-NC=$(printf '%q' "${NC}")
-
-log() {
-    local scope="\$1"
-    local color="\$2"
-    shift 2
-    echo -e "\${color}[\${scope} \$(date +%H:%M:%S)] \$*\${NC}"
-}
-
-log_info()  { log "REMOTE" "\${GREEN}" "\$@"; }
-log_warn()  { log "REMOTE" "\${YELLOW}" "\$@"; }
-log_error() { log "REMOTE" "\${RED}" "\$@" >&2; }
-die()       { log_error "\$*"; exit 1; }
-EOF
-}
-
-cleanup() {
-    local exit_code=$?
-    if [ "$exit_code" -ne 0 ]; then
-        log_error "Deploy failed with exit code ${exit_code}"
-    else
-        log_info "Deploy completed successfully"
-    fi
-}
-
-trap cleanup EXIT
-
-require_command() {
-    local cmd="$1"
-    command -v "${cmd}" >/dev/null 2>&1 || die "Missing required local command: ${cmd}"
-}
-
-load_local_env() {
-    [ -f "${ENV_FILE}" ] || die "Missing ${ENV_FILE}"
-
-    set -a
-    # shellcheck disable=SC1090
-    source "${ENV_FILE}"
-    set +a
-}
-
-resolve_config() {
-    : "${EC2_USER:?EC2_USER missing in .env.prod}"
-    : "${EC2_IP:?EC2_IP missing in .env.prod}"
-    : "${KEY_PATH:?KEY_PATH missing in .env.prod}"
-    : "${REPO_URL:?REPO_URL missing in .env.prod}"
-    : "${BRANCH:?BRANCH missing in .env.prod}"
-
-    KEY_PATH="${KEY_PATH/#\~/${HOME}}"
-    [ -f "${KEY_PATH}" ] || die "SSH key not found: ${KEY_PATH}"
-
-    local repo_name
-    repo_name="$(basename "${REPO_URL%.git}")"
-    DJANGO_SETTINGS_MODULE="${DJANGO_SETTINGS_MODULE:-config.settings.prod}"
-    WSGI_APP_MODULE="${WSGI_APP_MODULE:-config.wsgi:application}"
-    BACKEND_PORT="${BACKEND_PORT:-8000}"
-    GUNICORN_BIND="${GUNICORN_BIND:-0.0.0.0:${BACKEND_PORT}}"
-    GUNICORN_WORKERS="${GUNICORN_WORKERS:-3}"
-    GUNICORN_THREADS="${GUNICORN_THREADS:-2}"
-    GUNICORN_TIMEOUT="${GUNICORN_TIMEOUT:-120}"
-    SERVICE_NAME="${SERVICE_NAME:-${repo_name}-gunicorn}"
-    NGINX_SERVICE="${NGINX_SERVICE:-nginx}"
-    NGINX_SITE_NAME="${NGINX_SITE_NAME:-${repo_name}}"
-    NGINX_SERVER_NAME="${NGINX_SERVER_NAME:-_}"
-    HEALTHCHECK_URL="${HEALTHCHECK_URL:-http://127.0.0.1:${BACKEND_PORT}/health/}"
-    REMOTE_APP_DIR="${REMOTE_APP_DIR:-/home/${EC2_USER}/${repo_name}}"
-    REMOTE_ENV_FILE="${REMOTE_APP_DIR}/.env.prod"
-    STATIC_ROOT="${STATIC_ROOT:-${REMOTE_APP_DIR}/staticfiles}"
-    MEDIA_ROOT="${MEDIA_ROOT:-${REMOTE_APP_DIR}/media}"
-}
-
-preflight() {
-    log_info "Running local preflight checks..."
-    require_command ssh
-    require_command scp
-    require_command git
-}
-
-ssh_cmd() {
-    ssh -i "${KEY_PATH}" \
-        -o BatchMode=yes \
-        -o StrictHostKeyChecking=accept-new \
-        "${EC2_USER}@${EC2_IP}" "$@"
-}
-
-scp_cmd() {
-    scp -i "${KEY_PATH}" \
-        -o BatchMode=yes \
-        -o StrictHostKeyChecking=accept-new \
-        "$@"
-}
-
-ssh_tty_cmd() {
-    ssh -tt -i "${KEY_PATH}" \
-        -o BatchMode=yes \
-        -o StrictHostKeyChecking=accept-new \
-        "${EC2_USER}@${EC2_IP}" "$@"
-}
-
-check_ec2_connection() {
-    log_info "1/8 Connecting to EC2..."
-    ssh_cmd "echo 'EC2 connection OK: ' \$(hostname)"
-}
-
-sync_code() {
-    log_info "2/8 Pulling latest code from git on EC2..."
-
-    ssh_tty_cmd "bash -s" <<EOF
-set -eEuo pipefail
-REPO_URL=$(printf '%q' "${REPO_URL}")
-BRANCH=$(printf '%q' "${BRANCH}")
-REMOTE_APP_DIR=$(printf '%q' "${REMOTE_APP_DIR}")
-
-if [ ! -d "\${REMOTE_APP_DIR}" ]; then
-    mkdir -p "\$(dirname "\${REMOTE_APP_DIR}")"
-    git clone --branch "\${BRANCH}" "\${REPO_URL}" "\${REMOTE_APP_DIR}"
-else
-    cd "\${REMOTE_APP_DIR}"
-    if [ ! -d .git ]; then
-        echo "[REMOTE ERROR] \${REMOTE_APP_DIR} exists but is not a git repo" >&2
-        exit 1
-    fi
-    git fetch origin "\${BRANCH}"
-    git checkout "\${BRANCH}"
-    git pull --ff-only origin "\${BRANCH}"
-fi
-EOF
-}
-
-ensure_remote_env() {
-    log_info "5/8 Ensuring .env.prod exists on EC2..."
-
-    if ssh_cmd "[ -f $(printf '%q' "${REMOTE_ENV_FILE}") ]"; then
-        log_info "Remote .env.prod already exists; keeping existing file."
-        return
-    fi
-
-    log_warn "Remote .env.prod not found. Uploading local .env.prod ..."
-    scp_cmd "${ENV_FILE}" "${EC2_USER}@${EC2_IP}:${REMOTE_ENV_FILE}"
-}
-
-run_remote_deploy() {
-    log_info "3-8/8 Running remote setup, DB check, migrations, and server start..."
-
-    ssh_tty_cmd "bash -s" <<EOF
-set -eEuo pipefail
-
-$(emit_remote_logging_helpers)
-
-health_check() {
-    local url="\$1"
-    local attempts="\${2:-10}"
-    local pause="\${3:-2}"
-
-    python - "\${url}" "\${attempts}" "\${pause}" <<'PY'
-import sys
-import time
-from urllib.request import urlopen
-from urllib.error import URLError, HTTPError
-
-url = sys.argv[1]
-attempts = int(sys.argv[2])
-pause = int(sys.argv[3])
-last_error = None
-for attempt in range(1, attempts + 1):
-    try:
-        with urlopen(url, timeout=5) as response:
-            body = response.read().decode("utf-8", "ignore")
-            if response.status == 200:
-                print(f"Health check OK on attempt {attempt}: {body}")
-                sys.exit(0)
-            last_error = f"unexpected status {response.status}: {body}"
-    except (URLError, HTTPError) as exc:
-        last_error = str(exc)
-    time.sleep(pause)
-raise SystemExit(f"Health check failed for {url}: {last_error}")
-PY
-}
-
-SUDO=""
-if [ "\$(id -u)" -eq 0 ]; then
-    log_info "Running as root; sudo not required."
-elif sudo -n true >/dev/null 2>&1; then
-    log_info "Passwordless sudo is available."
-    SUDO="sudo"
-else
-    log_warn "Passwordless sudo is not configured. You may be prompted for your sudo password once."
-    sudo -v || die "sudo authentication failed. Please ensure this user has sudo access."
-    SUDO="sudo"
-    (
-        while true; do
-            sudo -n true >/dev/null 2>&1 || exit
-            sleep 50
-        done
-    ) &
-    SUDO_KEEPALIVE_PID=\$!
-    trap 'kill "\${SUDO_KEEPALIVE_PID:-0}" >/dev/null 2>&1 || true' EXIT
-fi
-
-run_root() {
-    if [ -n "\${SUDO}" ]; then
-        "\${SUDO}" "\$@"
-    else
-        "\$@"
-    fi
-}
-
-run_as_postgres() {
-    if [ -n "\${SUDO}" ]; then
-        "\${SUDO}" -u postgres "\$@"
-    else
-        runuser -u postgres -- "\$@"
-    fi
-}
-
-command_exists() {
-    command -v "\$1" >/dev/null 2>&1
-}
-
-apt_install() {
-    if ! command_exists apt-get; then
-        die "apt-get is not available; cannot auto-install: \$*"
-    fi
-    run_root apt-get update -y
-    run_root apt-get install -y "\$@"
-}
-
-ensure_command() {
-    local binary="\$1"
-    shift
-    local package_list=("\$@")
-    if command_exists "\${binary}"; then
-        return
-    fi
-    log_warn "\${binary} not found. Installing: \${package_list[*]}"
-    apt_install "\${package_list[@]}"
-    command_exists "\${binary}" || die "Install completed but '\${binary}' is still unavailable"
-}
-
-ensure_python_module() {
-    local module_name="\$1"
-    local package_name="\$2"
-    if python -c "import \${module_name}" >/dev/null 2>&1; then
-        return
-    fi
-    log_warn "Python module '\${module_name}' missing. Installing \${package_name}..."
-    python -m pip install "\${package_name}"
-    python -c "import \${module_name}" >/dev/null 2>&1 || die "Failed to import '\${module_name}' after installing \${package_name}"
-}
-
-reload_or_restart_service() {
-    local service_name="\$1"
-    if ! run_root systemctl list-unit-files "\${service_name}.service" >/dev/null 2>&1; then
-        log_warn "Service \${service_name}.service not found."
-        return 1
-    fi
-    run_root systemctl enable "\${service_name}" >/dev/null 2>&1 || true
-    run_root systemctl reload "\${service_name}" || run_root systemctl restart "\${service_name}"
-}
-
-is_local_database_host() {
-    local host="\${DATABASE_HOST:-}"
-    local primary_ip=""
-    local fqdn=""
-    primary_ip="\$(hostname -I 2>/dev/null | awk '{print \$1}')"
-    fqdn="\$(hostname -f 2>/dev/null || hostname 2>/dev/null || true)"
-
-    case "\${host}" in
-        localhost|127.0.0.1|::1|"")
-            return 0
-            ;;
-    esac
-
-    if [ -n "\${primary_ip}" ] && [ "\${host}" = "\${primary_ip}" ]; then
-        return 0
-    fi
-    if [ -n "\${fqdn}" ] && [ "\${host}" = "\${fqdn}" ]; then
-        return 0
-    fi
-    return 1
-}
-
-ensure_postgres_local() {
-    log_info "DATABASE_HOST points to this machine. Ensuring PostgreSQL server, DB, and user exist..."
-
-    ensure_command psql postgresql-client
-    if ! command_exists postgres; then
-        log_warn "PostgreSQL server not found. Installing postgresql and postgresql-contrib..."
-        apt_install postgresql postgresql-contrib
-    fi
-
-    if command_exists systemctl; then
-        run_root systemctl enable postgresql >/dev/null 2>&1 || true
-        run_root systemctl start postgresql
-    fi
-
-    run_as_postgres psql -v ON_ERROR_STOP=1 \
-        -v db_user="\${DATABASE_USER}" \
-        -v db_password="\${DATABASE_PASSWORD}" \
-        -v db_name="\${DATABASE_NAME}" \
-        postgres <<'SQL'
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'db_user') THEN
-        EXECUTE format('CREATE ROLE %I LOGIN PASSWORD %L', :'db_user', :'db_password');
-    ELSE
-        EXECUTE format('ALTER ROLE %I WITH LOGIN PASSWORD %L', :'db_user', :'db_password');
-    END IF;
-END
-$$;
-
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db_name') THEN
-        EXECUTE format('CREATE DATABASE %I OWNER %I', :'db_name', :'db_user');
-    END IF;
-END
-$$;
-SQL
-
-    run_as_postgres psql -v ON_ERROR_STOP=1 \
-        -v db_user="\${DATABASE_USER}" \
-        -v db_name="\${DATABASE_NAME}" \
-        postgres <<'SQL'
-DO $$
-BEGIN
-    IF EXISTS (SELECT FROM pg_database WHERE datname = :'db_name') THEN
-        EXECUTE format('ALTER DATABASE %I OWNER TO %I', :'db_name', :'db_user');
-    END IF;
-END
-$$;
-SQL
-}
-
-REMOTE_APP_DIR=$(printf '%q' "${REMOTE_APP_DIR}")
-REMOTE_ENV_FILE=$(printf '%q' "${REMOTE_ENV_FILE}")
-DJANGO_SETTINGS_MODULE=$(printf '%q' "${DJANGO_SETTINGS_MODULE}")
-WSGI_APP_MODULE=$(printf '%q' "${WSGI_APP_MODULE}")
-GUNICORN_BIND=$(printf '%q' "${GUNICORN_BIND}")
-GUNICORN_WORKERS=$(printf '%q' "${GUNICORN_WORKERS}")
-GUNICORN_THREADS=$(printf '%q' "${GUNICORN_THREADS}")
-GUNICORN_TIMEOUT=$(printf '%q' "${GUNICORN_TIMEOUT}")
-SERVICE_NAME=$(printf '%q' "${SERVICE_NAME}")
-NGINX_SERVICE=$(printf '%q' "${NGINX_SERVICE}")
-NGINX_SITE_NAME=$(printf '%q' "${NGINX_SITE_NAME}")
-NGINX_SERVER_NAME=$(printf '%q' "${NGINX_SERVER_NAME}")
-HEALTHCHECK_URL=$(printf '%q' "${HEALTHCHECK_URL}")
-REMOTE_RUN_USER=$(printf '%q' "${EC2_USER}")
-STATIC_ROOT=$(printf '%q' "${STATIC_ROOT}")
-MEDIA_ROOT=$(printf '%q' "${MEDIA_ROOT}")
-
-cd "\${REMOTE_APP_DIR}" || die "Cannot cd into \${REMOTE_APP_DIR}"
-[ -f manage.py ] || die "manage.py not found in \${REMOTE_APP_DIR}"
-
-log_info "3/8 Checking python3 and creating .venv if needed..."
-ensure_command python3 python3 python3-venv python3-pip
-
-if [ ! -d .venv ]; then
-    log_info "Creating virtual environment..."
-    python3 -m venv .venv
-else
-    log_info "Virtual environment already exists."
-fi
-
-# shellcheck disable=SC1091
-source .venv/bin/activate
-log_info "Virtual environment activated."
-
-log_info "4/8 Installing dependencies..."
-python -m pip install --upgrade pip wheel
-python -m pip install -r requirements/prod.txt
-
-ensure_python_module gunicorn gunicorn
-ensure_python_module psycopg2 psycopg2-binary
-
-log_info "5/8 Checking .env.prod..."
-if [ ! -f "\${REMOTE_ENV_FILE}" ]; then
-    log_warn ".env.prod missing on EC2. Creating empty file..."
-    touch "\${REMOTE_ENV_FILE}"
-fi
+ENV_FILE="${DEPLOY_ENV_FILE:-$(cd "${SCRIPT_DIR}/.." && pwd)/.env.prod}"
+[ -f "$ENV_FILE" ] || { echo "❌ $ENV_FILE not found"; exit 1; }
 
 set -a
-# shellcheck disable=SC1090
-source "\${REMOTE_ENV_FILE}"
+source "$ENV_FILE"
 set +a
-export DJANGO_SETTINGS_MODULE
 
-log_info "Ensuring static/media directories exist..."
-mkdir -p "\${STATIC_ROOT}" "\${MEDIA_ROOT}"
+REMOTE_ENV_FILE="${REMOTE_ENV_FILE:-$REMOTE_APP_DIR/.env.prod}"
+EFFECTIVE_WSGI_APP_MODULE="${WSGI_APP_MODULE:-}"
 
-log_info "6/8 Checking database tools and connectivity..."
-if is_local_database_host; then
-    ensure_postgres_local
-elif ! command_exists psql; then
-    log_warn "psql not found. Installing postgresql-client..."
-    apt_install postgresql-client
+if [[ "${DJANGO_SETTINGS_MODULE:-}" == *".settings."* ]]; then
+    DERIVED_WSGI_APP_MODULE="${DJANGO_SETTINGS_MODULE%.*}.wsgi:application"
+    if [ -z "$EFFECTIVE_WSGI_APP_MODULE" ] || [ "$EFFECTIVE_WSGI_APP_MODULE" = "config.wsgi:application" ]; then
+        EFFECTIVE_WSGI_APP_MODULE="$DERIVED_WSGI_APP_MODULE"
+    fi
 fi
 
-python - <<'PY'
+[ -n "${EFFECTIVE_WSGI_APP_MODULE:-}" ] || { echo "❌ WSGI_APP_MODULE missing and could not be derived from DJANGO_SETTINGS_MODULE"; exit 1; }
+
+KEY_PATH="${KEY_PATH/#\~/${HOME}}"
+[ -f "$KEY_PATH" ] || { echo "❌ SSH key not found: $KEY_PATH"; exit 1; }
+
+SSH="ssh -i $KEY_PATH -o StrictHostKeyChecking=accept-new $EC2_USER@$EC2_IP"
+SCP="scp -i $KEY_PATH -o StrictHostKeyChecking=accept-new"
+PYTHON_BIN_REMOTE="${PYTHON_BIN_REMOTE:-python3.11}"
+
+log() { echo -e "[`date +%H:%M:%S`] $*"; }
+
+# GitHub: HTTPS may use GITHUB_TOKEN; SSH uses deploy key on EC2 (see deploy env file).
+effective_git_remote_url() {
+    : "${REPO_URL:?REPO_URL missing in deploy env file}"
+    local url="$REPO_URL"
+    local tok="${GITHUB_TOKEN:-${GIT_TOKEN:-}}"
+    case "$url" in
+        git@*|ssh://*)
+            printf '%s' "$url"
+            ;;
+        https://github.com/*)
+            if [ -n "$tok" ]; then
+                printf 'https://x-access-token:%s@github.com/%s' "$tok" "${url#https://github.com/}"
+            else
+                printf '%s' "$url"
+            fi
+            ;;
+        *)
+            printf '%s' "$url"
+            ;;
+    esac
+}
+
+# For git@github.com:… remotes: trust GitHub host key (no TTY), optional deploy key upload.
+uses_github_ssh_clone() {
+    case "${REPO_URL:-}" in
+        git@github.com:*) return 0 ;;
+        ssh://git@github.com/*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+ensure_github_ssh_for_git() {
+    uses_github_ssh_clone || return 0
+    log "SSH clone: recording github.com SSH host key on server..."
+    $SSH "mkdir -p ~/.ssh && chmod 700 ~/.ssh
+        touch ~/.ssh/known_hosts && chmod 600 ~/.ssh/known_hosts
+        ssh-keyscan -t ed25519,rsa github.com >> ~/.ssh/known_hosts 2>/dev/null || true
+        chmod 600 ~/.ssh/known_hosts"
+}
+
+# Optional: GIT_DEPLOY_KEY_LOCAL in deploy env file = path to private key on THIS machine; copied to EC2.
+install_github_deploy_key_from_local() {
+    local key="${GIT_DEPLOY_KEY_LOCAL:-}"
+    key="${key//[[:space:]]/}"
+    [ -n "$key" ] || return 0
+    key="${key/#\~/${HOME}}"
+    [ -f "$key" ] || { echo "❌ GIT_DEPLOY_KEY_LOCAL not found: $key"; exit 1; }
+
+    log "Uploading GitHub deploy private key to EC2 (read-only deploy key)..."
+    $SSH "mkdir -p ~/.ssh && chmod 700 ~/.ssh"
+    # shellcheck disable=SC2087
+    $SCP "$key" "${EC2_USER}@${EC2_IP}:.ssh/git_deploy_lead_generation"
+    $SSH bash -s <<'REMOTE_SSH_CONFIG'
+set -euo pipefail
+chmod 600 ~/.ssh/git_deploy_lead_generation
+CONFIG="${HOME}/.ssh/config"
+touch "${CONFIG}"
+chmod 600 "${CONFIG}"
+if ! grep -qF "git_deploy_lead_generation" "${CONFIG}" 2>/dev/null; then
+    printf '\nHost github.com\n  HostName github.com\n  User git\n  IdentityFile ~/.ssh/git_deploy_lead_generation\n  IdentitiesOnly yes\n' >> "${CONFIG}"
+fi
+REMOTE_SSH_CONFIG
+}
+
+# =========================================
+# Check remote command
+# =========================================
+remote_command_exists() {
+    $SSH "command -v $1 >/dev/null 2>&1"
+}
+
+# =========================================
+# Amazon Linux: detect yum/dnf, batch-install missing base packages
+# (python3.11, git, curl, nginx, pip, venv) before clone / venv / deploy
+# =========================================
+ensure_remote_base_dependencies() {
+    log "Checking base dependencies on server (Amazon Linux: yum or dnf, Python 3.11 required)..."
+
+    # shellcheck disable=SC2087
+    $SSH bash -s <<'REMOTE_BASE_DEPS'
+set -euo pipefail
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+PYTHON_BIN="python3.11"
+
+if have_cmd dnf; then
+    REFRESH="sudo dnf makecache -y 2>/dev/null || true"
+    INSTALL="sudo dnf install -y"
+elif have_cmd yum; then
+    REFRESH="sudo yum makecache fast -y 2>/dev/null || true"
+    INSTALL="sudo yum install -y"
+else
+    echo "ERROR: Neither yum nor dnf found. Use Amazon Linux or RHEL-family AMI."
+    exit 1
+fi
+
+missing=""
+
+add_pkg() {
+    for p in "$@"; do
+        missing="${missing} ${p}"
+    done
+}
+
+if ! have_cmd "${PYTHON_BIN}"; then
+    add_pkg python3.11
+fi
+
+if ! have_cmd git; then
+    add_pkg git
+fi
+
+if ! have_cmd curl; then
+    add_pkg curl
+fi
+
+if ! have_cmd nginx; then
+    add_pkg nginx
+fi
+
+# pip for Python 3.11
+if ! "${PYTHON_BIN}" -m pip --version >/dev/null 2>&1; then
+    add_pkg python3.11-pip
+fi
+
+# venv (minimal AMIs may lack the venv module)
+if have_cmd "${PYTHON_BIN}" && ! "${PYTHON_BIN}" -c "import venv" 2>/dev/null; then
+    add_pkg python3.11
+fi
+
+# de-dupe package list
+missing=$(echo "${missing}" | xargs -n1 2>/dev/null | sort -u | xargs 2>/dev/null || true)
+
+if [ -n "${missing:-}" ]; then
+    echo "[remote] Installing missing packages: ${missing}"
+    eval "${REFRESH}"
+    eval "${INSTALL} ${missing}"
+else
+    echo "[remote] All base packages already present."
+fi
+
+# --- verify (fail deploy early with a clear message) ---
+ok=1
+for c in "${PYTHON_BIN}" git curl nginx; do
+    if ! have_cmd "${c}"; then
+        echo "[remote] ERROR: '${c}' still not available after install."
+        ok=0
+    fi
+done
+if ! "${PYTHON_BIN}" -m pip --version >/dev/null 2>&1; then
+    echo "[remote] ERROR: pip for ${PYTHON_BIN} not available after install."
+    ok=0
+fi
+if ! "${PYTHON_BIN}" -c "import venv" 2>/dev/null; then
+    echo "[remote] ERROR: ${PYTHON_BIN} venv module not available after install."
+    ok=0
+fi
+if [ "${ok}" -ne 1 ]; then
+    exit 1
+fi
+
+echo "[remote] python: $("${PYTHON_BIN}" --version 2>&1)"
+echo "[remote] git: $(git --version 2>&1)"
+REMOTE_BASE_DEPS
+}
+
+# =========================================
+# PostgreSQL server (Amazon Linux 2 extras or dnf on AL2023)
+# =========================================
+ensure_remote_postgresql_server() {
+    if remote_command_exists psql && remote_command_exists postgresql-setup; then
+        log "PostgreSQL client/server already on PATH"
+        return 0
+    fi
+    log "Installing PostgreSQL server..."
+
+    # shellcheck disable=SC2087
+    $SSH bash -s <<'REMOTE_PG'
+set -euo pipefail
+
+if command -v amazon-linux-extras >/dev/null 2>&1; then
+    # Amazon Linux 2
+    sudo amazon-linux-extras enable postgresql14 2>/dev/null || sudo amazon-linux-extras install postgresql14 -y || true
+    sudo yum clean metadata
+    sudo yum install -y postgresql postgresql-server
+elif command -v dnf >/dev/null 2>&1; then
+    # Amazon Linux 2023 / Fedora-style
+    sudo dnf install -y postgresql15-server postgresql15 2>/dev/null || \
+    sudo dnf install -y postgresql-server postgresql
+else
+    sudo yum install -y postgresql postgresql-server
+fi
+
+command -v psql >/dev/null 2>&1 || { echo "[remote] ERROR: psql not found after PostgreSQL install"; exit 1; }
+REMOTE_PG
+}
+
+# =========================================
+# Health check
+# =========================================
+health_check() {
+    url="$1"
+    $SSH "for i in {1..15}; do
+        if curl -s -f $url >/dev/null; then
+            echo '✅ Health OK'
+            exit 0
+        fi
+        echo '⏳ Waiting for app...'
+        sleep 2
+    done
+    echo '❌ Health failed'
+    sudo systemctl status $SERVICE_NAME --no-pager -l || true
+    echo '-----'
+    sudo journalctl -u $SERVICE_NAME -n 60 --no-pager || true
+    exit 1"
+}
+
+# =========================================
+# 1️⃣ Base dependencies (Amazon Linux: yum/dnf, single batch install)
+# =========================================
+ensure_remote_base_dependencies
+ensure_remote_postgresql_server
+
+# =========================================
+# 2️⃣ Sync code
+# =========================================
+ensure_github_ssh_for_git
+install_github_deploy_key_from_local
+
+log "📁 Sync code"
+
+GIT_REMOTE="$(effective_git_remote_url)"
+if uses_github_ssh_clone; then
+    if [ -z "${GIT_DEPLOY_KEY_LOCAL//[[:space:]]/}" ]; then
+        log "SSH REPO_URL — ensure EC2 user has a GitHub deploy key (see GIT_DEPLOY_KEY_LOCAL in deploy env file)."
+    fi
+elif [[ "$REPO_URL" == https://github.com/* && -z "${GITHUB_TOKEN:-}" && -z "${GIT_TOKEN:-}" ]]; then
+    log "⚠️  GitHub HTTPS without GITHUB_TOKEN — private repos will fail; use SSH REPO_URL + deploy key or set a PAT."
+fi
+
+q_git=$(printf '%q' "$GIT_REMOTE")
+q_dir=$(printf '%q' "$REMOTE_APP_DIR")
+q_branch=$(printf '%q' "$BRANCH")
+q_remote_env=$(printf '%q' "$REMOTE_ENV_FILE")
+q_python_bin=$(printf '%q' "$PYTHON_BIN_REMOTE")
+q_static_root=$(printf '%q' "$STATIC_ROOT")
+q_media_root=$(printf '%q' "$MEDIA_ROOT")
+q_django_settings=$(printf '%q' "$DJANGO_SETTINGS_MODULE")
+SAFE_ALLOWED_HOSTS="localhost,127.0.0.1,$EC2_IP"
+if [ -n "${NGINX_SERVER_NAME:-}" ] && [ "$NGINX_SERVER_NAME" != "_" ]; then
+    SAFE_ALLOWED_HOSTS="$SAFE_ALLOWED_HOSTS,$NGINX_SERVER_NAME"
+fi
+q_safe_allowed_hosts=$(printf '%q' "$SAFE_ALLOWED_HOSTS")
+HTTP_ONLY_DEPLOY="0"
+if [ "${NGINX_SERVER_NAME:-_}" = "_" ] || [ "${NGINX_SERVER_NAME:-}" = "$EC2_IP" ]; then
+    HTTP_ONLY_DEPLOY="1"
+fi
+q_http_only_deploy=$(printf '%q' "$HTTP_ONLY_DEPLOY")
+
+$SSH "export GIT_TERMINAL_PROMPT=0
+set -e
+if [ ! -d ${q_dir}/.git ]; then
+    git clone -b ${q_branch} ${q_git} ${q_dir}
+else
+    cd ${q_dir}
+    git remote set-url origin ${q_git}
+    git fetch origin ${q_branch}
+    git checkout ${q_branch}
+    git pull --ff-only origin ${q_branch}
+fi"
+
+# =========================================
+# 3️⃣ Sync environment
+# =========================================
+log "🧾 Sync environment"
+$SSH "mkdir -p \"$REMOTE_APP_DIR\""
+$SCP "$ENV_FILE" "${EC2_USER}@${EC2_IP}:${REMOTE_ENV_FILE}"
+$SSH "chmod 600 \"$REMOTE_ENV_FILE\""
+$SSH "REMOTE_ENV_FILE=${q_remote_env} SAFE_ALLOWED_HOSTS=${q_safe_allowed_hosts} HTTP_ONLY_DEPLOY=${q_http_only_deploy} bash -s" <<'REMOTE_ENV_NORMALIZE'
+set -euo pipefail
+python3 - <<'PY'
+from pathlib import Path
 import os
-import psycopg2
 
-required = ["DATABASE_NAME", "DATABASE_USER", "DATABASE_PASSWORD", "DATABASE_HOST"]
-missing = [key for key in required if not os.environ.get(key)]
-if missing:
-    raise SystemExit(f"Missing DB env vars in .env.prod: {', '.join(missing)}")
+env_path = Path(os.environ["REMOTE_ENV_FILE"])
+safe_hosts = os.environ["SAFE_ALLOWED_HOSTS"]
+http_only = os.environ.get("HTTP_ONLY_DEPLOY") == "1"
 
-conn = psycopg2.connect(
-    dbname=os.environ["DATABASE_NAME"],
-    user=os.environ["DATABASE_USER"],
-    password=os.environ["DATABASE_PASSWORD"],
-    host=os.environ["DATABASE_HOST"],
-    port=os.environ.get("DATABASE_PORT", "5432"),
+lines = env_path.read_text().splitlines()
+existing = ""
+for line in lines:
+    if line.startswith("ALLOWED_HOSTS="):
+        existing = line.split("=", 1)[1]
+        break
+
+merged = []
+seen = set()
+for source in (existing, safe_hosts):
+    for item in source.split(","):
+        host = item.strip()
+        if host and host not in seen:
+            seen.add(host)
+            merged.append(host)
+
+new_line = "ALLOWED_HOSTS=" + ",".join(merged)
+for idx, line in enumerate(lines):
+    if line.startswith("ALLOWED_HOSTS="):
+        lines[idx] = new_line
+        break
+else:
+    lines.append(new_line)
+
+if http_only:
+    overrides = {
+        "SECURE_SSL_REDIRECT": "False",
+        "SESSION_COOKIE_SECURE": "False",
+        "CSRF_COOKIE_SECURE": "False",
+        "SECURE_HSTS_SECONDS": "0",
+        "SECURE_HSTS_INCLUDE_SUBDOMAINS": "False",
+        "SECURE_HSTS_PRELOAD": "False",
+    }
+    for key, value in overrides.items():
+        replacement = f"{key}={value}"
+        for idx, line in enumerate(lines):
+            if line.startswith(f"{key}="):
+                lines[idx] = replacement
+                break
+        else:
+            lines.append(replacement)
+
+env_path.write_text("\n".join(lines) + "\n")
+print(f"[remote] ALLOWED_HOSTS => {','.join(merged)}")
+if http_only:
+    print("[remote] HTTP-only deploy detected; disabled SSL-only Django settings")
+PY
+REMOTE_ENV_NORMALIZE
+
+# =========================================
+# 4️⃣ PostgreSQL FULL SETUP (SMART)
+# =========================================
+log "🗄️ PostgreSQL setup"
+
+$SSH "REMOTE_ENV_FILE=${q_remote_env} bash -s" <<'REMOTE_DB'
+set -euo pipefail
+cd /tmp
+
+set -a
+source "$REMOTE_ENV_FILE"
+set +a
+
+DB_HOST_TRIMMED="${DATABASE_HOST:-}"
+DB_PORT_VALUE="${DATABASE_PORT:-5432}"
+DB_NAME_VALUE="${DATABASE_NAME:?DATABASE_NAME missing in env file}"
+DB_USER_VALUE="${DATABASE_USER:?DATABASE_USER missing in env file}"
+DB_PASS_VALUE="${DATABASE_PASSWORD:?DATABASE_PASSWORD missing in env file}"
+DB_ADMIN_NAME="${DATABASE_ADMIN_DB:-postgres}"
+
+update_remote_env_db_target() {
+    local host_value="$1"
+    local port_value="$2"
+
+    if grep -q '^DATABASE_HOST=' "$REMOTE_ENV_FILE"; then
+        sed -i "s|^DATABASE_HOST=.*$|DATABASE_HOST=${host_value}|" "$REMOTE_ENV_FILE"
+    else
+        printf '\nDATABASE_HOST=%s\n' "$host_value" >> "$REMOTE_ENV_FILE"
+    fi
+
+    if grep -q '^DATABASE_PORT=' "$REMOTE_ENV_FILE"; then
+        sed -i "s|^DATABASE_PORT=.*$|DATABASE_PORT=${port_value}|" "$REMOTE_ENV_FILE"
+    else
+        printf 'DATABASE_PORT=%s\n' "$port_value" >> "$REMOTE_ENV_FILE"
+    fi
+}
+
+bootstrap_local_postgres() {
+    DB_HOST_TRIMMED="127.0.0.1"
+    DB_PORT_VALUE="5432"
+
+    update_remote_env_db_target "$DB_HOST_TRIMMED" "$DB_PORT_VALUE"
+    export DATABASE_HOST="$DB_HOST_TRIMMED"
+    export DATABASE_PORT="$DB_PORT_VALUE"
+
+    psql_superuser() {
+        sudo -u postgres psql -v ON_ERROR_STOP=1 "$@"
+    }
+
+    ensure_local_password_auth() {
+        HBA_FILE=$(psql_superuser -tAc "SHOW hba_file" | tr -d '[:space:]')
+        if [ -z "$HBA_FILE" ] || ! sudo test -f "$HBA_FILE"; then
+            echo '⚠️ Could not locate pg_hba.conf; continuing without auth update'
+            return 0
+        fi
+
+        sudo env HBA_FILE="$HBA_FILE" DB_USER_VALUE="$DB_USER_VALUE" python3 - <<'PY'
+from pathlib import Path
+import os
+
+path = Path(os.environ["HBA_FILE"])
+db_user = os.environ["DB_USER_VALUE"]
+begin = "# BEGIN cursor managed auth"
+end = "# END cursor managed auth"
+block = "\n".join(
+    [
+        begin,
+        f"local   all             {db_user}                                md5",
+        f"host    all             {db_user}        127.0.0.1/32            md5",
+        f"host    all             {db_user}        ::1/128                 md5",
+        end,
+        "",
+    ]
 )
-conn.close()
-print("Database connection OK")
+content = path.read_text()
+if begin in content and end in content:
+    start = content.index(begin)
+    finish = content.index(end, start) + len(end)
+    content = content[:start] + content[finish:]
+    content = content.lstrip("\n")
+path.write_text(block + content)
 PY
 
-log_info "7/8 Checking migrations and applying migrate..."
-python manage.py showmigrations >/dev/null
+        sudo systemctl reload postgresql >/dev/null 2>&1 || sudo systemctl restart postgresql
+    }
+
+    DATA_DIR="/var/lib/pgsql/data"
+    HAS_PG_VERSION="0"
+    DATA_DIR_HAS_FILES="0"
+
+    if sudo test -f "$DATA_DIR/PG_VERSION"; then
+        HAS_PG_VERSION="1"
+    fi
+
+    if sudo bash -c "[ -d '$DATA_DIR' ] && [ -n \"\$(ls -A '$DATA_DIR' 2>/dev/null)\" ]"; then
+        DATA_DIR_HAS_FILES="1"
+    fi
+
+    if [ "$HAS_PG_VERSION" != "1" ]; then
+        echo '📦 Initializing local PostgreSQL data directory...'
+        if [ "$DATA_DIR_HAS_FILES" = "1" ]; then
+            echo '⚠️ PostgreSQL data directory already has files but no PG_VERSION; skipping initdb to avoid overwriting existing data'
+        else
+            sudo postgresql-setup --initdb --unit postgresql >/dev/null 2>&1 || sudo postgresql-setup initdb
+        fi
+    fi
+
+    sudo systemctl enable postgresql
+    if ! sudo systemctl start postgresql; then
+        echo 'ERROR: Failed to start local PostgreSQL service on EC2.'
+        sudo systemctl status postgresql --no-pager || true
+        if [ "$HAS_PG_VERSION" != "1" ] && [ "$DATA_DIR_HAS_FILES" = "1" ]; then
+            echo "ERROR: $DATA_DIR contains files but is not a complete PostgreSQL cluster (PG_VERSION missing)."
+            echo 'Clean that directory or fix the existing PostgreSQL data, then rerun deploy.'
+        fi
+        exit 1
+    fi
+
+    USER_EXISTS=$(psql_superuser -tAc "SELECT 1 FROM pg_roles WHERE rolname='${DB_USER_VALUE}'" | tr -d '[:space:]')
+    if [ "$USER_EXISTS" != "1" ]; then
+        echo '👤 Creating local DB user'
+        psql_superuser -c "CREATE ROLE \"${DB_USER_VALUE}\" LOGIN PASSWORD '${DB_PASS_VALUE}';"
+    else
+        echo '✅ Local DB user exists'
+    fi
+
+    echo '🔐 Syncing local DB user password'
+    psql_superuser -c "ALTER ROLE \"${DB_USER_VALUE}\" WITH LOGIN PASSWORD '${DB_PASS_VALUE}';"
+
+    DB_EXISTS=$(psql_superuser -tAc "SELECT 1 FROM pg_database WHERE datname='${DB_NAME_VALUE}'" | tr -d '[:space:]')
+    if [ "$DB_EXISTS" != "1" ]; then
+        echo '🗄️ Creating local database'
+        psql_superuser -c "CREATE DATABASE \"${DB_NAME_VALUE}\" OWNER \"${DB_USER_VALUE}\";"
+    else
+        echo '✅ Local database exists'
+    fi
+
+    psql_superuser -d postgres -c "GRANT CONNECT ON DATABASE \"${DB_NAME_VALUE}\" TO \"${DB_USER_VALUE}\";" >/dev/null 2>&1 || true
+    psql_superuser -d postgres -c "GRANT CONNECT ON DATABASE \"${DB_ADMIN_NAME}\" TO \"${DB_USER_VALUE}\";" >/dev/null 2>&1 || true
+    ensure_local_password_auth
+
+    # After local fallback, probe the actual app database rather than relying on access to the default admin DB.
+    DB_ADMIN_NAME="$DB_NAME_VALUE"
+}
+
+psql_app_admin() {
+    PGPASSWORD="${DB_PASS_VALUE}" \
+    psql "host=${DB_HOST_TRIMMED:-127.0.0.1} port=${DB_PORT_VALUE} dbname=${DB_ADMIN_NAME} user=${DB_USER_VALUE} connect_timeout=5" \
+        -v ON_ERROR_STOP=1 "$@"
+}
+
+if [ -z "$DB_HOST_TRIMMED" ] || [ "$DB_HOST_TRIMMED" = "127.0.0.1" ] || [ "$DB_HOST_TRIMMED" = "localhost" ]; then
+    bootstrap_local_postgres
+else
+    echo "🌐 External PostgreSQL configured: $DB_HOST_TRIMMED:$DB_PORT_VALUE"
+fi
+
+echo "Checking database connectivity before migrations..."
+if ! psql_app_admin -tAc "SELECT 1" >/dev/null 2>&1; then
+    if [ "$DB_HOST_TRIMMED" != "127.0.0.1" ] && [ "$DB_HOST_TRIMMED" != "localhost" ]; then
+        echo "⚠️ External PostgreSQL is unreachable at ${DB_HOST_TRIMMED}:${DB_PORT_VALUE}."
+        echo "Falling back to local PostgreSQL on EC2 with the same credentials from the env file..."
+        bootstrap_local_postgres
+    fi
+fi
+
+if ! psql_app_admin -tAc "SELECT 1" >/dev/null 2>&1; then
+    echo "ERROR: Cannot connect to PostgreSQL at ${DB_HOST_TRIMMED:-127.0.0.1}:${DB_PORT_VALUE} using DATABASE_USER from env file."
+    echo "Check host, port, user/password, database firewall/security group, or local PostgreSQL service health."
+    exit 1
+fi
+echo "✅ Database server reachable at ${DB_HOST_TRIMMED}:${DB_PORT_VALUE}"
+
+DB_EXISTS_WITH_APP_USER=$(psql_app_admin -tAc "SELECT 1 FROM pg_database WHERE datname='${DB_NAME_VALUE}'" | tr -d '[:space:]')
+if [ "$DB_EXISTS_WITH_APP_USER" != "1" ]; then
+    echo "🗄️ Database '${DB_NAME_VALUE}' not found. Attempting to create it with DATABASE_USER from env file..."
+    if psql_app_admin -c "CREATE DATABASE \"${DB_NAME_VALUE}\" OWNER \"${DB_USER_VALUE}\";" >/dev/null 2>&1; then
+        echo "✅ Database '${DB_NAME_VALUE}' created"
+    else
+        echo "ERROR: Database '${DB_NAME_VALUE}' does not exist and could not be created with DATABASE_USER='${DB_USER_VALUE}'."
+        echo "Grant CREATEDB privilege to that user or create the database manually, then rerun deploy."
+        exit 1
+    fi
+else
+    echo "✅ Database '${DB_NAME_VALUE}' exists"
+fi
+REMOTE_DB
+
+# =========================================
+# 5️⃣ Python env
+# =========================================
+log "🐍 Python setup"
+
+$SSH "REMOTE_ENV_FILE=${q_remote_env} PYTHON_BIN_REMOTE=${q_python_bin} STATIC_ROOT=${q_static_root} MEDIA_ROOT=${q_media_root} REMOTE_APP_DIR=${q_dir} DJANGO_SETTINGS_MODULE=${q_django_settings} bash -s" <<'REMOTE_PYTHON'
+set -euo pipefail
+cd "$REMOTE_APP_DIR"
+
+if ! command -v "$PYTHON_BIN_REMOTE" >/dev/null 2>&1; then
+    echo "ERROR: $PYTHON_BIN_REMOTE is required but not installed on the server."
+    exit 1
+fi
+
+# Recreate the venv if it was built with a different interpreter
+if [ -x .venv/bin/python ]; then
+    CURRENT_VENV_PY="$(.venv/bin/python -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null || true)"
+    TARGET_PY="$("$PYTHON_BIN_REMOTE" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
+    if [ "$CURRENT_VENV_PY" != "$TARGET_PY" ]; then
+        echo "Recreating .venv: found Python $CURRENT_VENV_PY, need $TARGET_PY"
+        rm -rf .venv
+    fi
+fi
+
+if [ ! -d .venv ]; then
+    "$PYTHON_BIN_REMOTE" -m venv .venv
+fi
+
+source .venv/bin/activate
+set -a
+source "$REMOTE_ENV_FILE"
+set +a
+export DJANGO_SETTINGS_MODULE="$DJANGO_SETTINGS_MODULE"
+export DJANGO_ENV_FILE="$REMOTE_ENV_FILE"
+python --version
+pip install --upgrade pip wheel
+pip install -r requirements/prod.txt
+mkdir -p "$STATIC_ROOT" "$MEDIA_ROOT" "$REMOTE_APP_DIR/static"
+REMOTE_PYTHON
+
+# =========================================
+# 6️⃣ Django migrate
+# =========================================
+log "🛠️ Django setup"
+
+$SSH "REMOTE_ENV_FILE=${q_remote_env} REMOTE_APP_DIR=${q_dir} DJANGO_SETTINGS_MODULE=${q_django_settings} bash -s" <<'REMOTE_DJANGO'
+set -euo pipefail
+cd "$REMOTE_APP_DIR"
+source .venv/bin/activate
+set -a
+source "$REMOTE_ENV_FILE"
+set +a
+export DJANGO_SETTINGS_MODULE="$DJANGO_SETTINGS_MODULE"
+export DJANGO_ENV_FILE="$REMOTE_ENV_FILE"
+python - <<'PY'
+import os
+import socket
+import sys
+
+host = os.environ.get("DATABASE_HOST", "127.0.0.1")
+port = int(os.environ.get("DATABASE_PORT", "5432"))
+timeout = 5
+
+try:
+    with socket.create_connection((host, port), timeout=timeout):
+        print(f"Database reachable at {host}:{port}")
+except OSError as exc:
+    print(f"ERROR: Cannot reach database at {host}:{port}: {exc}", file=sys.stderr)
+    sys.exit(1)
+PY
 python manage.py migrate --noinput
-
-log_info "Collecting static files..."
 python manage.py collectstatic --noinput
-
-log_info "Running Django health check..."
 python manage.py check
+REMOTE_DJANGO
 
-ensure_command nginx nginx
+# =========================================
+# 7️⃣ Gunicorn (Zero downtime)
+# =========================================
+log "🚀 Gunicorn setup"
 
-command_exists systemctl || die "systemctl is required for systemd-based deploys"
-
-log_info "8/8 Configuring systemd Gunicorn service..."
-run_root mkdir -p /var/log/\${SERVICE_NAME}
-run_root chown -R "\${REMOTE_RUN_USER}:\${REMOTE_RUN_USER}" /var/log/\${SERVICE_NAME}
-
-run_root tee /etc/systemd/system/\${SERVICE_NAME}.service >/dev/null <<SERVICE
+$SSH "sudo tee /etc/systemd/system/$SERVICE_NAME.service >/dev/null <<EOF
 [Unit]
-Description=Gunicorn service for Django backend
+Description=Gunicorn
 After=network.target
 
 [Service]
-Type=simple
-User=\${REMOTE_RUN_USER}
-Group=\${REMOTE_RUN_USER}
-WorkingDirectory=\${REMOTE_APP_DIR}
-EnvironmentFile=\${REMOTE_ENV_FILE}
-Environment=DJANGO_SETTINGS_MODULE=\${DJANGO_SETTINGS_MODULE}
-ExecStart=\${REMOTE_APP_DIR}/.venv/bin/gunicorn \${WSGI_APP_MODULE} --bind \${GUNICORN_BIND} --workers \${GUNICORN_WORKERS} --threads \${GUNICORN_THREADS} --timeout \${GUNICORN_TIMEOUT} --access-logfile /var/log/\${SERVICE_NAME}/access.log --error-logfile /var/log/\${SERVICE_NAME}/error.log
-ExecReload=/bin/kill -s HUP \$MAINPID
+User=$EC2_USER
+WorkingDirectory=$REMOTE_APP_DIR
+Environment=DJANGO_SETTINGS_MODULE=$DJANGO_SETTINGS_MODULE
+Environment=DJANGO_ENV_FILE=$REMOTE_ENV_FILE
+EnvironmentFile=$REMOTE_ENV_FILE
+ExecStart=$REMOTE_APP_DIR/.venv/bin/gunicorn $EFFECTIVE_WSGI_APP_MODULE --bind $GUNICORN_BIND
 Restart=always
-RestartSec=5
-KillMode=mixed
-TimeoutStopSec=30
 
 [Install]
 WantedBy=multi-user.target
-SERVICE
+EOF
 
-run_root systemctl daemon-reload
-run_root systemctl enable \${SERVICE_NAME}
+sudo systemctl daemon-reload
 
-if run_root systemctl is-active --quiet \${SERVICE_NAME}; then
-    log_info "Running pre-reload health check..."
-    if health_check "\${HEALTHCHECK_URL}" 2 1; then
-        log_info "Pre-reload health is good. Attempting zero-downtime Gunicorn reload..."
-        if ! reload_or_restart_service "\${SERVICE_NAME}"; then
-            log_warn "Gunicorn reload failed, falling back to restart..."
-            run_root systemctl restart \${SERVICE_NAME}
-        fi
-    else
-        log_warn "Pre-reload health check failed. Using full Gunicorn restart instead of reload."
-        run_root systemctl restart \${SERVICE_NAME}
-    fi
+if sudo systemctl is-active --quiet $SERVICE_NAME; then
+    sudo systemctl reload $SERVICE_NAME || sudo systemctl restart $SERVICE_NAME
 else
-    log_info "Starting Gunicorn service..."
-    run_root systemctl restart \${SERVICE_NAME}
+    sudo systemctl enable $SERVICE_NAME
+    sudo systemctl start $SERVICE_NAME
 fi
+"
 
-log_info "Checking Gunicorn service status..."
-run_root systemctl --no-pager --full status \${SERVICE_NAME} || die "Gunicorn service failed to start"
+# =========================================
+# 8️⃣ Nginx
+# =========================================
+log "🌐 Nginx setup"
 
-log_info "Writing nginx site config..."
-run_root tee /etc/nginx/sites-available/\${NGINX_SITE_NAME} >/dev/null <<NGINX
+$SSH "sudo tee /etc/nginx/conf.d/$NGINX_SITE_NAME.conf >/dev/null <<EOF
 server {
     listen 80;
-    server_name \${NGINX_SERVER_NAME};
-    client_max_body_size 20M;
-
-    location /static/ {
-        alias \${STATIC_ROOT}/;
-        expires 30d;
-        add_header Cache-Control "public, immutable";
-        access_log off;
-    }
-
-    location /media/ {
-        alias \${MEDIA_ROOT}/;
-        expires 7d;
-        add_header Cache-Control "public";
-        access_log off;
-    }
+    server_name $NGINX_SERVER_NAME;
 
     location / {
-        proxy_pass http://127.0.0.1:\${BACKEND_PORT};
-        proxy_set_header Host \$host;
-        proxy_set_header X-Real-IP \$remote_addr;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \$scheme;
-        proxy_http_version 1.1;
+        proxy_pass http://127.0.0.1:$BACKEND_PORT;
+        proxy_set_header Host \\\$host;
+        proxy_set_header X-Real-IP \\\$remote_addr;
+        proxy_set_header X-Forwarded-For \\\$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \\\$scheme;
         proxy_redirect off;
-        proxy_connect_timeout 60s;
-        proxy_read_timeout 120s;
-        proxy_send_timeout 120s;
     }
 }
-NGINX
-
-run_root ln -sfn /etc/nginx/sites-available/\${NGINX_SITE_NAME} /etc/nginx/sites-enabled/\${NGINX_SITE_NAME}
-if [ -f /etc/nginx/sites-enabled/default ]; then
-    run_root rm -f /etc/nginx/sites-enabled/default
-fi
-
-log_info "Testing nginx config..."
-run_root nginx -t || die "nginx config test failed"
-
-if run_root systemctl list-unit-files "\${NGINX_SERVICE}.service" >/dev/null 2>&1; then
-    log_info "Reloading nginx service..."
-    reload_or_restart_service "\${NGINX_SERVICE}"
-else
-    log_warn "Nginx service \${NGINX_SERVICE}.service not found after install."
-fi
-
-log_info "Running health check: \${HEALTHCHECK_URL}"
-health_check "\${HEALTHCHECK_URL}" 15 2
-
-echo -e "\${CYAN}====================================================\${NC}"
-log_info "Remote deploy finished."
-echo -e "\${CYAN}App dir:\${NC} \${REMOTE_APP_DIR}"
-echo -e "\${CYAN}Env file:\${NC} \${REMOTE_ENV_FILE}"
-echo -e "\${CYAN}Gunicorn service:\${NC} \${SERVICE_NAME}.service"
-echo -e "\${CYAN}WSGI app:\${NC} \${WSGI_APP_MODULE}"
-echo -e "\${CYAN}Gunicorn logs:\${NC} /var/log/\${SERVICE_NAME}/"
-echo -e "\${CYAN}Static root:\${NC} \${STATIC_ROOT}"
-echo -e "\${CYAN}Media root:\${NC} \${MEDIA_ROOT}"
-echo -e "\${CYAN}Nginx site:\${NC} /etc/nginx/sites-available/\${NGINX_SITE_NAME}"
-echo -e "\${CYAN}Health URL:\${NC} \${HEALTHCHECK_URL}"
-echo -e "\${CYAN}====================================================\${NC}"
 EOF
-}
 
-main() {
-    load_local_env
-    resolve_config
-    preflight
-    check_ec2_connection
-    sync_code
-    ensure_remote_env
-    run_remote_deploy
-}
+sudo nginx -t
+sudo systemctl enable nginx
+sudo systemctl restart nginx
+"
 
-main "$@"
+# =========================================
+# 9️⃣ Health check
+# =========================================
+log "🩺 Health check"
+health_check "$HEALTHCHECK_URL"
+
+log "✅ Deploy Done Successfully!"

@@ -17,7 +17,7 @@ env = environ.Env(
     DEBUG=(bool, False),
 )
 
-environ.Env.read_env(os.path.join(BASE_DIR, ".env"))
+environ.Env.read_env(os.environ.get("DJANGO_ENV_FILE", os.path.join(BASE_DIR, ".env")))
 
 PROJECT_NAME = env("DJANGO_PROJECT_NAME", default="lead_generation")
 

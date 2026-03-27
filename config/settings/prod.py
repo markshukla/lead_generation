@@ -9,10 +9,10 @@ import os
 import environ
 from .base import *  
 
-# Load production-specific .env.prod file
+# Load production-specific env file
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 env = environ.Env()
-environ.Env.read_env(os.path.join(BASE_DIR, ".env.prod"))
+environ.Env.read_env(os.environ.get("DJANGO_ENV_FILE", os.path.join(BASE_DIR, ".env.prod")))
 
 # ------------------------------------------------------------------------------
 # Production overrides
