@@ -2,17 +2,29 @@
 set -euo pipefail
 
 # =========================================
-# Load deploy env file (backend project root)
+# Load deploy env file (monorepo backend folder)
 # =========================================
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ENV_FILE="${DEPLOY_ENV_FILE:-$(cd "${SCRIPT_DIR}/.." && pwd)/.env.prod}"
+ENV_FILE="${DEPLOY_ENV_FILE:-$(cd "${SCRIPT_DIR}/../backend" && pwd)/.env.prod}"
 [ -f "$ENV_FILE" ] || { echo "❌ $ENV_FILE not found"; exit 1; }
 
 set -a
 source "$ENV_FILE"
 set +a
 
-REMOTE_ENV_FILE="${REMOTE_ENV_FILE:-$REMOTE_APP_DIR/.env.prod}"
+REMOTE_REPO_DIR="${REMOTE_REPO_DIR:-${REMOTE_APP_DIR:-}}"
+[ -n "${REMOTE_REPO_DIR:-}" ] || { echo "❌ Set REMOTE_REPO_DIR (or legacy REMOTE_APP_DIR) in deploy env file"; exit 1; }
+
+REMOTE_BACKEND_DIR="${REMOTE_BACKEND_DIR:-}"
+if [ -z "${REMOTE_BACKEND_DIR:-}" ]; then
+    if [ -n "${REMOTE_APP_DIR:-}" ] && [ "$REMOTE_APP_DIR" != "$REMOTE_REPO_DIR" ]; then
+        REMOTE_BACKEND_DIR="$REMOTE_APP_DIR"
+    else
+        REMOTE_BACKEND_DIR="${REMOTE_REPO_DIR%/}/backend"
+    fi
+fi
+
+REMOTE_ENV_FILE="${REMOTE_ENV_FILE:-$REMOTE_BACKEND_DIR/.env.prod}"
 EFFECTIVE_WSGI_APP_MODULE="${WSGI_APP_MODULE:-}"
 TARGET_HOST="${EC2_HOST:-${EC2_IP:-}}"
 
@@ -276,7 +288,8 @@ elif [[ "$REPO_URL" == https://github.com/* && -z "${GITHUB_TOKEN:-}" && -z "${G
 fi
 
 q_git=$(printf '%q' "$GIT_REMOTE")
-q_dir=$(printf '%q' "$REMOTE_APP_DIR")
+q_repo_dir=$(printf '%q' "$REMOTE_REPO_DIR")
+q_backend_dir=$(printf '%q' "$REMOTE_BACKEND_DIR")
 q_branch=$(printf '%q' "$BRANCH")
 q_remote_env=$(printf '%q' "$REMOTE_ENV_FILE")
 q_python_bin=$(printf '%q' "$PYTHON_BIN_REMOTE")
@@ -303,10 +316,10 @@ fi
 
 $SSH "export GIT_TERMINAL_PROMPT=0
 set -e
-if [ ! -d ${q_dir}/.git ]; then
-    git clone -b ${q_branch} ${q_git} ${q_dir}
+if [ ! -d ${q_repo_dir}/.git ]; then
+    git clone -b ${q_branch} ${q_git} ${q_repo_dir}
 else
-    cd ${q_dir}
+    cd ${q_repo_dir}
     git remote set-url origin ${q_git}
     git fetch origin ${q_branch}
     git checkout ${q_branch}
@@ -317,7 +330,7 @@ fi"
 # 3️⃣ Sync environment
 # =========================================
 log "🧾 Sync environment"
-$SSH "mkdir -p \"$REMOTE_APP_DIR\""
+$SSH "mkdir -p \"$REMOTE_REPO_DIR\" \"$REMOTE_BACKEND_DIR\""
 $SCP "$ENV_FILE" "${EC2_USER}@${TARGET_HOST}:${REMOTE_ENV_FILE}"
 $SSH "chmod 600 \"$REMOTE_ENV_FILE\""
 $SSH "REMOTE_ENV_FILE=${q_remote_env} SAFE_ALLOWED_HOSTS=${q_safe_allowed_hosts} HTTP_ONLY_DEPLOY=${q_http_only_deploy} bash -s" <<'REMOTE_ENV_NORMALIZE'
@@ -585,9 +598,9 @@ REMOTE_DB
 # =========================================
 log "🐍 Python setup"
 
-$SSH "REMOTE_ENV_FILE=${q_remote_env} PYTHON_BIN_REMOTE=${q_python_bin} STATIC_ROOT=${q_static_root} MEDIA_ROOT=${q_media_root} REMOTE_APP_DIR=${q_dir} DJANGO_SETTINGS_MODULE=${q_django_settings} bash -s" <<'REMOTE_PYTHON'
+$SSH "REMOTE_ENV_FILE=${q_remote_env} PYTHON_BIN_REMOTE=${q_python_bin} STATIC_ROOT=${q_static_root} MEDIA_ROOT=${q_media_root} REMOTE_BACKEND_DIR=${q_backend_dir} DJANGO_SETTINGS_MODULE=${q_django_settings} bash -s" <<'REMOTE_PYTHON'
 set -euo pipefail
-cd "$REMOTE_APP_DIR"
+cd "$REMOTE_BACKEND_DIR"
 
 if ! command -v "$PYTHON_BIN_REMOTE" >/dev/null 2>&1; then
     echo "ERROR: $PYTHON_BIN_REMOTE is required but not installed on the server."
@@ -617,7 +630,7 @@ export DJANGO_ENV_FILE="$REMOTE_ENV_FILE"
 python --version
 pip install --upgrade pip wheel
 pip install -r requirements/prod.txt
-mkdir -p "$STATIC_ROOT" "$MEDIA_ROOT" "$REMOTE_APP_DIR/static"
+mkdir -p "$STATIC_ROOT" "$MEDIA_ROOT" "$REMOTE_BACKEND_DIR/static"
 REMOTE_PYTHON
 
 # =========================================
@@ -625,9 +638,9 @@ REMOTE_PYTHON
 # =========================================
 log "🛠️ Django setup"
 
-$SSH "REMOTE_ENV_FILE=${q_remote_env} REMOTE_APP_DIR=${q_dir} DJANGO_SETTINGS_MODULE=${q_django_settings} bash -s" <<'REMOTE_DJANGO'
+$SSH "REMOTE_ENV_FILE=${q_remote_env} REMOTE_BACKEND_DIR=${q_backend_dir} DJANGO_SETTINGS_MODULE=${q_django_settings} bash -s" <<'REMOTE_DJANGO'
 set -euo pipefail
-cd "$REMOTE_APP_DIR"
+cd "$REMOTE_BACKEND_DIR"
 source .venv/bin/activate
 set -a
 source "$REMOTE_ENV_FILE"
@@ -667,11 +680,11 @@ After=network.target
 
 [Service]
 User=$EC2_USER
-WorkingDirectory=$REMOTE_APP_DIR
+WorkingDirectory=$REMOTE_BACKEND_DIR
 Environment=DJANGO_SETTINGS_MODULE=$DJANGO_SETTINGS_MODULE
 Environment=DJANGO_ENV_FILE=$REMOTE_ENV_FILE
 EnvironmentFile=$REMOTE_ENV_FILE
-ExecStart=$REMOTE_APP_DIR/.venv/bin/gunicorn $EFFECTIVE_WSGI_APP_MODULE --bind $GUNICORN_BIND
+ExecStart=$REMOTE_BACKEND_DIR/.venv/bin/gunicorn $EFFECTIVE_WSGI_APP_MODULE --bind $GUNICORN_BIND
 Restart=always
 
 [Install]

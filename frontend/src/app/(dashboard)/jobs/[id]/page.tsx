@@ -1,0 +1,195 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import { useParams, useRouter } from 'next/navigation';
+import { ArrowLeft, Briefcase, MapPin, Calendar, User, Building2 } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { jobsService, Job } from '@/modules/jobs/services/jobsService';
+import { getApiError } from '@/lib/apiUtils';
+
+const JOB_TYPE_LABELS: Record<string, string> = {
+    full_time: 'Full Time',
+    part_time: 'Part Time',
+    contract: 'Contract',
+    remote: 'Remote',
+};
+
+const JOB_STATUS_LABELS: Record<string, string> = {
+    open: 'Open',
+    closed: 'Closed',
+    on_hold: 'On Hold',
+    draft: 'Draft',
+};
+
+const formatDate = (dateStr?: string) => {
+    if (!dateStr) return '—';
+    const d = new Date(dateStr);
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+};
+
+const formatSalary = (min?: number, max?: number, currency?: string) => {
+    if (min == null && max == null) return '—';
+    const cur = currency || '';
+    if (min != null && max != null) return `${cur} ${min.toLocaleString()} – ${max.toLocaleString()}`;
+    if (min != null) return `${cur} ${min.toLocaleString()}+`;
+    if (max != null) return `${cur} Up to ${max.toLocaleString()}`;
+    return '—';
+};
+
+const formatExperience = (min?: number, max?: number) => {
+    if (min == null && max == null) return '—';
+    if (min != null && max != null) return `${min} – ${max} years`;
+    if (min != null) return `${min}+ years`;
+    if (max != null) return `Up to ${max} years`;
+    return '—';
+};
+
+export default function JobDetailPage() {
+    const params = useParams();
+    const router = useRouter();
+    const id = params?.id as string | undefined;
+    const [job, setJob] = useState<Job | null>(null);
+    const [isLoading, setIsLoading] = useState(true);
+    const [error, setError] = useState('');
+
+    useEffect(() => {
+        const jobId = typeof id === 'string' ? id : Array.isArray(id) ? id[0] : undefined;
+        if (!jobId) return;
+        const safeId = jobId;
+        let cancelled = false;
+        async function load() {
+            setIsLoading(true);
+            setError('');
+            try {
+                const data = await jobsService.getJob(safeId);
+                if (!cancelled) setJob(data);
+            } catch (err) {
+                if (!cancelled) setError(getApiError(err) || 'Failed to load job.');
+            } finally {
+                if (!cancelled) setIsLoading(false);
+            }
+        }
+        load();
+        return () => { cancelled = true; };
+    }, [id]);
+
+    const jobTypeLabel = job?.job_type ? (JOB_TYPE_LABELS[job.job_type] ?? job.job_type.replace(/_/g, ' ')) : '—';
+    const jobStatusLabel = job?.status ? (JOB_STATUS_LABELS[job.status] ?? job.status.replace(/_/g, ' ')) : '—';
+    const hiringManager = job?.lead
+        ? `${job.lead.first_name ?? ''} ${job.lead.last_name ?? ''}`.trim() || '—'
+        : '—';
+
+    return (
+        <div className="space-y-6">
+            <div className="flex items-center gap-4">
+                <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => router.push('/jobs')}
+                    className="gap-2"
+                >
+                    <ArrowLeft className="h-4 w-4" />
+                    Back to Jobs
+                </Button>
+            </div>
+
+            {error && (
+                <div className="p-3 rounded-lg border border-red-100 bg-red-50 text-sm text-red-700">
+                    {error}
+                </div>
+            )}
+
+            {isLoading ? (
+                <div className="bg-white rounded-xl border border-gray-100 p-12 text-center text-gray-500">
+                    Loading job...
+                </div>
+            ) : !job ? (
+                <div className="bg-white rounded-xl border border-gray-100 p-12 text-center text-gray-500">
+                    Job not found.
+                </div>
+            ) : (
+                <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
+                    <div className="p-6 sm:p-8">
+                        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+                            <div>
+                                <h1 className="text-2xl font-bold text-gray-900 tracking-tight">
+                                    {job.client_job_designation ?? job.market_job_designation ?? 'Job'}
+                                </h1>
+                                <p className="mt-1 text-gray-500 flex items-center gap-2">
+                                    <Building2 className="h-4 w-4" />
+                                    {job.lead?.company_name ?? '—'}
+                                </p>
+                            </div>
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => router.push('/candidates')}
+                            >
+                                View Candidates
+                            </Button>
+                        </div>
+
+                        <dl className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                            <div className="flex gap-3">
+                                <Briefcase className="h-5 w-5 text-gray-400 shrink-0 mt-0.5" />
+                                <div>
+                                    <dt className="text-xs font-medium text-gray-500 uppercase">Type</dt>
+                                    <dd className="mt-1 text-sm font-medium text-gray-900">{jobTypeLabel}</dd>
+                                </div>
+                            </div>
+                            <div className="flex gap-3">
+                                <div className="h-5 w-5 shrink-0 mt-0.5" />
+                                <div>
+                                    <dt className="text-xs font-medium text-gray-500 uppercase">Status</dt>
+                                    <dd className="mt-1 text-sm font-medium text-gray-900">{jobStatusLabel}</dd>
+                                </div>
+                            </div>
+                            <div className="flex gap-3">
+                                <MapPin className="h-5 w-5 text-gray-400 shrink-0 mt-0.5" />
+                                <div>
+                                    <dt className="text-xs font-medium text-gray-500 uppercase">Location</dt>
+                                    <dd className="mt-1 text-sm font-medium text-gray-900">{job.job_location ?? '—'}</dd>
+                                </div>
+                            </div>
+                            <div className="flex gap-3">
+                                <Calendar className="h-5 w-5 text-gray-400 shrink-0 mt-0.5" />
+                                <div>
+                                    <dt className="text-xs font-medium text-gray-500 uppercase">Posted</dt>
+                                    <dd className="mt-1 text-sm font-medium text-gray-900">{formatDate(job.created_at)}</dd>
+                                </div>
+                            </div>
+                            <div className="flex gap-3">
+                                <User className="h-5 w-5 text-gray-400 shrink-0 mt-0.5" />
+                                <div>
+                                    <dt className="text-xs font-medium text-gray-500 uppercase">Hiring Manager</dt>
+                                    <dd className="mt-1 text-sm font-medium text-gray-900">{hiringManager}</dd>
+                                    {job.lead?.email && (
+                                        <dd className="text-xs text-gray-500">{job.lead.email}</dd>
+                                    )}
+                                </div>
+                            </div>
+                            <div className="flex gap-3">
+                                <div className="h-5 w-5 shrink-0 mt-0.5" />
+                                <div>
+                                    <dt className="text-xs font-medium text-gray-500 uppercase">Salary</dt>
+                                    <dd className="mt-1 text-sm font-medium text-gray-900">
+                                        {formatSalary(job.salary_min, job.salary_max, job.salary_currency)}
+                                    </dd>
+                                </div>
+                            </div>
+                            <div className="flex gap-3">
+                                <div className="h-5 w-5 shrink-0 mt-0.5" />
+                                <div>
+                                    <dt className="text-xs font-medium text-gray-500 uppercase">Experience</dt>
+                                    <dd className="mt-1 text-sm font-medium text-gray-900">
+                                        {formatExperience(job.experience_min, job.experience_max)}
+                                    </dd>
+                                </div>
+                            </div>
+                        </dl>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}

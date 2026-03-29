@@ -1,64 +1,39 @@
-# Python
-venv/
-.venv/
-__pycache__/
-*.py[cod]
-*$py.class
-
-# Django
-*.sqlite3
-db.sqlite3
-media/
-staticfiles/
-static/
-
-# Env & secrets
-.env
-.env.*
-!.env.example
-_env
-token_cache.json
-test_s3_upload.py
-find_chat_id.py
-
-# OS files
+# OS and editor
 .DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
-ehthumbs.db
-Thumbs.db
-Archive.zip
-
-# Tests & Coverage
-.coverage
-.coveragerc
-htmlcov/
-.pytest_cache/
-pytest.ini
-test_logging.py
-
-# Logs
-logs/
-*.log
-
-# IDEs and Editors
-.idea/
 .vscode/
-*.swp
-*.swo
+.idea/
 
-# Schema and Generated API Docs
-schema.dbml
-schema_api_docs.json
-_api_docs.json
-_api_docs.md
-_api_docs.html
+# Backend Python and Django
+backend/.venv/
+backend/venv/
+backend/**/__pycache__/
+backend/**/*.py[cod]
+backend/.coverage
+backend/.coveragerc
+backend/.pytest_cache/
+backend/htmlcov/
+backend/.env
+backend/.env.*
+!backend/.env.example
+backend/*.sqlite3
+backend/db.sqlite3
+backend/logs/
+backend/media/
+backend/staticfiles/
+backend/static/
+backend/token_cache.json
+backend/_api_docs.json
+backend/schema.dbml
+backend/schema_api_docs.json
 
-# deployments_ec2
-nginx/
-docker-compose.yml
-Dockerfile
+# Frontend Next.js
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/build/
+frontend/coverage/
+frontend/.env*
+!frontend/.env.example
+frontend/*.tsbuildinfo
+frontend/next-env.d.ts
 
-auth_setup.py
