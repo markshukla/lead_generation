@@ -14,6 +14,7 @@ set +a
 
 REMOTE_ENV_FILE="${REMOTE_ENV_FILE:-$REMOTE_APP_DIR/.env.prod}"
 EFFECTIVE_WSGI_APP_MODULE="${WSGI_APP_MODULE:-}"
+TARGET_HOST="${EC2_HOST:-${EC2_IP:-}}"
 
 if [[ "${DJANGO_SETTINGS_MODULE:-}" == *".settings."* ]]; then
     DERIVED_WSGI_APP_MODULE="${DJANGO_SETTINGS_MODULE%.*}.wsgi:application"
@@ -23,11 +24,12 @@ if [[ "${DJANGO_SETTINGS_MODULE:-}" == *".settings."* ]]; then
 fi
 
 [ -n "${EFFECTIVE_WSGI_APP_MODULE:-}" ] || { echo "❌ WSGI_APP_MODULE missing and could not be derived from DJANGO_SETTINGS_MODULE"; exit 1; }
+[ -n "${TARGET_HOST:-}" ] || { echo "❌ Set EC2_HOST or EC2_IP in deploy env file"; exit 1; }
 
 KEY_PATH="${KEY_PATH/#\~/${HOME}}"
 [ -f "$KEY_PATH" ] || { echo "❌ SSH key not found: $KEY_PATH"; exit 1; }
 
-SSH="ssh -i $KEY_PATH -o StrictHostKeyChecking=accept-new $EC2_USER@$EC2_IP"
+SSH="ssh -i $KEY_PATH -o StrictHostKeyChecking=accept-new $EC2_USER@$TARGET_HOST"
 SCP="scp -i $KEY_PATH -o StrictHostKeyChecking=accept-new"
 PYTHON_BIN_REMOTE="${PYTHON_BIN_REMOTE:-python3.11}"
 
@@ -84,7 +86,7 @@ install_github_deploy_key_from_local() {
     log "Uploading GitHub deploy private key to EC2 (read-only deploy key)..."
     $SSH "mkdir -p ~/.ssh && chmod 700 ~/.ssh"
     # shellcheck disable=SC2087
-    $SCP "$key" "${EC2_USER}@${EC2_IP}:.ssh/git_deploy_lead_generation"
+    $SCP "$key" "${EC2_USER}@${TARGET_HOST}:.ssh/git_deploy_lead_generation"
     $SSH bash -s <<'REMOTE_SSH_CONFIG'
 set -euo pipefail
 chmod 600 ~/.ssh/git_deploy_lead_generation
@@ -281,16 +283,23 @@ q_python_bin=$(printf '%q' "$PYTHON_BIN_REMOTE")
 q_static_root=$(printf '%q' "$STATIC_ROOT")
 q_media_root=$(printf '%q' "$MEDIA_ROOT")
 q_django_settings=$(printf '%q' "$DJANGO_SETTINGS_MODULE")
-SAFE_ALLOWED_HOSTS="localhost,127.0.0.1,$EC2_IP"
+SAFE_ALLOWED_HOSTS="localhost,127.0.0.1"
+if [ -n "${TARGET_HOST:-}" ]; then
+    SAFE_ALLOWED_HOSTS="$SAFE_ALLOWED_HOSTS,$TARGET_HOST"
+fi
 if [ -n "${NGINX_SERVER_NAME:-}" ] && [ "$NGINX_SERVER_NAME" != "_" ]; then
     SAFE_ALLOWED_HOSTS="$SAFE_ALLOWED_HOSTS,$NGINX_SERVER_NAME"
 fi
 q_safe_allowed_hosts=$(printf '%q' "$SAFE_ALLOWED_HOSTS")
 HTTP_ONLY_DEPLOY="0"
-if [ "${NGINX_SERVER_NAME:-_}" = "_" ] || [ "${NGINX_SERVER_NAME:-}" = "$EC2_IP" ]; then
+if [ "${NGINX_SERVER_NAME:-_}" = "_" ] || [ "${NGINX_SERVER_NAME:-}" = "$TARGET_HOST" ]; then
     HTTP_ONLY_DEPLOY="1"
 fi
 q_http_only_deploy=$(printf '%q' "$HTTP_ONLY_DEPLOY")
+DISPLAY_HOST="$TARGET_HOST"
+if [ -n "${NGINX_SERVER_NAME:-}" ] && [ "$NGINX_SERVER_NAME" != "_" ]; then
+    DISPLAY_HOST="$NGINX_SERVER_NAME"
+fi
 
 $SSH "export GIT_TERMINAL_PROMPT=0
 set -e
@@ -309,10 +318,21 @@ fi"
 # =========================================
 log "🧾 Sync environment"
 $SSH "mkdir -p \"$REMOTE_APP_DIR\""
-$SCP "$ENV_FILE" "${EC2_USER}@${EC2_IP}:${REMOTE_ENV_FILE}"
+$SCP "$ENV_FILE" "${EC2_USER}@${TARGET_HOST}:${REMOTE_ENV_FILE}"
 $SSH "chmod 600 \"$REMOTE_ENV_FILE\""
 $SSH "REMOTE_ENV_FILE=${q_remote_env} SAFE_ALLOWED_HOSTS=${q_safe_allowed_hosts} HTTP_ONLY_DEPLOY=${q_http_only_deploy} bash -s" <<'REMOTE_ENV_NORMALIZE'
 set -euo pipefail
+PUBLIC_IP=""
+PUBLIC_HOSTNAME=""
+TOKEN="$(curl -fsS -X PUT 'http://169.254.169.254/latest/api/token' -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' 2>/dev/null || true)"
+if [ -n "$TOKEN" ]; then
+    PUBLIC_IP="$(curl -fsS -H "X-aws-ec2-metadata-token: $TOKEN" 'http://169.254.169.254/latest/meta-data/public-ipv4' 2>/dev/null || true)"
+    PUBLIC_HOSTNAME="$(curl -fsS -H "X-aws-ec2-metadata-token: $TOKEN" 'http://169.254.169.254/latest/meta-data/public-hostname' 2>/dev/null || true)"
+else
+    PUBLIC_IP="$(curl -fsS 'http://169.254.169.254/latest/meta-data/public-ipv4' 2>/dev/null || true)"
+    PUBLIC_HOSTNAME="$(curl -fsS 'http://169.254.169.254/latest/meta-data/public-hostname' 2>/dev/null || true)"
+fi
+export PUBLIC_IP PUBLIC_HOSTNAME
 python3 - <<'PY'
 from pathlib import Path
 import os
@@ -320,6 +340,8 @@ import os
 env_path = Path(os.environ["REMOTE_ENV_FILE"])
 safe_hosts = os.environ["SAFE_ALLOWED_HOSTS"]
 http_only = os.environ.get("HTTP_ONLY_DEPLOY") == "1"
+public_ip = os.environ.get("PUBLIC_IP", "").strip()
+public_hostname = os.environ.get("PUBLIC_HOSTNAME", "").strip()
 
 lines = env_path.read_text().splitlines()
 existing = ""
@@ -330,7 +352,7 @@ for line in lines:
 
 merged = []
 seen = set()
-for source in (existing, safe_hosts):
+for source in (existing, safe_hosts, public_ip, public_hostname):
     for item in source.split(","):
         host = item.strip()
         if host and host not in seen:
@@ -699,3 +721,8 @@ log "🩺 Health check"
 health_check "$HEALTHCHECK_URL"
 
 log "✅ Deploy Done Successfully!"
+echo "Open in browser:"
+echo "  Docs:   http://$DISPLAY_HOST/docs/"
+echo "  Health: http://$DISPLAY_HOST/health/"
+echo "  Admin:  http://$DISPLAY_HOST/admin/"
+echo "  ReDoc:  http://$DISPLAY_HOST/redocs/"
