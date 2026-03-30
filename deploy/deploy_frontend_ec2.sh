@@ -25,6 +25,10 @@ FRONTEND_NGINX_SERVER_NAME="${FRONTEND_NGINX_SERVER_NAME:-${NGINX_SERVER_NAME:-_
 FRONTEND_ENV_FILE_LOCAL="${FRONTEND_ENV_FILE_LOCAL:-$(cd "${SCRIPT_DIR}/../frontend" && pwd)/.env.production}"
 REMOTE_FRONTEND_ENV_FILE="${REMOTE_FRONTEND_ENV_FILE:-$REMOTE_FRONTEND_DIR/.env.production}"
 HEALTHCHECK_URL="${FRONTEND_HEALTHCHECK_URL:-http://127.0.0.1:${FRONTEND_PORT}/}"
+DISPLAY_HOST="$TARGET_HOST"
+if [ -n "${FRONTEND_NGINX_SERVER_NAME:-}" ] && [ "$FRONTEND_NGINX_SERVER_NAME" != "_" ]; then
+    DISPLAY_HOST="$FRONTEND_NGINX_SERVER_NAME"
+fi
 
 [ -n "${REPO_URL:-}" ] || { echo "❌ REPO_URL missing in deploy env file"; exit 1; }
 [ -n "${BRANCH:-}" ] || { echo "❌ BRANCH missing in deploy env file"; exit 1; }
@@ -246,14 +250,15 @@ $SSH "REMOTE_FRONTEND_DIR=${q_frontend_dir} REMOTE_FRONTEND_ENV_FILE=${q_remote_
 set -euo pipefail
 cd "$REMOTE_FRONTEND_DIR"
 export NODE_ENV=production
+export NPM_CONFIG_PRODUCTION=false
 set -a
 source "$REMOTE_FRONTEND_ENV_FILE"
 set +a
 
 if [ -f package-lock.json ]; then
-    npm ci
+    npm ci --include=dev
 else
-    npm install
+    npm install --include=dev
 fi
 
 npm run build
@@ -297,12 +302,24 @@ fi
 # =========================================
 log "🌐 Nginx setup"
 
+# Nginx needs execute permission on the parent home directory to traverse
+# into STATIC_ROOT and MEDIA_ROOT when the app lives under /home/<user>.
+$SSH "sudo chmod 711 \"/home/$EC2_USER\""
+
 $SSH "sudo tee /etc/nginx/conf.d/$FRONTEND_NGINX_SITE_NAME.conf >/dev/null <<EOF
 server {
     listen 80;
     server_name $FRONTEND_NGINX_SERVER_NAME;
 
-    location ~ ^/(admin|schema|docs|redocs|auth|candidates|health|leads|jobs|emails|notes|event-calendar|notifications|master|media|static)(/|$) {
+    location /static/ {
+        alias $STATIC_ROOT/;
+    }
+
+    location /media/ {
+        alias $MEDIA_ROOT/;
+    }
+
+    location ~ ^/(admin|schema|docs|redocs|auth|candidates|health|leads|jobs|emails|notes|event-calendar|notifications|master)(/|$) {
         proxy_pass http://127.0.0.1:$BACKEND_PORT;
         proxy_set_header Host \\\$host;
         proxy_set_header X-Real-IP \\\$remote_addr;
@@ -348,5 +365,6 @@ log "🩺 Frontend health check"
 health_check "$HEALTHCHECK_URL"
 
 log "✅ Frontend deploy done successfully!"
+echo "Internal health check: $HEALTHCHECK_URL"
 echo "Open in browser:"
-echo "  Frontend: http://${FRONTEND_NGINX_SERVER_NAME:-$TARGET_HOST}/"
+echo "  Frontend: http://$DISPLAY_HOST/"

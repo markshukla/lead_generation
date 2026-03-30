@@ -706,10 +706,22 @@ fi
 # =========================================
 log "🌐 Nginx setup"
 
+# Nginx needs execute permission on the parent home directory to traverse
+# into STATIC_ROOT and MEDIA_ROOT when the app lives under /home/<user>.
+$SSH "sudo chmod 711 \"/home/$EC2_USER\""
+
 $SSH "sudo tee /etc/nginx/conf.d/$NGINX_SITE_NAME.conf >/dev/null <<EOF
 server {
     listen 80;
     server_name $NGINX_SERVER_NAME;
+
+    location /static/ {
+        alias $STATIC_ROOT/;
+    }
+
+    location /media/ {
+        alias $MEDIA_ROOT/;
+    }
 
     location / {
         proxy_pass http://127.0.0.1:$BACKEND_PORT;
