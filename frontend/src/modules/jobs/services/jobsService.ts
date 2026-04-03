@@ -75,6 +75,11 @@ export const jobsService = {
         const response = await apiClient.post(API_ROUTES.jobs.list, data);
         return unwrapApiResponse<Job>(response.data);
     },
+
+    async updateJob(id: string | number, data: Partial<CreateJobPayload>) {
+        await apiClient.patch(API_ROUTES.jobs.detail(id), data);
+        return this.getJob(id);
+    },
 };
 
 export interface CreateJobPayload {
@@ -89,4 +94,5 @@ export interface CreateJobPayload {
     experience_max?: number;
     job_location?: string;
     job_type?: string;
+    status?: string;
 }

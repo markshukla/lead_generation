@@ -3,20 +3,13 @@
 import { useState, useEffect, Suspense, type ReactNode } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
-    Search, Filter, Download, Eye, FileEdit, Trash2, Mail,
-    Phone, X, ChevronLeft, ChevronRight, Plus, Loader2, Upload, FileText, ScrollText
+    Search, Filter, Download, Eye, FileEdit, Trash2, Mail, Check,
+    X, ChevronLeft, ChevronRight, Plus, Loader2, Upload, FileText, ScrollText
 } from 'lucide-react';
 import { candidateService, Candidate, CreateCandidatePayload } from '@/modules/candidates/services/candidateService';
 import { ContactCandidatePanel, type ContactPanelTab } from '@/modules/candidates/components/ContactCandidatePanel';
 import { getApiError } from '@/lib/apiUtils';
 import { cn } from '@/lib/utils';
-
-// ─── WhatsApp SVG Icon ───────────────────────────────────────────────────────
-const WhatsAppIcon = ({ className }: { className?: string }) => (
-    <svg className={className} viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
-        <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
-    </svg>
-);
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 const AVATAR_COLORS = [
@@ -282,18 +275,79 @@ function SectionTitle({ title }: { title: string }) {
     return <h3 className="text-xs font-bold text-purple-700 uppercase tracking-wider mb-3 pb-1 border-b border-purple-100">{title}</h3>;
 }
 
+type InlineCandidateDraft = {
+    full_name: string;
+    primary_email: string;
+    designation_applied_for: string;
+    phone: string;
+    current_title: string;
+    current_company: string;
+    current_location: string;
+    status: string;
+    source: string;
+    years_of_experience: string;
+};
+
+type InlineEditableField =
+    | 'full_name'
+    | 'primary_email'
+    | 'status'
+    | 'designation_applied_for'
+    | 'phone'
+    | 'current_title'
+    | 'current_company'
+    | 'current_location'
+    | 'source'
+    | 'years_of_experience';
+
+function buildInlineCandidateDraft(candidate: Candidate): InlineCandidateDraft {
+    return {
+        full_name: candidate.full_name || '',
+        primary_email: candidate.primary_email || '',
+        designation_applied_for: candidate.designation_applied_for || candidate.job_applied_for || '',
+        phone: candidate.phone || '',
+        current_title: candidate.current_title || '',
+        current_company: candidate.current_company || '',
+        current_location: candidate.current_location || '',
+        status: candidate.status || 'new',
+        source: candidate.source || 'manual',
+        years_of_experience:
+            candidate.years_of_experience != null && candidate.years_of_experience !== undefined
+                ? String(candidate.years_of_experience)
+                : '',
+    };
+}
+
+function buildCandidateForm(source?: Partial<Candidate>): CreateCandidatePayload {
+    return {
+        full_name: source?.full_name || '',
+        primary_email: source?.primary_email || '',
+        secondary_emails: [...(source?.secondary_emails || [])],
+        phone: source?.phone || '',
+        current_location: source?.current_location || '',
+        preferred_location: source?.preferred_location || '',
+        current_title: source?.current_title || '',
+        current_company: source?.current_company || '',
+        current_designation: source?.current_designation || '',
+        designation_applied_for: source?.designation_applied_for || source?.job_applied_for || '',
+        years_of_experience: source?.years_of_experience ?? undefined,
+        current_ctc: source?.current_ctc ?? undefined,
+        expected_ctc: source?.expected_ctc ?? undefined,
+        notice_period: source?.notice_period || '',
+        linkedin_url: source?.linkedin_url || source?.linkedin_profile || '',
+        github_url: source?.github_url || '',
+        portfolio_url: source?.portfolio_url || '',
+        status: source?.status || 'new',
+        source: source?.source || 'manual',
+        skills: [...(source?.skills || [])],
+        tags: [...(source?.tags || [])],
+        notes: source?.notes || '',
+    };
+}
+
 function AddCandidateModal({ onClose, onSuccess, initialData }: { onClose: () => void; onSuccess: (c: Candidate, isEdit?: boolean) => void; initialData?: Candidate; }) {
-    const [form, setForm] = useState<CreateCandidatePayload>({
-        full_name: initialData?.full_name || '', primary_email: initialData?.primary_email || '', phone: initialData?.phone || '',
-        current_location: initialData?.current_location || '', preferred_location: '',
-        current_title: initialData?.current_title || '', current_company: initialData?.current_company || '',
-        current_designation: '', designation_applied_for: initialData?.job_applied_for || '',
-        years_of_experience: initialData?.years_of_experience || undefined,
-        current_ctc: undefined, expected_ctc: undefined, notice_period: '',
-        linkedin_url: initialData?.linkedin_profile || '', github_url: '', portfolio_url: '',
-        status: initialData?.status || 'new', source: initialData?.source || 'manual',
-        skills: [], tags: [], notes: '',
-    });
+    const [form, setForm] = useState<CreateCandidatePayload>(buildCandidateForm(initialData));
+    const [secondaryEmailInput, setSecondaryEmailInput] = useState('');
     const [skillInput, setSkillInput] = useState('');
     const [tagInput, setTagInput] = useState('');
     const [resumeFile, setResumeFile] = useState<File | null>(null);
@@ -303,8 +357,44 @@ function AddCandidateModal({ onClose, onSuccess, initialData }: { onClose: () =>
     const [resumeInputKey, setResumeInputKey] = useState(0);
     const [offerLetterInputKey, setOfferLetterInputKey] = useState(0);
     const [submitting, setSubmitting] = useState(false);
+    const [loadingDetail, setLoadingDetail] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [detailDocUrls, setDetailDocUrls] = useState<{ resume?: string | null; offer_letter?: string | null }>({});
+
+    useEffect(() => {
+        setForm(buildCandidateForm(initialData));
+        setSecondaryEmailInput('');
+        setSkillInput('');
+        setTagInput('');
+        setResumeFile(null);
+        setOfferLetterFile(null);
+        setStripExistingResume(false);
+        setStripExistingOfferLetter(false);
+        setErrors({});
+
+        if (!initialData?.id) {
+            setLoadingDetail(false);
+            return;
+        }
+
+        let cancelled = false;
+        setLoadingDetail(true);
+
+        (async () => {
+            try {
+                const c = await candidateService.getCandidate(initialData.id);
+                if (!cancelled) setForm(buildCandidateForm(c));
+            } catch {
+                /* Keep lightweight row data if detail fetch fails */
+            } finally {
+                if (!cancelled) setLoadingDetail(false);
+            }
+        })();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [initialData]);
 
     useEffect(() => {
         if (!initialData?.id) {
@@ -338,6 +428,13 @@ function AddCandidateModal({ onClose, onSuccess, initialData }: { onClose: () =>
     const addSkill = () => {
         const v = skillInput.trim();
         if (v && !form.skills?.includes(v)) { upd('skills', [...(form.skills || []), v]); setSkillInput(''); }
+    };
+    const addSecondaryEmail = () => {
+        const v = secondaryEmailInput.trim().toLowerCase();
+        if (v && !form.secondary_emails?.includes(v) && v !== form.primary_email?.trim().toLowerCase()) {
+            upd('secondary_emails', [...(form.secondary_emails || []), v]);
+            setSecondaryEmailInput('');
+        }
     };
     const addTag = () => {
         const v = tagInput.trim();
@@ -417,6 +514,7 @@ function AddCandidateModal({ onClose, onSuccess, initialData }: { onClose: () =>
                 {/* Body */}
                 <form onSubmit={handleSubmit} className="overflow-y-auto px-6 py-5 space-y-6 flex-1">
                     {errors.general && <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-600">{errors.general}</div>}
+                    {loadingDetail && <div className="p-3 bg-purple-50 border border-purple-100 rounded-lg text-sm text-purple-700">Loading full candidate details...</div>}
 
                     {/* Identity */}
                     <div>
@@ -437,6 +535,37 @@ function AddCandidateModal({ onClose, onSuccess, initialData }: { onClose: () =>
                             <div>
                                 <label className={LC}>Phone</label>
                                 <input type="tel" value={form.phone || ''} onChange={e => upd('phone', e.target.value)} placeholder="+91 98765 43210" className={IC} />
+                            </div>
+                            <div>
+                                <label className={LC}>Secondary Emails</label>
+                                <div className="flex gap-2">
+                                    <input
+                                        type="email"
+                                        value={secondaryEmailInput}
+                                        onChange={e => setSecondaryEmailInput(e.target.value)}
+                                        onKeyDown={e => {
+                                            if (e.key === 'Enter') {
+                                                e.preventDefault();
+                                                addSecondaryEmail();
+                                            }
+                                        }}
+                                        placeholder="e.g. altmail@gmail.com  (press Enter)"
+                                        className={IC}
+                                    />
+                                    <button type="button" onClick={addSecondaryEmail} className="px-3 py-2 bg-gray-600 text-white text-sm rounded-lg hover:bg-gray-700 transition shrink-0">Add</button>
+                                </div>
+                                {(form.secondary_emails?.length ?? 0) > 0 && (
+                                    <div className="flex flex-wrap gap-1.5 mt-2">
+                                        {form.secondary_emails!.map((email) => (
+                                            <span key={email} className="inline-flex items-center gap-1 px-2.5 py-1 bg-gray-100 text-gray-700 border border-gray-200 rounded-full text-xs font-medium">
+                                                {email}
+                                                <button type="button" onClick={() => upd('secondary_emails', form.secondary_emails?.filter(x => x !== email))}>
+                                                    <X className="w-3 h-3" />
+                                                </button>
+                                            </span>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
                         </div>
                     </div>
@@ -645,8 +774,8 @@ function AddCandidateModal({ onClose, onSuccess, initialData }: { onClose: () =>
                 {/* Footer */}
                 <div className="flex gap-3 px-6 py-4 border-t border-gray-100 shrink-0 bg-white rounded-b-2xl">
                     <button type="button" onClick={onClose} className="flex-1 py-2.5 border border-gray-200 text-sm font-medium text-gray-700 rounded-lg hover:bg-gray-50 transition">Cancel</button>
-                    <button type="button" disabled={submitting} onClick={handleSubmit as any} className="flex-1 py-2.5 bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold rounded-lg flex items-center justify-center gap-2 transition disabled:opacity-60">
-                        {submitting ? <><Loader2 className="w-4 h-4 animate-spin" /> Saving...</> : (initialData ? <><FileEdit className="w-4 h-4" /> Save Changes</> : <><Plus className="w-4 h-4" /> Add Candidate</>)}
+                    <button type="button" disabled={submitting || loadingDetail} onClick={handleSubmit as any} className="flex-1 py-2.5 bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold rounded-lg flex items-center justify-center gap-2 transition disabled:opacity-60">
+                        {submitting ? <><Loader2 className="w-4 h-4 animate-spin" /> Saving...</> : loadingDetail ? <><Loader2 className="w-4 h-4 animate-spin" /> Loading...</> : (initialData ? <><FileEdit className="w-4 h-4" /> Save Changes</> : <><Plus className="w-4 h-4" /> Add Candidate</>)}
                     </button>
                 </div>
             </div>
@@ -668,11 +797,141 @@ function CandidatesPageInner() {
     const [showAddModal, setShowAddModal] = useState(false);
     const [showDeleteModal, setShowDeleteModal] = useState<Candidate | null>(null);
     const [editingCandidateData, setEditingCandidateData] = useState<Candidate | null>(null);
+    const [inlineEditingCell, setInlineEditingCell] = useState<{ id: string; field: InlineEditableField } | null>(null);
+    const [inlineDraft, setInlineDraft] = useState<InlineCandidateDraft | null>(null);
+    const [inlineSavingCellKey, setInlineSavingCellKey] = useState<string | null>(null);
     const [currentPage, setCurrentPage] = useState(1);
     const [totalCount, setTotalCount] = useState(0);
     const PAGE_SIZE = 10;
 
     useEffect(() => { fetchCandidates(); }, []);
+
+    const openCandidateEditor = (candidate: Candidate) => {
+        setSelectedCandidate(null);
+        setInlineEditingCell(null);
+        setInlineDraft(null);
+        setEditingCandidateData(candidate);
+        setShowAddModal(true);
+    };
+
+    const startInlineEdit = (candidate: Candidate, field: InlineEditableField) => {
+        setSelectedCandidate(null);
+        setInlineEditingCell({ id: String(candidate.id), field });
+        setInlineDraft(buildInlineCandidateDraft(candidate));
+    };
+
+    const cancelInlineEdit = () => {
+        setInlineEditingCell(null);
+        setInlineDraft(null);
+    };
+
+    const updateInlineDraft = (key: keyof InlineCandidateDraft, value: string) => {
+        setInlineDraft((prev) => (prev ? { ...prev, [key]: value } : prev));
+    };
+
+    const saveInlineEdit = async (candidate: Candidate) => {
+        if (!candidate.id || !inlineDraft || !inlineEditingCell) return;
+        const cellKey = `${String(candidate.id)}:${inlineEditingCell.field}`;
+        setInlineSavingCellKey(cellKey);
+        try {
+            const payload: Partial<CreateCandidatePayload> = {};
+            switch (inlineEditingCell.field) {
+                case 'full_name':
+                    payload.full_name = inlineDraft.full_name.trim();
+                    break;
+                case 'primary_email':
+                    payload.primary_email = inlineDraft.primary_email.trim();
+                    break;
+                case 'status':
+                    payload.status = inlineDraft.status;
+                    break;
+                case 'designation_applied_for':
+                    payload.designation_applied_for = inlineDraft.designation_applied_for.trim();
+                    break;
+                case 'phone':
+                    payload.phone = inlineDraft.phone.trim();
+                    break;
+                case 'current_title':
+                    payload.current_title = inlineDraft.current_title.trim();
+                    break;
+                case 'current_company':
+                    payload.current_company = inlineDraft.current_company.trim();
+                    break;
+                case 'current_location':
+                    payload.current_location = inlineDraft.current_location.trim();
+                    break;
+                case 'source':
+                    payload.source = inlineDraft.source;
+                    break;
+                case 'years_of_experience':
+                    payload.years_of_experience = inlineDraft.years_of_experience.trim()
+                        ? Number(inlineDraft.years_of_experience)
+                        : undefined;
+                    break;
+            }
+
+            const updated = await candidateService.updateCandidate(candidate.id, payload);
+            handleAddSuccess(updated as Candidate, true);
+            cancelInlineEdit();
+        } catch (err) {
+            alert(getApiError(err) || 'Failed to update candidate.');
+        } finally {
+            setInlineSavingCellKey(null);
+        }
+    };
+
+    const isInlineEditingCell = (candidate: Candidate, field: InlineEditableField) =>
+        inlineEditingCell?.id === String(candidate.id) && inlineEditingCell.field === field;
+
+    const isInlineSavingCell = (candidate: Candidate, field: InlineEditableField) =>
+        inlineSavingCellKey === `${String(candidate.id)}:${field}`;
+
+    const renderInlineEditControls = (candidate: Candidate, field: InlineEditableField) => {
+        const isSaving = isInlineSavingCell(candidate, field);
+        return (
+            <div className="flex items-center gap-1 shrink-0">
+                <button
+                    type="button"
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        void saveInlineEdit(candidate);
+                    }}
+                    disabled={isSaving}
+                    title="Save"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-purple-600 text-white hover:bg-purple-700 disabled:opacity-60"
+                >
+                    {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                </button>
+                <button
+                    type="button"
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        cancelInlineEdit();
+                    }}
+                    disabled={isSaving}
+                    title="Cancel"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 disabled:opacity-60"
+                >
+                    <X className="h-3.5 w-3.5" />
+                </button>
+            </div>
+        );
+    };
+
+    const handleInlineKeyDown = async (
+        e: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>,
+        candidate: Candidate
+    ) => {
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            cancelInlineEdit();
+            return;
+        }
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            await saveInlineEdit(candidate);
+        }
+    };
 
     /** Open edit modal when returning from contact page with ?edit=id */
     useEffect(() => {
@@ -680,8 +939,7 @@ function CandidatesPageInner() {
         if (!edit || candidates.length === 0) return;
         const c = candidates.find((x) => String(x.id) === String(edit));
         if (c) {
-            setEditingCandidateData(c);
-            setShowAddModal(true);
+            openCandidateEditor(c);
         }
         router.replace('/candidates', { scroll: false });
     }, [searchParams, candidates, router]);
@@ -750,6 +1008,9 @@ function CandidatesPageInner() {
 
     const CP = 'px-4 py-3.5 whitespace-nowrap';
     const TH = 'px-4 py-3 text-[11px] font-semibold text-black uppercase tracking-wider whitespace-nowrap';
+    const INLINE_INPUT = 'h-8 w-full min-w-0 max-w-full rounded-lg border border-purple-200 bg-white px-2.5 text-[12px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400';
+    const INLINE_SELECT = 'h-8 w-full min-w-0 max-w-full rounded-lg border border-purple-200 bg-white px-2.5 text-[12px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400';
+    const EDITABLE_CELL = 'cursor-text';
 
     return (
         <div className="flex h-full min-h-0 max-h-full w-full flex-col overflow-hidden bg-[#F9FAFB]">
@@ -861,6 +1122,8 @@ function CandidatesPageInner() {
                                         const color = getAvatarColor(candidate.full_name);
                                         const initials = getInitials(candidate.full_name);
                                         const rowKey = candidate.id ?? `${candidate.primary_email}-${idx}`;
+                                        const isAnyInlineEditing =
+                                            inlineEditingCell?.id === String(candidate.id);
                                         const isRowSelected =
                                             !!selectedCandidate &&
                                             (candidate.id != null && selectedCandidate.candidate.id != null
@@ -872,55 +1135,294 @@ function CandidatesPageInner() {
                                                 key={rowKey}
                                                 className={cn(
                                                     'group cursor-pointer transition-colors',
-                                                    isRowSelected ? 'bg-purple-50/70' : 'bg-white hover:bg-purple-50/40'
+                                                    isAnyInlineEditing
+                                                        ? 'bg-purple-50/80'
+                                                        : isRowSelected
+                                                            ? 'bg-purple-50/70'
+                                                            : 'bg-white hover:bg-purple-50/40'
                                                 )}
-                                                onClick={() => setSelectedCandidate({ candidate, initialTab: 'email' })}
+                                                onClick={() => {
+                                                    if (isAnyInlineEditing) return;
+                                                    setSelectedCandidate({ candidate, initialTab: 'email' });
+                                                }}
                                             >
                                                 {/* Full Name + Avatar */}
-                                                <td className={CP}>
+                                                <td
+                                                    className={cn(CP, EDITABLE_CELL)}
+                                                    onDoubleClick={(e) => {
+                                                        e.stopPropagation();
+                                                        startInlineEdit(candidate, 'full_name');
+                                                    }}
+                                                    title="Double-click to edit this field"
+                                                >
                                                     <div className="flex items-center gap-2.5">
                                                         <div className={`h-8 w-8 rounded-full flex items-center justify-center font-bold text-[12px] shrink-0 ${color.bg} ${color.text}`}>
                                                             {initials}
                                                         </div>
                                                         <div className="min-w-0 flex-1">
-                                                            <p className="font-semibold text-[#31115F] text-[13px] leading-snug group-hover:text-purple-700 transition-colors truncate max-w-[180px]">{candidate.full_name}</p>
-                                                            <p className="text-[11px] text-gray-400 truncate max-w-[180px]">{candidate.primary_email}</p>
+                                                            {isInlineEditingCell(candidate, 'full_name') && inlineDraft ? (
+                                                                <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                                                                    <input
+                                                                        type="text"
+                                                                        value={inlineDraft.full_name}
+                                                                        onChange={(e) => updateInlineDraft('full_name', e.target.value)}
+                                                                        onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
+                                                                        className={INLINE_INPUT}
+                                                                        placeholder="Full name"
+                                                                    />
+                                                                    {renderInlineEditControls(candidate, 'full_name')}
+                                                                </div>
+                                                            ) : (
+                                                                <p
+                                                                    className="font-semibold text-[#31115F] text-[13px] leading-snug group-hover:text-purple-700 transition-colors truncate max-w-[180px]"
+                                                                    onDoubleClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        startInlineEdit(candidate, 'full_name');
+                                                                    }}
+                                                                    title="Double-click to edit name"
+                                                                >
+                                                                    {candidate.full_name}
+                                                                </p>
+                                                            )}
+
+                                                            {isInlineEditingCell(candidate, 'primary_email') && inlineDraft ? (
+                                                                <div className="mt-1.5 min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                                                                    <input
+                                                                        type="email"
+                                                                        value={inlineDraft.primary_email}
+                                                                        onChange={(e) => updateInlineDraft('primary_email', e.target.value)}
+                                                                        onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
+                                                                        className={INLINE_INPUT}
+                                                                        placeholder="Email address"
+                                                                    />
+                                                                    {renderInlineEditControls(candidate, 'primary_email')}
+                                                                </div>
+                                                            ) : (
+                                                                <p
+                                                                    className="text-[11px] text-gray-400 truncate max-w-[180px]"
+                                                                    onDoubleClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        startInlineEdit(candidate, 'primary_email');
+                                                                    }}
+                                                                    title="Double-click to edit email"
+                                                                >
+                                                                    {candidate.primary_email}
+                                                                </p>
+                                                            )}
                                                         </div>
                                                     </div>
                                                 </td>
                                                 {/* Status */}
-                                                <td className={CP}>
-                                                    <StatusBadge status={candidate.status} />
+                                                <td
+                                                    className={cn(CP, EDITABLE_CELL)}
+                                                    onDoubleClick={(e) => {
+                                                        e.stopPropagation();
+                                                        startInlineEdit(candidate, 'status');
+                                                    }}
+                                                    title="Double-click to edit this field"
+                                                >
+                                                    {isInlineEditingCell(candidate, 'status') && inlineDraft ? (
+                                                        <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                                                            <select
+                                                                value={inlineDraft.status}
+                                                                onChange={(e) => updateInlineDraft('status', e.target.value)}
+                                                                onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
+                                                                onClick={(e) => e.stopPropagation()}
+                                                                className={INLINE_SELECT}
+                                                            >
+                                                                {STATUS_OPTIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                                                            </select>
+                                                            {renderInlineEditControls(candidate, 'status')}
+                                                        </div>
+                                                    ) : (
+                                                        <StatusBadge status={candidate.status} />
+                                                    )}
                                                 </td>
                                                 {/* Job Applied For */}
-                                                <td className={`${CP} text-[13px] text-gray-600 max-w-[140px] truncate`}>
-                                                    {candidate.job_applied_for || <span className="text-gray-300">—</span>}
+                                                <td
+                                                    className={cn(CP, EDITABLE_CELL, 'text-[13px] text-gray-600 max-w-[140px] truncate')}
+                                                    onDoubleClick={(e) => {
+                                                        e.stopPropagation();
+                                                        startInlineEdit(candidate, 'designation_applied_for');
+                                                    }}
+                                                    title="Double-click to edit this field"
+                                                >
+                                                    {isInlineEditingCell(candidate, 'designation_applied_for') && inlineDraft ? (
+                                                        <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                                                            <input
+                                                                type="text"
+                                                                value={inlineDraft.designation_applied_for}
+                                                                onChange={(e) => updateInlineDraft('designation_applied_for', e.target.value)}
+                                                                onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
+                                                                onClick={(e) => e.stopPropagation()}
+                                                                className={INLINE_INPUT}
+                                                                placeholder="Job applied for"
+                                                            />
+                                                            {renderInlineEditControls(candidate, 'designation_applied_for')}
+                                                        </div>
+                                                    ) : (
+                                                        candidate.job_applied_for || <span className="text-gray-300">—</span>
+                                                    )}
                                                 </td>
                                                 {/* Phone */}
-                                                <td className={`${CP} text-[12px] text-gray-600`}>
-                                                    {candidate.phone || <span className="text-gray-300">—</span>}
+                                                <td
+                                                    className={cn(CP, EDITABLE_CELL, 'text-[12px] text-gray-600')}
+                                                    onDoubleClick={(e) => {
+                                                        e.stopPropagation();
+                                                        startInlineEdit(candidate, 'phone');
+                                                    }}
+                                                    title="Double-click to edit this field"
+                                                >
+                                                    {isInlineEditingCell(candidate, 'phone') && inlineDraft ? (
+                                                        <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                                                            <input
+                                                                type="text"
+                                                                value={inlineDraft.phone}
+                                                                onChange={(e) => updateInlineDraft('phone', e.target.value)}
+                                                                onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
+                                                                onClick={(e) => e.stopPropagation()}
+                                                                className={INLINE_INPUT}
+                                                                placeholder="Phone"
+                                                            />
+                                                            {renderInlineEditControls(candidate, 'phone')}
+                                                        </div>
+                                                    ) : (
+                                                        candidate.phone || <span className="text-gray-300">—</span>
+                                                    )}
                                                 </td>
                                                 {/* Current Title */}
-                                                <td className={`${CP} text-[12px] text-gray-600 max-w-[140px] truncate`}>
-                                                    {candidate.current_title || <span className="text-gray-300">—</span>}
+                                                <td
+                                                    className={cn(CP, EDITABLE_CELL, 'text-[12px] text-gray-600 max-w-[140px] truncate')}
+                                                    onDoubleClick={(e) => {
+                                                        e.stopPropagation();
+                                                        startInlineEdit(candidate, 'current_title');
+                                                    }}
+                                                    title="Double-click to edit this field"
+                                                >
+                                                    {isInlineEditingCell(candidate, 'current_title') && inlineDraft ? (
+                                                        <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                                                            <input
+                                                                type="text"
+                                                                value={inlineDraft.current_title}
+                                                                onChange={(e) => updateInlineDraft('current_title', e.target.value)}
+                                                                onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
+                                                                onClick={(e) => e.stopPropagation()}
+                                                                className={INLINE_INPUT}
+                                                                placeholder="Current title"
+                                                            />
+                                                            {renderInlineEditControls(candidate, 'current_title')}
+                                                        </div>
+                                                    ) : (
+                                                        candidate.current_title || <span className="text-gray-300">—</span>
+                                                    )}
                                                 </td>
                                                 {/* Company */}
-                                                <td className={`${CP} text-[12px] text-gray-600 max-w-[140px] truncate`}>
-                                                    {candidate.current_company || <span className="text-gray-300">—</span>}
+                                                <td
+                                                    className={cn(CP, EDITABLE_CELL, 'text-[12px] text-gray-600 max-w-[140px] truncate')}
+                                                    onDoubleClick={(e) => {
+                                                        e.stopPropagation();
+                                                        startInlineEdit(candidate, 'current_company');
+                                                    }}
+                                                    title="Double-click to edit this field"
+                                                >
+                                                    {isInlineEditingCell(candidate, 'current_company') && inlineDraft ? (
+                                                        <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                                                            <input
+                                                                type="text"
+                                                                value={inlineDraft.current_company}
+                                                                onChange={(e) => updateInlineDraft('current_company', e.target.value)}
+                                                                onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
+                                                                onClick={(e) => e.stopPropagation()}
+                                                                className={INLINE_INPUT}
+                                                                placeholder="Company"
+                                                            />
+                                                            {renderInlineEditControls(candidate, 'current_company')}
+                                                        </div>
+                                                    ) : (
+                                                        candidate.current_company || <span className="text-gray-300">—</span>
+                                                    )}
                                                 </td>
                                                 {/* Location */}
-                                                <td className={`${CP} text-[12px] text-gray-600 max-w-[120px] truncate`}>
-                                                    {candidate.current_location || <span className="text-gray-300">—</span>}
+                                                <td
+                                                    className={cn(CP, EDITABLE_CELL, 'text-[12px] text-gray-600 max-w-[120px] truncate')}
+                                                    onDoubleClick={(e) => {
+                                                        e.stopPropagation();
+                                                        startInlineEdit(candidate, 'current_location');
+                                                    }}
+                                                    title="Double-click to edit this field"
+                                                >
+                                                    {isInlineEditingCell(candidate, 'current_location') && inlineDraft ? (
+                                                        <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                                                            <input
+                                                                type="text"
+                                                                value={inlineDraft.current_location}
+                                                                onChange={(e) => updateInlineDraft('current_location', e.target.value)}
+                                                                onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
+                                                                onClick={(e) => e.stopPropagation()}
+                                                                className={INLINE_INPUT}
+                                                                placeholder="Location"
+                                                            />
+                                                            {renderInlineEditControls(candidate, 'current_location')}
+                                                        </div>
+                                                    ) : (
+                                                        candidate.current_location || <span className="text-gray-300">—</span>
+                                                    )}
                                                 </td>
                                                 {/* Source */}
-                                                <td className={CP}>
-                                                    <span className="text-[11px] text-gray-500">
-                                                        {candidate.source ? (SOURCE_LABELS[candidate.source.toLowerCase()] ?? candidate.source) : '—'}
-                                                    </span>
+                                                <td
+                                                    className={cn(CP, EDITABLE_CELL)}
+                                                    onDoubleClick={(e) => {
+                                                        e.stopPropagation();
+                                                        startInlineEdit(candidate, 'source');
+                                                    }}
+                                                    title="Double-click to edit this field"
+                                                >
+                                                    {isInlineEditingCell(candidate, 'source') && inlineDraft ? (
+                                                        <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                                                            <select
+                                                                value={inlineDraft.source}
+                                                                onChange={(e) => updateInlineDraft('source', e.target.value)}
+                                                                onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
+                                                                onClick={(e) => e.stopPropagation()}
+                                                                className={INLINE_SELECT}
+                                                            >
+                                                                {SOURCE_OPTIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                                                            </select>
+                                                            {renderInlineEditControls(candidate, 'source')}
+                                                        </div>
+                                                    ) : (
+                                                        <span className="text-[11px] text-gray-500">
+                                                            {candidate.source ? (SOURCE_LABELS[candidate.source.toLowerCase()] ?? candidate.source) : '—'}
+                                                        </span>
+                                                    )}
                                                 </td>
                                                 {/* Years Exp */}
-                                                <td className={`${CP} text-[12px] text-gray-600`}>
-                                                    {candidate.years_of_experience != null ? candidate.years_of_experience : <span className="text-gray-300">—</span>}
+                                                <td
+                                                    className={cn(CP, EDITABLE_CELL, 'text-[12px] text-gray-600')}
+                                                    onDoubleClick={(e) => {
+                                                        e.stopPropagation();
+                                                        startInlineEdit(candidate, 'years_of_experience');
+                                                    }}
+                                                    title="Double-click to edit this field"
+                                                >
+                                                    {isInlineEditingCell(candidate, 'years_of_experience') && inlineDraft ? (
+                                                        <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                                                            <input
+                                                                type="number"
+                                                                min={0}
+                                                                step={0.5}
+                                                                value={inlineDraft.years_of_experience}
+                                                                onChange={(e) => updateInlineDraft('years_of_experience', e.target.value)}
+                                                                onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
+                                                                onClick={(e) => e.stopPropagation()}
+                                                                className={INLINE_INPUT}
+                                                                placeholder="Years"
+                                                            />
+                                                            {renderInlineEditControls(candidate, 'years_of_experience')}
+                                                        </div>
+                                                    ) : (
+                                                        candidate.years_of_experience != null ? candidate.years_of_experience : <span className="text-gray-300">—</span>
+                                                    )}
                                                 </td>
                                                 {/* Date Applied */}
                                                 <td className={`${CP} text-[12px] text-gray-500`}>
@@ -942,24 +1444,11 @@ function CandidatesPageInner() {
                                                 </td>
                                                 {/* Actions */}
                                                 <td className="pr-3 pl-2 py-3.5 whitespace-nowrap" onClick={e => e.stopPropagation()}>
-                                                    <div className="flex items-center justify-end gap-0">
-                                                        {/* Contact icons */}
-                                                        <button onClick={() => setSelectedCandidate({ candidate, initialTab: 'whatsapp' })} title="WhatsApp" className="p-1.5 rounded-md text-[#25D366] hover:bg-green-50 transition-colors">
-                                                            <WhatsAppIcon className="w-3.5 h-3.5" />
-                                                        </button>
-                                                        <button onClick={() => setSelectedCandidate({ candidate, initialTab: 'calls' })} title="Call" className="p-1.5 rounded-md text-blue-500 hover:bg-blue-50 transition-colors">
-                                                            <Phone className="w-3.5 h-3.5" />
-                                                        </button>
-                                                        <button onClick={() => setSelectedCandidate({ candidate, initialTab: 'email' })} title="Email" className="p-1.5 rounded-md text-purple-500 hover:bg-purple-50 transition-colors">
+                                                    <div className="flex items-center justify-end gap-0.5">
+                                                        <button onClick={() => setSelectedCandidate({ candidate, initialTab: 'email' })} title="Message" className="p-1.5 rounded-md text-purple-500 hover:bg-purple-50 transition-colors">
                                                             <Mail className="w-3.5 h-3.5" />
                                                         </button>
-                                                        {/* Divider */}
-                                                        <span className="w-px h-4 bg-gray-200 mx-1 shrink-0" />
-                                                        {/* CRUD icons */}
-                                                        <button onClick={() => setSelectedCandidate({ candidate, initialTab: 'email' })} title="View" className="p-1.5 rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors">
-                                                            <Eye className="w-3.5 h-3.5" />
-                                                        </button>
-                                                        <button onClick={(e) => { e.stopPropagation(); setEditingCandidateData(candidate); setShowAddModal(true); }} title="Edit" className="p-1.5 rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors">
+                                                        <button onClick={(e) => { e.stopPropagation(); openCandidateEditor(candidate); }} title="Edit" className="p-1.5 rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors">
                                                             <FileEdit className="w-3.5 h-3.5" />
                                                         </button>
                                                         <button onClick={(e) => { e.stopPropagation(); setShowDeleteModal(candidate); }} title="Delete" className="p-1.5 rounded-md text-red-400 hover:text-red-600 hover:bg-red-50 transition-colors">
@@ -1015,8 +1504,7 @@ function CandidatesPageInner() {
                         initialTab={selectedCandidate.initialTab}
                         onClose={() => setSelectedCandidate(null)}
                         onViewCandidate={() => {
-                            setEditingCandidateData(selectedCandidate.candidate);
-                            setShowAddModal(true);
+                            openCandidateEditor(selectedCandidate.candidate);
                         }}
                     />
                 )}

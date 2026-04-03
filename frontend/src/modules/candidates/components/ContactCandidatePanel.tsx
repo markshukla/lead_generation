@@ -21,8 +21,16 @@ import type { Candidate } from '@/modules/candidates/services/candidateService';
 export type ContactPanelTab = 'email' | 'whatsapp' | 'notes' | 'calls';
 
 const WhatsAppIcon = ({ className }: { className?: string }) => (
-    <svg className={className} viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
-        <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
+    <svg className={className} viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <circle cx="16" cy="16" r="15" fill="#25D366" />
+        <path
+            d="M23.09 19.12c-.3-.15-1.78-.88-2.06-.98-.28-.1-.49-.15-.69.15-.2.3-.78.98-.96 1.18-.18.2-.36.23-.66.08-.3-.15-1.28-.47-2.43-1.5-.9-.8-1.51-1.79-1.68-2.1-.18-.3-.02-.47.13-.61.14-.14.3-.36.45-.54.15-.18.2-.3.3-.51.1-.2.05-.38-.03-.53-.08-.15-.69-1.67-.94-2.28-.24-.59-.49-.51-.68-.52h-.58c-.2 0-.53.08-.81.39-.28.3-1.06 1.04-1.06 2.56 0 1.51 1.09 2.97 1.24 3.17.15.2 2.13 3.28 5.17 4.6.72.31 1.29.5 1.74.64.73.23 1.4.2 1.92.12.58-.09 1.79-.74 2.04-1.46.25-.72.25-1.35.18-1.47-.07-.13-.28-.2-.58-.35Z"
+            fill="white"
+        />
+        <path
+            d="M16 6.5c-5.22 0-9.45 4.19-9.45 9.35 0 1.66.44 3.29 1.27 4.72l-1.06 3.82 3.93-1.03a9.58 9.58 0 0 0 5.31 1.59c5.22 0 9.45-4.19 9.45-9.35S21.22 6.5 16 6.5Zm0 16.76c-1.73 0-3.43-.47-4.91-1.37l-.35-.21-2.33.61.63-2.26-.23-.36a7.95 7.95 0 0 1-1.22-4.23c0-4.25 3.49-7.71 7.77-7.71s7.77 3.46 7.77 7.71-3.49 7.82-7.77 7.82Z"
+            fill="white"
+        />
     </svg>
 );
 
@@ -226,14 +234,14 @@ export function ContactCandidatePanel({
             {/* Header */}
             <header
                 className={cn(
-                    'flex shrink-0 items-center justify-between border-b border-gray-100 bg-white py-3',
+                    'flex shrink-0 items-center justify-between border-b border-violet-200 bg-violet-50 py-3',
                     fullPage ? 'px-6' : 'px-5'
                 )}
             >
                 <h3 className="text-[15px] font-bold leading-none text-gray-900">Contact Candidate</h3>
-                <div className="flex items-center gap-0.5 text-gray-500">
+                <div className="flex items-center gap-0.5 text-gray-800">
                     <button
-                        className="rounded-md p-1.5 transition hover:bg-gray-100 hover:text-gray-800"
+                        className="rounded-md p-1.5 transition hover:bg-violet-100/90 hover:text-gray-900"
                         type="button"
                         aria-label="View full candidate profile"
                         title="View full profile"
@@ -251,7 +259,7 @@ export function ContactCandidatePanel({
                         <Eye className="h-4 w-4" strokeWidth={2} />
                     </button>
                     <button
-                        className="rounded-md p-1.5 transition hover:bg-gray-100 hover:text-gray-800"
+                        className="rounded-md p-1.5 transition hover:bg-violet-100/90 hover:text-gray-900"
                         type="button"
                         aria-label={fullPage ? 'Back to candidates list' : 'Open full-page contact view'}
                         title={fullPage ? 'Back to list' : 'Expand to full page'}
@@ -271,7 +279,7 @@ export function ContactCandidatePanel({
                     </button>
                     <button
                         onClick={onClose}
-                        className="rounded-md p-1.5 transition hover:bg-gray-100 hover:text-gray-800"
+                        className="rounded-md p-1.5 transition hover:bg-violet-100/90 hover:text-gray-900"
                         type="button"
                         aria-label="Close"
                     >
@@ -502,13 +510,30 @@ export function ContactCandidatePanel({
             ) : (
                 <div className="flex min-h-0 flex-1 flex-col bg-white px-4 py-4">
                     <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
-                        <div className="flex items-start gap-3">
-                            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-purple-100 text-purple-700">
-                                <TabIcon tab={activeTab} className="h-4 w-4" />
+                        <div className="flex items-center gap-2.5">
+                            <div
+                                className={cn(
+                                    'flex shrink-0 items-center justify-center rounded-full',
+                                    activeTab === 'whatsapp'
+                                        ? 'h-8 w-8 bg-white text-[#25D366]'
+                                        : 'h-10 w-10 bg-purple-100 text-purple-700'
+                                )}
+                            >
+                                <TabIcon
+                                    tab={activeTab}
+                                    className={cn(activeTab === 'whatsapp' ? 'h-8 w-8' : 'h-4 w-4')}
+                                />
                             </div>
                             <div>
-                                <p className="text-[15px] font-bold text-gray-900">
-                                    {activeTab === 'whatsapp' ? 'WhatsApp conversation' : activeTab === 'notes' ? 'Candidate notes' : 'Call activity'}
+                                <p
+                                    className={cn(
+                                        'tracking-tight',
+                                        activeTab === 'whatsapp'
+                                            ? 'text-[18px] font-semibold text-slate-600'
+                                            : 'text-[15px] font-bold text-gray-900'
+                                    )}
+                                >
+                                    {activeTab === 'whatsapp' ? 'WhatsApp' : activeTab === 'notes' ? 'Candidate notes' : 'Call activity'}
                                 </p>
                                 <p className="mt-1 text-[13px] leading-6 text-gray-500">
                                     {activeTab === 'whatsapp'

@@ -12,6 +12,9 @@ import {
     Calendar,
     Plus,
     X,
+    FileEdit,
+    Check,
+    Loader2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { jobsService, Job, CreateJobPayload } from '@/modules/jobs/services/jobsService';
@@ -70,28 +73,49 @@ const formatHiringManager = (job: Job) => {
     return name || '—';
 };
 
+type InlineJobField = 'client_job_designation' | 'job_location' | 'job_type' | 'status';
+
+type InlineJobDraft = {
+    client_job_designation: string;
+    job_location: string;
+    job_type: string;
+    status: string;
+};
+
+function buildInlineJobDraft(job: Job): InlineJobDraft {
+    return {
+        client_job_designation: job.client_job_designation ?? job.market_job_designation ?? '',
+        job_location: job.job_location ?? '',
+        job_type: job.job_type ?? 'full_time',
+        status: job.status ?? 'open',
+    };
+}
+
 // ─── Post New Job Modal ─────────────────────────────────────────────────────
 function PostNewJobModal({
     onClose,
     onSuccess,
+    initialData,
 }: {
     onClose: () => void;
-    onSuccess: () => void;
+    onSuccess: (job: Job) => void;
+    initialData?: Job | null;
 }) {
     const [leads, setLeads] = useState<LeadOption[]>([]);
     const [leadsLoading, setLeadsLoading] = useState(true);
     const [form, setForm] = useState<CreateJobPayload & { lead: number }>({
-        lead: 0,
-        client_job_id: undefined,
-        client_job_designation: '',
-        market_job_designation: '',
-        salary_min: undefined,
-        salary_max: undefined,
-        salary_currency: '',
-        experience_min: undefined,
-        experience_max: undefined,
-        job_location: '',
-        job_type: 'full_time',
+        lead: initialData?.lead_id ?? 0,
+        client_job_id: initialData?.client_job_id ?? undefined,
+        client_job_designation: initialData?.client_job_designation ?? '',
+        market_job_designation: initialData?.market_job_designation ?? '',
+        salary_min: initialData?.salary_min ?? undefined,
+        salary_max: initialData?.salary_max ?? undefined,
+        salary_currency: initialData?.salary_currency ?? '',
+        experience_min: initialData?.experience_min ?? undefined,
+        experience_max: initialData?.experience_max ?? undefined,
+        job_location: initialData?.job_location ?? '',
+        job_type: initialData?.job_type ?? 'full_time',
+        status: initialData?.status ?? 'open',
     });
     const [jdFile, setJdFile] = useState<File | null>(null);
     const [submitting, setSubmitting] = useState(false);
@@ -115,6 +139,24 @@ function PostNewJobModal({
         loadLeads();
     }, []);
 
+    useEffect(() => {
+        setForm({
+            lead: initialData?.lead_id ?? 0,
+            client_job_id: initialData?.client_job_id ?? undefined,
+            client_job_designation: initialData?.client_job_designation ?? '',
+            market_job_designation: initialData?.market_job_designation ?? '',
+            salary_min: initialData?.salary_min ?? undefined,
+            salary_max: initialData?.salary_max ?? undefined,
+            salary_currency: initialData?.salary_currency ?? '',
+            experience_min: initialData?.experience_min ?? undefined,
+            experience_max: initialData?.experience_max ?? undefined,
+            job_location: initialData?.job_location ?? '',
+            job_type: initialData?.job_type ?? 'full_time',
+            status: initialData?.status ?? 'open',
+        });
+        setErrors({});
+    }, [initialData]);
+
     const upd = (k: keyof typeof form, v: string | number | undefined) => {
         setForm((p) => ({ ...p, [k]: v }));
         setErrors((p) => ({ ...p, [k]: '' }));
@@ -130,7 +172,7 @@ function PostNewJobModal({
         }
         setSubmitting(true);
         try {
-            await jobsService.createJob({
+            const payload: CreateJobPayload = {
                 lead: form.lead,
                 client_job_id: form.client_job_id ?? null,
                 client_job_designation: form.client_job_designation || undefined,
@@ -142,11 +184,15 @@ function PostNewJobModal({
                 experience_max: form.experience_max,
                 job_location: form.job_location || undefined,
                 job_type: form.job_type || undefined,
-            });
-            onSuccess();
+                status: form.status || undefined,
+            };
+            const saved = initialData?.id
+                ? await jobsService.updateJob(initialData.id, payload)
+                : await jobsService.createJob(payload);
+            onSuccess(saved);
             onClose();
         } catch (err) {
-            setErrors({ general: getApiError(err) || 'Failed to create job.' });
+            setErrors({ general: getApiError(err) || `Failed to ${initialData ? 'update' : 'create'} job.` });
         } finally {
             setSubmitting(false);
         }
@@ -167,8 +213,8 @@ function PostNewJobModal({
             >
                 <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 shrink-0">
                     <div>
-                        <h2 className="text-lg font-bold text-gray-900">Post New Job</h2>
-                        <p className="text-sm text-gray-400">Create a new job posting for a client</p>
+                        <h2 className="text-lg font-bold text-gray-900">{initialData ? 'Edit Job' : 'Post New Job'}</h2>
+                        <p className="text-sm text-gray-400">{initialData ? 'Update the job posting details' : 'Create a new job posting for a client'}</p>
                     </div>
                     <button
                         onClick={onClose}
@@ -256,6 +302,20 @@ function PostNewJobModal({
                                 className={inputCls}
                             >
                                 {JOB_TYPE_OPTIONS.map((o) => (
+                                    <option key={o.value} value={o.value}>
+                                        {o.label}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                        <div>
+                            <label className={labelCls}>Status</label>
+                            <select
+                                value={form.status || 'open'}
+                                onChange={(e) => upd('status', e.target.value)}
+                                className={inputCls}
+                            >
+                                {JOB_STATUS_OPTIONS.map((o) => (
                                     <option key={o.value} value={o.value}>
                                         {o.label}
                                     </option>
@@ -350,7 +410,7 @@ function PostNewJobModal({
                             disabled={submitting}
                             className="px-5 py-2 text-sm font-bold text-white bg-[#8000ff] hover:bg-[#7000e6] disabled:opacity-60 rounded-lg transition"
                         >
-                            {submitting ? 'Creating...' : 'Post Job'}
+                            {submitting ? (initialData ? 'Saving...' : 'Creating...') : (initialData ? 'Save Changes' : 'Post Job')}
                         </button>
                     </div>
                 </form>
@@ -375,8 +435,12 @@ export default function JobsPage() {
     const [deptFilter, setDeptFilter] = useState('all');
     const [typeFilter, setTypeFilter] = useState('all');
     const [showAddModal, setShowAddModal] = useState(false);
+    const [editingJob, setEditingJob] = useState<Job | null>(null);
     const [detailModal, setDetailModal] = useState<'companies' | 'openPositions' | 'applicants' | 'jobs' | null>(null);
     const [searchFocused, setSearchFocused] = useState(false);
+    const [inlineEditingCell, setInlineEditingCell] = useState<{ id: number; field: InlineJobField } | null>(null);
+    const [inlineDraft, setInlineDraft] = useState<InlineJobDraft | null>(null);
+    const [inlineSavingKey, setInlineSavingKey] = useState<string | null>(null);
 
     // Debounce search input
     useEffect(() => {
@@ -500,6 +564,88 @@ export default function JobsPage() {
         { key: 'applicants', label: 'Total Applicants', value: stats.totalApplicants, icon: Users, color: 'text-purple-600', bg: 'bg-purple-50' },
         { key: 'jobs', label: 'Total Jobs', value: stats.totalJobs, icon: Calendar, color: 'text-amber-600', bg: 'bg-amber-50' },
     ];
+
+    const openJobEditor = (job: Job) => {
+        setInlineEditingCell(null);
+        setInlineDraft(null);
+        setEditingJob(job);
+        setShowAddModal(true);
+    };
+
+    const startInlineEdit = (job: Job, field: InlineJobField) => {
+        setInlineEditingCell({ id: job.id, field });
+        setInlineDraft(buildInlineJobDraft(job));
+    };
+
+    const cancelInlineEdit = () => {
+        setInlineEditingCell(null);
+        setInlineDraft(null);
+    };
+
+    const updateInlineDraft = (key: InlineJobField, value: string) => {
+        setInlineDraft((prev) => (prev ? { ...prev, [key]: value } : prev));
+    };
+
+    const isEditingCell = (job: Job, field: InlineJobField) =>
+        inlineEditingCell?.id === job.id && inlineEditingCell.field === field;
+
+    const isSavingCell = (job: Job, field: InlineJobField) =>
+        inlineSavingKey === `${job.id}:${field}`;
+
+    const saveInlineEdit = async (job: Job) => {
+        if (!inlineEditingCell || !inlineDraft) return;
+        const field = inlineEditingCell.field;
+        const key = `${job.id}:${field}`;
+        setInlineSavingKey(key);
+        try {
+            const payload: Partial<CreateJobPayload> = {};
+            if (field === 'client_job_designation') payload.client_job_designation = inlineDraft.client_job_designation.trim();
+            if (field === 'job_location') payload.job_location = inlineDraft.job_location.trim();
+            if (field === 'job_type') payload.job_type = inlineDraft.job_type;
+            if (field === 'status') payload.status = inlineDraft.status;
+            const updated = await jobsService.updateJob(job.id, payload);
+            setJobs((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+            cancelInlineEdit();
+        } catch (err) {
+            alert(getApiError(err) || 'Failed to update job.');
+        } finally {
+            setInlineSavingKey(null);
+        }
+    };
+
+    const renderInlineControls = (job: Job, field: InlineJobField) => {
+        const saving = isSavingCell(job, field);
+        return (
+            <div className="flex items-center gap-1">
+                <button
+                    type="button"
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        void saveInlineEdit(job);
+                    }}
+                    disabled={saving}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-purple-600 text-white hover:bg-purple-700 disabled:opacity-60"
+                    title="Save"
+                >
+                    {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                </button>
+                <button
+                    type="button"
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        cancelInlineEdit();
+                    }}
+                    disabled={saving}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 disabled:opacity-60"
+                    title="Cancel"
+                >
+                    <X className="h-3.5 w-3.5" />
+                </button>
+            </div>
+        );
+    };
+
+    const inlineInputCls = 'h-8 w-full min-w-0 max-w-full rounded-lg border border-purple-200 bg-white px-2.5 text-[12px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400';
 
     return (
         <div className="space-y-6">
@@ -662,18 +808,21 @@ export default function JobsPage() {
                                 <th className="text-left px-4 py-3 text-[11px] font-semibold text-gray-500 uppercase tracking-wider">
                                     Applicants
                                 </th>
+                                <th className="text-right px-4 py-3 text-[11px] font-semibold text-gray-500 uppercase tracking-wider">
+                                    Actions
+                                </th>
                             </tr>
                         </thead>
                         <tbody>
                             {isLoading ? (
                                 <tr>
-                                    <td colSpan={9} className="px-4 py-12 text-center text-sm text-gray-500">
+                                    <td colSpan={10} className="px-4 py-12 text-center text-sm text-gray-500">
                                         Loading jobs...
                                     </td>
                                 </tr>
                             ) : Object.keys(groupedByCompany).length === 0 ? (
                                 <tr>
-                                    <td colSpan={9} className="px-4 py-12 text-center text-sm text-gray-500">
+                                    <td colSpan={10} className="px-4 py-12 text-center text-sm text-gray-500">
                                         No jobs found.
                                     </td>
                                 </tr>
@@ -737,6 +886,7 @@ export default function JobsPage() {
                                                         {openingsCount} Openings
                                                     </Button>
                                                 </td>
+                                                <td className="px-4 py-3 text-right text-sm text-gray-400">—</td>
                                             </tr>
                                             {isExpanded &&
                                                 companyJobs.map((job) => (
@@ -745,15 +895,109 @@ export default function JobsPage() {
                                                         className="border-b border-gray-100 bg-gray-50/30 hover:bg-gray-50/50"
                                                     >
                                                         <td className="px-4 py-2" />
-                                                        <td className="px-4 py-2 pl-12">
-                                                            <span className="text-sm text-gray-700">
-                                                                {job.client_job_designation ?? job.market_job_designation ?? '—'}
-                                                            </span>
+                                                        <td
+                                                            className="px-4 py-2 pl-12"
+                                                            onDoubleClick={(e) => {
+                                                                e.stopPropagation();
+                                                                startInlineEdit(job, 'client_job_designation');
+                                                            }}
+                                                            title="Double-click to edit"
+                                                        >
+                                                            {isEditingCell(job, 'client_job_designation') && inlineDraft ? (
+                                                                <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                                                                    <input
+                                                                        type="text"
+                                                                        value={inlineDraft.client_job_designation}
+                                                                        onChange={(e) => updateInlineDraft('client_job_designation', e.target.value)}
+                                                                        className={inlineInputCls}
+                                                                        placeholder="Job title"
+                                                                    />
+                                                                    {renderInlineControls(job, 'client_job_designation')}
+                                                                </div>
+                                                            ) : (
+                                                                <span className="text-sm text-gray-700">
+                                                                    {job.client_job_designation ?? job.market_job_designation ?? '—'}
+                                                                </span>
+                                                            )}
                                                         </td>
                                                         <td className="px-4 py-2 text-sm text-gray-500">—</td>
-                                                        <td className="px-4 py-2 text-sm text-gray-500">{job.job_location ?? '—'}</td>
-                                                        <td className="px-4 py-2 text-sm text-gray-500">{formatJobType(job.job_type)}</td>
-                                                        <td className="px-4 py-2 text-sm text-gray-500">{formatJobStatus(job.status)}</td>
+                                                        <td
+                                                            className="px-4 py-2 text-sm text-gray-500"
+                                                            onDoubleClick={(e) => {
+                                                                e.stopPropagation();
+                                                                startInlineEdit(job, 'job_location');
+                                                            }}
+                                                            title="Double-click to edit"
+                                                        >
+                                                            {isEditingCell(job, 'job_location') && inlineDraft ? (
+                                                                <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                                                                    <input
+                                                                        type="text"
+                                                                        value={inlineDraft.job_location}
+                                                                        onChange={(e) => updateInlineDraft('job_location', e.target.value)}
+                                                                        className={inlineInputCls}
+                                                                        placeholder="Location"
+                                                                    />
+                                                                    {renderInlineControls(job, 'job_location')}
+                                                                </div>
+                                                            ) : (
+                                                                job.job_location ?? '—'
+                                                            )}
+                                                        </td>
+                                                        <td
+                                                            className="px-4 py-2 text-sm text-gray-500"
+                                                            onDoubleClick={(e) => {
+                                                                e.stopPropagation();
+                                                                startInlineEdit(job, 'job_type');
+                                                            }}
+                                                            title="Double-click to edit"
+                                                        >
+                                                            {isEditingCell(job, 'job_type') && inlineDraft ? (
+                                                                <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                                                                    <select
+                                                                        value={inlineDraft.job_type}
+                                                                        onChange={(e) => updateInlineDraft('job_type', e.target.value)}
+                                                                        className={inlineInputCls}
+                                                                    >
+                                                                        {JOB_TYPE_OPTIONS.map((opt) => (
+                                                                            <option key={opt.value} value={opt.value}>
+                                                                                {opt.label}
+                                                                            </option>
+                                                                        ))}
+                                                                    </select>
+                                                                    {renderInlineControls(job, 'job_type')}
+                                                                </div>
+                                                            ) : (
+                                                                formatJobType(job.job_type)
+                                                            )}
+                                                        </td>
+                                                        <td
+                                                            className="px-4 py-2 text-sm text-gray-500"
+                                                            onDoubleClick={(e) => {
+                                                                e.stopPropagation();
+                                                                startInlineEdit(job, 'status');
+                                                            }}
+                                                            title="Double-click to edit"
+                                                        >
+                                                            {isEditingCell(job, 'status') && inlineDraft ? (
+                                                                <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                                                                    <select
+                                                                        value={inlineDraft.status}
+                                                                        onChange={(e) => updateInlineDraft('status', e.target.value)}
+                                                                        className={inlineInputCls}
+                                                                    >
+                                                                        {JOB_STATUS_OPTIONS.map((opt) => (
+                                                                            <option key={opt.value} value={opt.value}>
+                                                                                {opt.label}
+                                                                            </option>
+                                                                        ))}
+                                                                    </select>
+                                                                    {renderInlineControls(job, 'status')}
+                                                                </div>
+                                                            ) : (
+                                                                formatJobStatus(job.status)
+                                                            )}
+                                                        </td>
                                                         <td className="px-4 py-2 text-sm text-gray-500">{formatDate(job.created_at)}</td>
                                                         <td className="px-4 py-2 text-sm text-gray-500">{formatHiringManager(job)}</td>
                                                         <td className="px-4 py-2">
@@ -764,6 +1008,16 @@ export default function JobsPage() {
                                                             >
                                                                 View
                                                             </Button>
+                                                        </td>
+                                                        <td className="px-4 py-2 text-right">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openJobEditor(job)}
+                                                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-700 transition"
+                                                                title="Edit job"
+                                                            >
+                                                                <FileEdit className="h-4 w-4" />
+                                                            </button>
                                                         </td>
                                                     </tr>
                                                 ))}
@@ -778,8 +1032,18 @@ export default function JobsPage() {
 
             {showAddModal && (
                 <PostNewJobModal
-                    onClose={() => setShowAddModal(false)}
-                    onSuccess={() => {
+                    initialData={editingJob}
+                    onClose={() => {
+                        setShowAddModal(false);
+                        setEditingJob(null);
+                    }}
+                    onSuccess={(savedJob) => {
+                        setJobs((prev) => {
+                            const exists = prev.some((item) => item.id === savedJob.id);
+                            return exists
+                                ? prev.map((item) => (item.id === savedJob.id ? savedJob : item))
+                                : [savedJob, ...prev];
+                        });
                         fetchJobs();
                         fetchStats();
                     }}

@@ -6,6 +6,7 @@ import { unwrapApiResponse } from '@/lib/apiUtils';
 const CANDIDATE_WRITABLE_KEYS: (keyof CreateCandidatePayload)[] = [
     'full_name',
     'primary_email',
+    'secondary_emails',
     'phone',
     'current_location',
     'preferred_location',
@@ -51,6 +52,16 @@ function buildApiUrl(path: string): string {
     return `${base}${suffix}`;
 }
 
+function normalizeCandidate(candidate: Candidate, fallbackId?: number | string): Candidate {
+    return {
+        ...candidate,
+        id: candidate.id ?? fallbackId ?? '',
+        job_applied_for: candidate.job_applied_for ?? candidate.designation_applied_for,
+        date_applied: candidate.date_applied ?? candidate.created_at,
+        linkedin_profile: candidate.linkedin_profile ?? candidate.linkedin_url,
+    };
+}
+
 async function uploadCandidateFiles(path: string, files: CandidateDocumentFiles): Promise<Candidate> {
     const fd = new FormData();
     if (files.resume) fd.append('resume', files.resume);
@@ -74,23 +85,36 @@ async function uploadCandidateFiles(path: string, files: CandidateDocumentFiles)
     if (!res.ok) {
         throw { response: { data } };
     }
-    return unwrapApiResponse<Candidate>(data);
+    return normalizeCandidate(unwrapApiResponse<Candidate>(data));
 }
 
 export interface Candidate {
     id: number | string;
     full_name: string;
     primary_email?: string;
+    secondary_emails?: string[];
     phone?: string;
     current_title?: string;
     current_company?: string;
     current_location?: string;
+    preferred_location?: string;
+    current_designation?: string;
+    designation_applied_for?: string;
     status: string;
     source?: string;
     years_of_experience?: number;
     job_applied_for?: string;   // mapped from designation_applied_for
     date_applied?: string;      // mapped from created_at
     linkedin_profile?: string;  // mapped from linkedin_url
+    linkedin_url?: string;
+    github_url?: string;
+    portfolio_url?: string;
+    current_ctc?: number;
+    expected_ctc?: number;
+    notice_period?: string;
+    skills?: string[];
+    tags?: string[];
+    notes?: string;
     interviews_count?: number;
     interview_schedule?: string;
     created_at?: string;
@@ -108,6 +132,7 @@ export interface CreateCandidatePayload {
     // Identity
     full_name: string;
     primary_email: string;
+    secondary_emails?: string[];
     phone?: string;
     // Professional
     current_location?: string;
@@ -151,16 +176,19 @@ export const candidateService = {
 
     async getCandidate(id: number | string) {
         const response = await apiClient.get(API_ROUTES.candidates.detail(id));
-        return unwrapApiResponse<Candidate>(response.data);
+        return normalizeCandidate(unwrapApiResponse<Candidate>(response.data), id);
     },
 
     async createCandidate(data: CreateCandidatePayload, files?: CandidateDocumentFiles) {
         const payload = pickCandidatePayload(data) as CreateCandidatePayload;
         const response = await apiClient.post(API_ROUTES.candidates.list, payload);
-        const created = unwrapApiResponse<Candidate>(response.data);
+        const created = normalizeCandidate(unwrapApiResponse<Candidate>(response.data));
 
         const hasUpload = Boolean(files?.resume || files?.offer_letter);
-        if (!hasUpload) return created;
+        if (!hasUpload) {
+            if (created.id) return this.getCandidate(created.id);
+            return created;
+        }
 
         return uploadCandidateFiles(API_ROUTES.candidates.detail(created.id), files!);
     },
@@ -177,14 +205,13 @@ export const candidateService = {
         if (clears?.clearOfferLetter && !files?.offer_letter) jsonBody.offer_letter = null;
 
         const url = API_ROUTES.candidates.detail(id);
-        const response = await apiClient.patch(url, jsonBody);
-        let result = unwrapApiResponse<Candidate>(response.data);
+        await apiClient.patch(url, jsonBody);
 
         const hasUpload = Boolean(files?.resume || files?.offer_letter);
-        if (!hasUpload) return result;
+        if (!hasUpload) return this.getCandidate(id);
 
-        result = await uploadCandidateFiles(url, files!);
-        return result;
+        await uploadCandidateFiles(url, files!);
+        return this.getCandidate(id);
     },
 
     async deleteCandidate(id: number | string) {

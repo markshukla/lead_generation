@@ -16,6 +16,25 @@ export interface LeadListItem {
     created_at?: string | null;
 }
 
+export interface LeadWritePayload {
+    first_name?: string;
+    last_name?: string;
+    role?: string;
+    email?: string;
+    phone?: string;
+    company_name?: string;
+    industry?: string;
+    address?: string;
+    city?: string;
+    country?: string;
+    timezone?: string;
+    lead_source?: string;
+    status?: string;
+    referred_through?: string;
+    notes?: string;
+    report_to?: number | null;
+}
+
 /** Leads list API payload (paginated or list) */
 export type LeadsListPayload =
     | LeadListItem[]
@@ -25,5 +44,21 @@ export const leadsService = {
     getLeads: async () => {
         const response = await apiClient.get(API_ROUTES.leads.list);
         return unwrapApiResponse<LeadsListPayload>(response.data);
+    },
+
+    getLead: async (id: number | string) => {
+        const response = await apiClient.get(API_ROUTES.leads.detail(id));
+        return unwrapApiResponse<LeadListItem>(response.data);
+    },
+
+    createLead: async (data: LeadWritePayload) => {
+        const response = await apiClient.post(API_ROUTES.leads.list, data);
+        const created = unwrapApiResponse<LeadListItem>(response.data);
+        return created.id ? leadsService.getLead(created.id) : created;
+    },
+
+    updateLead: async (id: number | string, data: LeadWritePayload) => {
+        await apiClient.patch(API_ROUTES.leads.detail(id), data);
+        return leadsService.getLead(id);
     },
 };
