@@ -17,7 +17,7 @@ class JobDescription(BaseModel):
     Fields:
       - lead              : the client lead this job is for
       - client_job_id     : client's internal job reference
-      - designations      : client-facing and market-facing titles
+      - designations      : client-facing title and industry designation
       - salary            : min/max + currency
       - experience        : min/max years
       - job_location      : location string
@@ -34,7 +34,13 @@ class JobDescription(BaseModel):
 
     client_job_id           = models.IntegerField(null=True, blank=True, help_text="The client's internal ID for this requisition.")
     client_job_designation  = models.CharField(max_length=100, null=True, blank=True, help_text="The exact title the client uses.")
-    market_job_designation  = models.CharField(max_length=100, null=True, blank=True, help_text="The simplified title for market understanding.")
+    industry_designation    = models.CharField(
+        max_length=100,
+        null=True,
+        blank=True,
+        verbose_name="Industry designation",
+        help_text="Standard / industry-facing role title (aligned with candidate industry designation).",
+    )
 
     salary_min      = models.PositiveIntegerField(null=True, blank=True, help_text="Minimum salary boundary.")
     salary_max      = models.PositiveIntegerField(null=True, blank=True, help_text="Maximum salary boundary.")
@@ -71,4 +77,4 @@ class JobDescription(BaseModel):
         unique_together = [("lead", "client_job_id")]
 
     def __str__(self) -> str:
-        return self.client_job_designation or self.market_job_designation or "Job"
+        return self.client_job_designation or self.industry_designation or "Job"

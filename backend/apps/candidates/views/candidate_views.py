@@ -65,7 +65,7 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
     search_fields      = [
         "full_name",
         "primary_email", "phone",
-        "current_company", "current_designation",
+        "current_company", "current_designation", "industry_designation",
         "skills",
     ]
     ordering_fields    = ["created_at", "full_name", "status", "years_of_experience"]

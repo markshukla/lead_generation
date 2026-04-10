@@ -14,9 +14,11 @@ const CANDIDATE_WRITABLE_KEYS: (keyof CreateCandidatePayload)[] = [
     'current_company',
     'current_designation',
     'designation_applied_for',
+    'industry_designation',
     'years_of_experience',
     'current_ctc',
     'expected_ctc',
+    'expected_joining',
     'notice_period',
     'linkedin_url',
     'github_url',
@@ -39,6 +41,12 @@ function pickCandidatePayload(data: Partial<CreateCandidatePayload>): Partial<Cr
             if (Array.isArray(value) && value.length > 0) {
                 (out as Record<string, unknown>)[key] = value;
             }
+            continue;
+        }
+        if (key === 'expected_joining') {
+            if (value === undefined) continue;
+            (out as Record<string, unknown>)[key] =
+                value === '' || value === null ? null : value;
             continue;
         }
         (out as Record<string, unknown>)[key] = value;
@@ -100,6 +108,7 @@ export interface Candidate {
     preferred_location?: string;
     current_designation?: string;
     designation_applied_for?: string;
+    industry_designation?: string;
     status: string;
     source?: string;
     years_of_experience?: number;
@@ -112,6 +121,8 @@ export interface Candidate {
     current_ctc?: number;
     expected_ctc?: number;
     notice_period?: string;
+    /** ISO date (YYYY-MM-DD) from API */
+    expected_joining?: string | null;
     skills?: string[];
     tags?: string[];
     notes?: string;
@@ -141,11 +152,14 @@ export interface CreateCandidatePayload {
     current_company?: string;
     current_designation?: string;
     designation_applied_for?: string;
+    industry_designation?: string;
     years_of_experience?: number;
     // Compensation
     current_ctc?: number;
     expected_ctc?: number;
     notice_period?: string;
+    /** ISO date YYYY-MM-DD; send null to clear */
+    expected_joining?: string | null;
     // Online Profiles
     linkedin_url?: string;
     github_url?: string;

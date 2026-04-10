@@ -15,6 +15,7 @@ import {
     Settings,
     Menu,
     X,
+    Plug,
 } from 'lucide-react';
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
@@ -27,6 +28,7 @@ const navigation = [
     { name: 'Freelancers', href: '/freelancers', icon: UserCircle2 },
     { name: 'Benchpool', href: '/benchpool', icon: UsersRound },
     { name: 'Calendar', href: '/calendar', icon: CalendarDays },
+    { name: 'Integration', href: '/integration', icon: Plug },
     { name: 'Reports', href: '/reports', icon: BarChart2 },
     { name: 'Settings', href: '/settings', icon: Settings },
 ];

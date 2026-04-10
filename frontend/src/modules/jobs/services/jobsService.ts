@@ -16,7 +16,7 @@ export interface Job {
     lead?: JobLead;
     client_job_id?: number;
     client_job_designation?: string;
-    market_job_designation?: string;
+    industry_designation?: string;
     salary_min?: number;
     salary_max?: number;
     salary_currency?: string;
@@ -86,7 +86,7 @@ export interface CreateJobPayload {
     lead: number;
     client_job_id?: number | null;
     client_job_designation?: string;
-    market_job_designation?: string;
+    industry_designation?: string;
     salary_min?: number;
     salary_max?: number;
     salary_currency?: string;

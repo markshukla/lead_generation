@@ -5,7 +5,7 @@ from core import enums
 JOBS_TAG = ["Job Descriptions"]
 
 # ViewSet filter config
-SEARCH_FIELDS = ["client_job_designation", "market_job_designation", "job_location", "lead__company_name"]
+SEARCH_FIELDS = ["client_job_designation", "industry_designation", "job_location", "lead__company_name"]
 ORDERING_FIELDS = ["created_at", "salary_min", "salary_max", "experience_min"]
 
 JOB_TYPE_ENUM = [value for value, _label in enums.JobTypeChoice.choices]
@@ -34,7 +34,7 @@ JobDescriptionViewSet_POST = {
                 "lead": {"type": "integer", "description": "Lead ID (required)."},
                 "client_job_id": {"type": "integer", "description": "Client job ID (optional)."},
                 "client_job_designation": {"type": "string", "description": "Client job designation (optional)."},
-                "market_job_designation": {"type": "string", "description": "Market job designation (optional)."},
+                "industry_designation": {"type": "string", "description": "Industry designation (optional)."},
                 "salary_min": {"type": "integer", "description": "Minimum salary (optional)."},
                 "salary_max": {"type": "integer", "description": "Maximum salary (optional)."},
                 "salary_currency": {"type": "string", "description": "Currency (optional), e.g. INR, USD."},

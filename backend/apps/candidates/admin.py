@@ -66,12 +66,12 @@ class CandidateAdmin(admin.ModelAdmin):
             "fields": (
                 "current_title", "current_company",
                 "current_location", "preferred_location",
-                "current_designation", "designation_applied_for",
+                "current_designation", "designation_applied_for", "industry_designation",
                 "years_of_experience",
             ),
         }),
         ("Compensation & Notice", {
-            "fields": ("current_ctc", "expected_ctc", "notice_period"),
+            "fields": ("current_ctc", "expected_ctc", "notice_period", "expected_joining"),
         }),
         ("Online Profiles", {
             "fields": ("linkedin_url", "github_url", "portfolio_url"),

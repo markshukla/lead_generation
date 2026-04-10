@@ -275,17 +275,56 @@ function SectionTitle({ title }: { title: string }) {
     return <h3 className="text-xs font-bold text-purple-700 uppercase tracking-wider mb-3 pb-1 border-b border-purple-100">{title}</h3>;
 }
 
+const CANDIDATES_TABLE_COL_COUNT = 23;
+
+function formatTableCtc(value: number | undefined | null): string {
+    if (value == null || Number.isNaN(Number(value))) return '—';
+    return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(Number(value));
+}
+
+function formatExpectedJoiningCell(raw: string | null | undefined): string {
+    if (raw == null || raw === '') return '';
+    const d = String(raw).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return String(raw);
+    try {
+        return new Date(`${d}T12:00:00`).toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+        });
+    } catch {
+        return d;
+    }
+}
+
+function toDateInputValue(raw: string | null | undefined): string {
+    if (raw == null || raw === '') return '';
+    return String(raw).slice(0, 10);
+}
+
+function summarizeListItems(items: string[] | undefined, maxShow = 2): { text: string; title: string } {
+    if (!items?.length) return { text: '—', title: '' };
+    const title = items.join(', ');
+    if (items.length <= maxShow) return { text: title, title };
+    const shown = items.slice(0, maxShow).join(', ');
+    return { text: `${shown} +${items.length - maxShow}`, title };
+}
+
 type InlineCandidateDraft = {
     full_name: string;
     primary_email: string;
     designation_applied_for: string;
+    industry_designation: string;
     phone: string;
     current_title: string;
+    current_designation: string;
     current_company: string;
     current_location: string;
+    preferred_location: string;
     status: string;
     source: string;
     years_of_experience: string;
+    expected_joining: string;
 };
 
 type InlineEditableField =
@@ -293,28 +332,36 @@ type InlineEditableField =
     | 'primary_email'
     | 'status'
     | 'designation_applied_for'
+    | 'industry_designation'
     | 'phone'
     | 'current_title'
+    | 'current_designation'
     | 'current_company'
     | 'current_location'
+    | 'preferred_location'
     | 'source'
-    | 'years_of_experience';
+    | 'years_of_experience'
+    | 'expected_joining';
 
 function buildInlineCandidateDraft(candidate: Candidate): InlineCandidateDraft {
     return {
         full_name: candidate.full_name || '',
         primary_email: candidate.primary_email || '',
         designation_applied_for: candidate.designation_applied_for || candidate.job_applied_for || '',
+        industry_designation: candidate.industry_designation || '',
         phone: candidate.phone || '',
         current_title: candidate.current_title || '',
+        current_designation: candidate.current_designation || '',
         current_company: candidate.current_company || '',
         current_location: candidate.current_location || '',
+        preferred_location: candidate.preferred_location || '',
         status: candidate.status || 'new',
         source: candidate.source || 'manual',
         years_of_experience:
             candidate.years_of_experience != null && candidate.years_of_experience !== undefined
                 ? String(candidate.years_of_experience)
                 : '',
+        expected_joining: toDateInputValue(candidate.expected_joining ?? undefined),
     };
 }
 
@@ -330,10 +377,12 @@ function buildCandidateForm(source?: Partial<Candidate>): CreateCandidatePayload
         current_company: source?.current_company || '',
         current_designation: source?.current_designation || '',
         designation_applied_for: source?.designation_applied_for || source?.job_applied_for || '',
+        industry_designation: source?.industry_designation || '',
         years_of_experience: source?.years_of_experience ?? undefined,
         current_ctc: source?.current_ctc ?? undefined,
         expected_ctc: source?.expected_ctc ?? undefined,
         notice_period: source?.notice_period || '',
+        expected_joining: toDateInputValue(source?.expected_joining ?? undefined) || undefined,
         linkedin_url: source?.linkedin_url || source?.linkedin_profile || '',
         github_url: source?.github_url || '',
         portfolio_url: source?.portfolio_url || '',
@@ -594,6 +643,10 @@ function AddCandidateModal({ onClose, onSuccess, initialData }: { onClose: () =>
                                     <input type="text" value={form.designation_applied_for || ''} onChange={e => upd('designation_applied_for', e.target.value)} placeholder="e.g. Backend Lead" className={IC} />
                                 </div>
                             </div>
+                            <div>
+                                <label className={LC}>Industry designation</label>
+                                <input type="text" value={form.industry_designation || ''} onChange={e => upd('industry_designation', e.target.value)} placeholder="e.g. Senior Software Engineer" className={IC} />
+                            </div>
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
                                     <label className={LC}>Current Location</label>
@@ -667,7 +720,7 @@ function AddCandidateModal({ onClose, onSuccess, initialData }: { onClose: () =>
                     {/* Compensation */}
                     <div>
                         <SectionTitle title="Compensation" />
-                        <div className="grid grid-cols-3 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                             <div>
                                 <label className={LC}>Current CTC (Annual)</label>
                                 <input type="number" min={0} value={form.current_ctc ?? ''} onChange={e => upd('current_ctc', e.target.value ? Number(e.target.value) : undefined)} placeholder="e.g. 800000" className={IC} />
@@ -679,6 +732,15 @@ function AddCandidateModal({ onClose, onSuccess, initialData }: { onClose: () =>
                             <div>
                                 <label className={LC}>Notice Period</label>
                                 <input type="text" value={form.notice_period || ''} onChange={e => upd('notice_period', e.target.value)} placeholder="e.g. 30 Days" className={IC} />
+                            </div>
+                            <div>
+                                <label className={LC}>Expected joining</label>
+                                <input
+                                    type="date"
+                                    value={form.expected_joining ? String(form.expected_joining).slice(0, 10) : ''}
+                                    onChange={(e) => upd('expected_joining', e.target.value ? e.target.value : undefined)}
+                                    className={IC}
+                                />
                             </div>
                         </div>
                     </div>
@@ -848,17 +910,26 @@ function CandidatesPageInner() {
                 case 'designation_applied_for':
                     payload.designation_applied_for = inlineDraft.designation_applied_for.trim();
                     break;
+                case 'industry_designation':
+                    payload.industry_designation = inlineDraft.industry_designation.trim();
+                    break;
                 case 'phone':
                     payload.phone = inlineDraft.phone.trim();
                     break;
                 case 'current_title':
                     payload.current_title = inlineDraft.current_title.trim();
                     break;
+                case 'current_designation':
+                    payload.current_designation = inlineDraft.current_designation.trim();
+                    break;
                 case 'current_company':
                     payload.current_company = inlineDraft.current_company.trim();
                     break;
                 case 'current_location':
                     payload.current_location = inlineDraft.current_location.trim();
+                    break;
+                case 'preferred_location':
+                    payload.preferred_location = inlineDraft.preferred_location.trim();
                     break;
                 case 'source':
                     payload.source = inlineDraft.source;
@@ -867,6 +938,11 @@ function CandidatesPageInner() {
                     payload.years_of_experience = inlineDraft.years_of_experience.trim()
                         ? Number(inlineDraft.years_of_experience)
                         : undefined;
+                    break;
+                case 'expected_joining':
+                    payload.expected_joining = inlineDraft.expected_joining.trim()
+                        ? inlineDraft.expected_joining.trim().slice(0, 10)
+                        : null;
                     break;
             }
 
@@ -1007,7 +1083,7 @@ function CandidatesPageInner() {
     const paginated = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
     const CP = 'px-4 py-3.5 whitespace-nowrap';
-    const TH = 'px-4 py-3 text-[11px] font-semibold text-black uppercase tracking-wider whitespace-nowrap';
+    const TH = 'px-4 py-3 text-[11px] font-semibold text-blue-600 uppercase tracking-wider whitespace-nowrap';
     const INLINE_INPUT = 'h-8 w-full min-w-0 max-w-full rounded-lg border border-purple-200 bg-white px-2.5 text-[12px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400';
     const INLINE_SELECT = 'h-8 w-full min-w-0 max-w-full rounded-lg border border-purple-200 bg-white px-2.5 text-[12px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400';
     const EDITABLE_CELL = 'cursor-text';
@@ -1075,29 +1151,43 @@ function CandidatesPageInner() {
 
                     {/* Table — fills remaining card height (same vertical band as contact panel) */}
                     <div className="min-h-0 min-w-0 flex-1 overflow-auto">
-                        <table className="w-full text-sm text-left table-auto min-w-[1180px]">
+                        <table className="w-full text-sm text-left table-auto min-w-[2200px]">
                             <thead className="sticky top-0 z-10 bg-gray-50/95 backdrop-blur-sm">
                                 <tr className="border-b border-gray-100">
                                     <th className={`${TH} min-w-[180px]`}>Full Name</th>
                                     <th className={`${TH} min-w-[100px]`}>Status</th>
                                     <th className={`${TH} min-w-[120px]`}>Job Applied For</th>
+                                    <th className={`${TH} min-w-[120px]`}>Industry Desig.</th>
                                     <th className={`${TH} min-w-[100px]`}>Phone</th>
                                     <th className={`${TH} min-w-[120px]`}>Current Title</th>
+                                    <th className={`${TH} min-w-[120px]`}>Current Desig.</th>
                                     <th className={`${TH} min-w-[120px]`}>Company</th>
                                     <th className={`${TH} min-w-[100px]`}>Location</th>
+                                    <th className={`${TH} min-w-[100px]`}>Pref. Location</th>
                                     <th className={`${TH} min-w-[70px]`}>Source</th>
                                     <th className={`${TH} min-w-[70px]`}>Yrs Exp</th>
+                                    <th className={`${TH} min-w-[100px]`}>Interviews</th>
                                     <th className={`${TH} min-w-[100px]`}>Date Applied</th>
+                                    <th className={`${TH} min-w-[110px]`}>Skills</th>
+                                    <th className={`${TH} min-w-[90px]`}>Tags</th>
+                                    <th className={`${TH} min-w-[90px]`}>Notice</th>
+                                    <th className={`${TH} min-w-[80px]`}>Curr CTC</th>
+                                    <th className={`${TH} min-w-[80px]`}>Exp. CTC</th>
+                                    <th className={`${TH} min-w-[100px]`}>Exp. Joining</th>
                                     <th className={`${TH} min-w-[56px] text-center`}>Resume</th>
                                     <th className={`${TH} min-w-[56px] text-center`}>Offer</th>
-                                    <th className={`${TH} text-right min-w-[140px] pr-3`}>Actions</th>
+                                    <th
+                                        className={`${TH} text-right min-w-[140px] pr-3 sticky top-0 right-0 z-30 border-l border-gray-200 bg-gray-50 shadow-[-8px_0_18px_-8px_rgba(0,0,0,0.12)]`}
+                                    >
+                                        Actions
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-50">
                                 {isLoading ? (
                                     Array.from({ length: 5 }).map((_, i) => (
                                         <tr key={i}>
-                                            {Array.from({ length: 13 }).map((_, j) => (
+                                            {Array.from({ length: CANDIDATES_TABLE_COL_COUNT }).map((_, j) => (
                                                 <td key={j} className={CP}>
                                                     <div className="h-4 bg-gray-100 rounded-md animate-pulse" style={{ width: j === 0 ? '60%' : '40%' }} />
                                                 </td>
@@ -1106,7 +1196,7 @@ function CandidatesPageInner() {
                                     ))
                                 ) : paginated.length === 0 ? (
                                     <tr>
-                                        <td colSpan={13} className="px-4 py-14 text-center">
+                                        <td colSpan={CANDIDATES_TABLE_COL_COUNT} className="px-4 py-14 text-center">
                                             <div className="flex flex-col items-center gap-2 text-gray-400">
                                                 <Search className="h-7 w-7 opacity-30" />
                                                 <p className="text-sm font-medium text-gray-500">No candidates found</p>
@@ -1264,6 +1354,32 @@ function CandidatesPageInner() {
                                                         candidate.job_applied_for || <span className="text-gray-300">—</span>
                                                     )}
                                                 </td>
+                                                {/* Industry designation */}
+                                                <td
+                                                    className={cn(CP, EDITABLE_CELL, 'text-[12px] text-gray-600 max-w-[140px] truncate')}
+                                                    onDoubleClick={(e) => {
+                                                        e.stopPropagation();
+                                                        startInlineEdit(candidate, 'industry_designation');
+                                                    }}
+                                                    title="Double-click to edit this field"
+                                                >
+                                                    {isInlineEditingCell(candidate, 'industry_designation') && inlineDraft ? (
+                                                        <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                                                            <input
+                                                                type="text"
+                                                                value={inlineDraft.industry_designation}
+                                                                onChange={(e) => updateInlineDraft('industry_designation', e.target.value)}
+                                                                onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
+                                                                onClick={(e) => e.stopPropagation()}
+                                                                className={INLINE_INPUT}
+                                                                placeholder="Industry designation"
+                                                            />
+                                                            {renderInlineEditControls(candidate, 'industry_designation')}
+                                                        </div>
+                                                    ) : (
+                                                        candidate.industry_designation || <span className="text-gray-300">—</span>
+                                                    )}
+                                                </td>
                                                 {/* Phone */}
                                                 <td
                                                     className={cn(CP, EDITABLE_CELL, 'text-[12px] text-gray-600')}
@@ -1316,6 +1432,32 @@ function CandidatesPageInner() {
                                                         candidate.current_title || <span className="text-gray-300">—</span>
                                                     )}
                                                 </td>
+                                                {/* Current designation */}
+                                                <td
+                                                    className={cn(CP, EDITABLE_CELL, 'text-[12px] text-gray-600 max-w-[140px] truncate')}
+                                                    onDoubleClick={(e) => {
+                                                        e.stopPropagation();
+                                                        startInlineEdit(candidate, 'current_designation');
+                                                    }}
+                                                    title="Double-click to edit this field"
+                                                >
+                                                    {isInlineEditingCell(candidate, 'current_designation') && inlineDraft ? (
+                                                        <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                                                            <input
+                                                                type="text"
+                                                                value={inlineDraft.current_designation}
+                                                                onChange={(e) => updateInlineDraft('current_designation', e.target.value)}
+                                                                onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
+                                                                onClick={(e) => e.stopPropagation()}
+                                                                className={INLINE_INPUT}
+                                                                placeholder="Current designation"
+                                                            />
+                                                            {renderInlineEditControls(candidate, 'current_designation')}
+                                                        </div>
+                                                    ) : (
+                                                        candidate.current_designation || <span className="text-gray-300">—</span>
+                                                    )}
+                                                </td>
                                                 {/* Company */}
                                                 <td
                                                     className={cn(CP, EDITABLE_CELL, 'text-[12px] text-gray-600 max-w-[140px] truncate')}
@@ -1366,6 +1508,32 @@ function CandidatesPageInner() {
                                                         </div>
                                                     ) : (
                                                         candidate.current_location || <span className="text-gray-300">—</span>
+                                                    )}
+                                                </td>
+                                                {/* Preferred location */}
+                                                <td
+                                                    className={cn(CP, EDITABLE_CELL, 'text-[12px] text-gray-600 max-w-[120px] truncate')}
+                                                    onDoubleClick={(e) => {
+                                                        e.stopPropagation();
+                                                        startInlineEdit(candidate, 'preferred_location');
+                                                    }}
+                                                    title="Double-click to edit this field"
+                                                >
+                                                    {isInlineEditingCell(candidate, 'preferred_location') && inlineDraft ? (
+                                                        <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                                                            <input
+                                                                type="text"
+                                                                value={inlineDraft.preferred_location}
+                                                                onChange={(e) => updateInlineDraft('preferred_location', e.target.value)}
+                                                                onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
+                                                                onClick={(e) => e.stopPropagation()}
+                                                                className={INLINE_INPUT}
+                                                                placeholder="Preferred location"
+                                                            />
+                                                            {renderInlineEditControls(candidate, 'preferred_location')}
+                                                        </div>
+                                                    ) : (
+                                                        candidate.preferred_location || <span className="text-gray-300">—</span>
                                                     )}
                                                 </td>
                                                 {/* Source */}
@@ -1424,11 +1592,80 @@ function CandidatesPageInner() {
                                                         candidate.years_of_experience != null ? candidate.years_of_experience : <span className="text-gray-300">—</span>
                                                     )}
                                                 </td>
+                                                {/* Interviews */}
+                                                <td
+                                                    className={`${CP} text-[11px] text-gray-600 max-w-[140px]`}
+                                                    onClick={(e) => e.stopPropagation()}
+                                                    title={candidate.interview_schedule || undefined}
+                                                >
+                                                    <div className="font-medium text-gray-800">
+                                                        {candidate.interviews_count != null ? candidate.interviews_count : 0}
+                                                    </div>
+                                                    {candidate.interview_schedule ? (
+                                                        <div className="truncate text-gray-500 mt-0.5">{candidate.interview_schedule}</div>
+                                                    ) : null}
+                                                </td>
                                                 {/* Date Applied */}
                                                 <td className={`${CP} text-[12px] text-gray-500`}>
                                                     {candidate.date_applied
                                                         ? new Date(candidate.date_applied).toLocaleDateString('en-US', { month: 'numeric', day: 'numeric', year: 'numeric' })
                                                         : <span className="text-gray-300">—</span>}
+                                                </td>
+                                                {/* Skills */}
+                                                <td
+                                                    className={cn(CP, 'text-[11px] text-gray-600 max-w-[140px] truncate')}
+                                                    title={summarizeListItems(candidate.skills).title || undefined}
+                                                    onClick={(e) => e.stopPropagation()}
+                                                >
+                                                    {summarizeListItems(candidate.skills).text}
+                                                </td>
+                                                {/* Tags */}
+                                                <td
+                                                    className={cn(CP, 'text-[11px] text-gray-600 max-w-[120px] truncate')}
+                                                    title={summarizeListItems(candidate.tags).title || undefined}
+                                                    onClick={(e) => e.stopPropagation()}
+                                                >
+                                                    {summarizeListItems(candidate.tags).text}
+                                                </td>
+                                                {/* Notice */}
+                                                <td className={`${CP} text-[11px] text-gray-600 max-w-[100px] truncate`} onClick={(e) => e.stopPropagation()} title={candidate.notice_period || undefined}>
+                                                    {candidate.notice_period || <span className="text-gray-300">—</span>}
+                                                </td>
+                                                {/* Current CTC */}
+                                                <td className={`${CP} text-[11px] text-gray-600 tabular-nums`} onClick={(e) => e.stopPropagation()}>
+                                                    {formatTableCtc(candidate.current_ctc)}
+                                                </td>
+                                                {/* Expected CTC */}
+                                                <td className={`${CP} text-[11px] text-gray-600 tabular-nums`} onClick={(e) => e.stopPropagation()}>
+                                                    {formatTableCtc(candidate.expected_ctc)}
+                                                </td>
+                                                {/* Expected joining */}
+                                                <td
+                                                    className={cn(CP, EDITABLE_CELL, 'text-[11px] text-gray-600 min-w-[100px]')}
+                                                    onDoubleClick={(e) => {
+                                                        e.stopPropagation();
+                                                        startInlineEdit(candidate, 'expected_joining');
+                                                    }}
+                                                    title="Double-click to edit"
+                                                >
+                                                    {isInlineEditingCell(candidate, 'expected_joining') && inlineDraft ? (
+                                                        <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                                                            <input
+                                                                type="date"
+                                                                value={inlineDraft.expected_joining}
+                                                                onChange={(e) => updateInlineDraft('expected_joining', e.target.value)}
+                                                                onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
+                                                                className={INLINE_INPUT}
+                                                            />
+                                                            {renderInlineEditControls(candidate, 'expected_joining')}
+                                                        </div>
+                                                    ) : (
+                                                        <>
+                                                            {formatExpectedJoiningCell(candidate.expected_joining ?? undefined) || (
+                                                                <span className="text-gray-300">—</span>
+                                                            )}
+                                                        </>
+                                                    )}
                                                 </td>
                                                 {/* Resume */}
                                                 <td className={`${CP} text-center`} onClick={(e) => e.stopPropagation()}>
@@ -1442,8 +1679,18 @@ function CandidatesPageInner() {
                                                         <ScrollText className="h-4 w-4" aria-hidden />
                                                     </TableDocumentOpenButton>
                                                 </td>
-                                                {/* Actions */}
-                                                <td className="pr-3 pl-2 py-3.5 whitespace-nowrap" onClick={e => e.stopPropagation()}>
+                                                {/* Actions — sticky right so column stays visible when contact panel is open */}
+                                                <td
+                                                    className={cn(
+                                                        'pr-3 pl-2 py-3.5 whitespace-nowrap sticky right-0 z-20 border-l border-gray-100 shadow-[-8px_0_18px_-8px_rgba(0,0,0,0.1)]',
+                                                        isAnyInlineEditing
+                                                            ? 'bg-purple-50/90'
+                                                            : isRowSelected
+                                                                ? 'bg-purple-50/85'
+                                                                : 'bg-white group-hover:bg-purple-50/50'
+                                                    )}
+                                                    onClick={e => e.stopPropagation()}
+                                                >
                                                     <div className="flex items-center justify-end gap-0.5">
                                                         <button onClick={() => setSelectedCandidate({ candidate, initialTab: 'email' })} title="Message" className="p-1.5 rounded-md text-purple-500 hover:bg-purple-50 transition-colors">
                                                             <Mail className="w-3.5 h-3.5" />

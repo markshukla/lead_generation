@@ -79,6 +79,7 @@ def export_candidates_csv(queryset) -> HttpResponse:
     writer.writerow([
         "Full Name", "Email", "Phone", "Title", "Company",
         "Status", "Source", "Experience (Years)", "Current CTC", "Expected CTC",
+        "Expected Joining",
     ])
 
     for c in queryset.iterator(chunk_size=500):
@@ -93,6 +94,7 @@ def export_candidates_csv(queryset) -> HttpResponse:
             c.years_of_experience or "",
             c.current_ctc or "",
             c.expected_ctc or "",
+            c.expected_joining.isoformat() if c.expected_joining else "",
         ])
 
     return response

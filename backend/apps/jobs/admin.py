@@ -9,14 +9,14 @@ class JobDescriptionAdmin(admin.ModelAdmin):
     list_display    = ["job_title", "lead_link", "job_type", "job_location", "created_at"]
     list_filter     = ["created_at", "job_type"]
     search_fields   = [
-        "client_job_designation", "market_job_designation",
+        "client_job_designation", "industry_designation",
         "lead__company_name", "lead__email",
     ]
     readonly_fields = ["created_at", "updated_at"]
 
     @admin.display(description="Job Title")
     def job_title(self, obj):
-        return obj.client_job_designation or obj.market_job_designation or "—"
+        return obj.client_job_designation or obj.industry_designation or "—"
 
     @admin.display(description="Lead")
     def lead_link(self, obj):

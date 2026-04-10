@@ -234,14 +234,14 @@ export function ContactCandidatePanel({
             {/* Header */}
             <header
                 className={cn(
-                    'flex shrink-0 items-center justify-between border-b border-violet-200 bg-violet-50 py-3',
+                    'flex shrink-0 items-center justify-between border-b border-pink-400 bg-pink-200 py-3',
                     fullPage ? 'px-6' : 'px-5'
                 )}
             >
                 <h3 className="text-[15px] font-bold leading-none text-gray-900">Contact Candidate</h3>
                 <div className="flex items-center gap-0.5 text-gray-800">
                     <button
-                        className="rounded-md p-1.5 transition hover:bg-violet-100/90 hover:text-gray-900"
+                        className="rounded-md p-1.5 transition hover:bg-pink-300/85 hover:text-gray-900"
                         type="button"
                         aria-label="View full candidate profile"
                         title="View full profile"
@@ -259,7 +259,7 @@ export function ContactCandidatePanel({
                         <Eye className="h-4 w-4" strokeWidth={2} />
                     </button>
                     <button
-                        className="rounded-md p-1.5 transition hover:bg-violet-100/90 hover:text-gray-900"
+                        className="rounded-md p-1.5 transition hover:bg-pink-300/85 hover:text-gray-900"
                         type="button"
                         aria-label={fullPage ? 'Back to candidates list' : 'Open full-page contact view'}
                         title={fullPage ? 'Back to list' : 'Expand to full page'}
@@ -279,7 +279,7 @@ export function ContactCandidatePanel({
                     </button>
                     <button
                         onClick={onClose}
-                        className="rounded-md p-1.5 transition hover:bg-violet-100/90 hover:text-gray-900"
+                        className="rounded-md p-1.5 transition hover:bg-pink-300/85 hover:text-gray-900"
                         type="button"
                         aria-label="Close"
                     >

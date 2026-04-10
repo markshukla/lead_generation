@@ -54,12 +54,25 @@ class Candidate(BaseModel):
     current_company      = models.CharField(max_length=255, blank=True, null=True, help_text="Current employer name.")
     current_designation  = models.CharField(max_length=255, blank=True, null=True, help_text="Current formal designation.")
     designation_applied_for = models.CharField(max_length=255, blank=True, null=True, help_text="The role they are being interviewed for.")
+    industry_designation = models.CharField(
+        max_length=100,
+        blank=True,
+        null=True,
+        verbose_name="Industry designation",
+        help_text="Standard / industry-facing title for this candidate (aligned with job industry designation).",
+    )
     years_of_experience  = models.DecimalField(max_digits=4, decimal_places=2, blank=True, null=True, help_text="Total years of professional experience.")
 
     # ----- Compensation ---------------------------------------------------
     current_ctc    = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True, help_text="Current Cost to Company (Annual).")
     expected_ctc   = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True, help_text="Expected Cost to Company (Annual).")
     notice_period  = models.CharField(max_length=100, blank=True, null=True, help_text="Notice period duration (e.g. 30 Days, Immediate).")
+    expected_joining = models.DateField(
+        blank=True,
+        null=True,
+        verbose_name="Expected joining",
+        help_text="Expected date the candidate can join the role.",
+    )
 
     # ----- Online Profiles ------------------------------------------------
     linkedin_url   = models.URLField(blank=True, null=True, db_index=True, help_text="Link to LinkedIn profile.")

@@ -41,7 +41,7 @@ class LeadAdmin(admin.ModelAdmin):
     def job_titles(self, obj):
         titles = []
         for job in obj.jobs.all():
-            t = getattr(job, "client_job_designation", None) or getattr(job, "market_job_designation", None)
+            t = getattr(job, "client_job_designation", None) or getattr(job, "industry_designation", None)
             if t:
                 titles.append(t)
         return ", ".join(titles) or "—"

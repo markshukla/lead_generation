@@ -5,9 +5,13 @@ import { Card, CardContent } from '@/components/ui/Card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/Table';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Search, Filter, Download, FileEdit, Check, Loader2, X } from 'lucide-react';
+import { Search, Filter, Download, FileEdit, Check, Loader2, X, Mail, Trash2 } from 'lucide-react';
 import { leadsService, type LeadListItem, type LeadWritePayload } from '@/modules/leads/services/leadsService';
 import { getApiError } from '@/lib/apiUtils';
+import { cn } from '@/lib/utils';
+
+/** Table header cells — match candidates list */
+const LEAD_TH = 'px-4 py-3 text-[11px] font-bold text-blue-600 uppercase tracking-wider whitespace-nowrap';
 
 type Lead = LeadListItem & { email: string; status: string };
 type InlineLeadField = 'first_name' | 'email' | 'company_name' | 'status' | 'lead_source';
@@ -199,6 +203,8 @@ export default function LeadsPage() {
     const [inlineEditingCell, setInlineEditingCell] = useState<{ id: number; field: InlineLeadField } | null>(null);
     const [inlineDraft, setInlineDraft] = useState<InlineLeadDraft | null>(null);
     const [inlineSavingKey, setInlineSavingKey] = useState<string | null>(null);
+    const [showDeleteModal, setShowDeleteModal] = useState<Lead | null>(null);
+    const [deleting, setDeleting] = useState(false);
 
     useEffect(() => {
         async function loadLeads() {
@@ -305,6 +311,20 @@ export default function LeadsPage() {
         }
     };
 
+    const handleDeleteLead = async () => {
+        if (!showDeleteModal?.id) return;
+        setDeleting(true);
+        try {
+            await leadsService.deleteLead(showDeleteModal.id);
+            setLeads((prev) => prev.filter((l) => l.id !== showDeleteModal.id));
+            setShowDeleteModal(null);
+        } catch (err) {
+            alert(getApiError(err) || 'Failed to delete lead.');
+        } finally {
+            setDeleting(false);
+        }
+    };
+
     const renderInlineControls = (lead: Lead, field: InlineLeadField) => {
         const saving = inlineSavingKey === `${lead.id}:${field}`;
         return (
@@ -373,14 +393,14 @@ export default function LeadsPage() {
 
                     <div className="overflow-x-auto">
                         <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>Lead</TableHead>
-                                    <TableHead>Company</TableHead>
-                                    <TableHead>Status</TableHead>
-                                    <TableHead>Source</TableHead>
-                                    <TableHead>Created</TableHead>
-                                    <TableHead className="text-right">Actions</TableHead>
+                            <TableHeader className="sticky top-0 z-10 bg-gray-50/95 backdrop-blur-sm">
+                                <TableRow className="border-b border-gray-100 hover:bg-transparent">
+                                    <TableHead className={cn(LEAD_TH, 'text-left')}>Lead</TableHead>
+                                    <TableHead className={cn(LEAD_TH, 'text-left')}>Company</TableHead>
+                                    <TableHead className={cn(LEAD_TH, 'text-left')}>Status</TableHead>
+                                    <TableHead className={cn(LEAD_TH, 'text-left')}>Source</TableHead>
+                                    <TableHead className={cn(LEAD_TH, 'text-left')}>Created</TableHead>
+                                    <TableHead className={cn(LEAD_TH, 'text-right min-w-[140px] pr-3')}>Actions</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
@@ -465,10 +485,44 @@ export default function LeadsPage() {
                                                 <TableCell className="text-sm text-gray-500">
                                                     {lead.created_at ? new Date(lead.created_at).toLocaleDateString() : '—'}
                                                 </TableCell>
-                                                <TableCell className="text-right">
-                                                    <Button variant="ghost" size="sm" className="h-8 w-8 p-0 text-gray-400 hover:text-gray-700" onClick={() => openLeadEditor(lead)}>
-                                                        <FileEdit className="h-4 w-4" />
-                                                    </Button>
+                                                <TableCell className="pr-3 pl-2 py-3.5 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                                                    <div className="flex items-center justify-end gap-0.5">
+                                                        <button
+                                                            type="button"
+                                                            title="Email"
+                                                            disabled={!lead.email?.trim()}
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                const em = lead.email?.trim();
+                                                                if (em) window.open(`mailto:${em}`);
+                                                            }}
+                                                            className="p-1.5 rounded-md text-purple-500 hover:bg-purple-50 transition-colors disabled:opacity-40 disabled:pointer-events-none"
+                                                        >
+                                                            <Mail className="w-3.5 h-3.5" />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            title="Edit"
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                openLeadEditor(lead);
+                                                            }}
+                                                            className="p-1.5 rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors"
+                                                        >
+                                                            <FileEdit className="w-3.5 h-3.5" />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            title="Delete"
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                setShowDeleteModal(lead);
+                                                            }}
+                                                            className="p-1.5 rounded-md text-red-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                                                        >
+                                                            <Trash2 className="w-3.5 h-3.5" />
+                                                        </button>
+                                                    </div>
                                                 </TableCell>
                                             </TableRow>
                                         );
@@ -497,6 +551,45 @@ export default function LeadsPage() {
                         });
                     }}
                 />
+            )}
+
+            {showDeleteModal && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
+                    onClick={() => !deleting && setShowDeleteModal(null)}
+                >
+                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md flex flex-col p-6" onClick={(e) => e.stopPropagation()}>
+                        <div className="w-12 h-12 rounded-full bg-red-100 flex items-center justify-center mb-4">
+                            <Trash2 className="w-6 h-6 text-red-600" />
+                        </div>
+                        <h2 className="text-xl font-bold text-gray-900 mb-2">Delete lead</h2>
+                        <p className="text-sm text-gray-600 mb-6">
+                            Are you sure you want to delete{' '}
+                            <span className="font-semibold text-gray-900">
+                                {`${showDeleteModal.first_name || ''} ${showDeleteModal.last_name || ''}`.trim() || 'this lead'}
+                            </span>
+                            ? This cannot be undone.
+                        </p>
+                        <div className="flex gap-3">
+                            <button
+                                type="button"
+                                onClick={() => setShowDeleteModal(null)}
+                                disabled={deleting}
+                                className="flex-1 py-2.5 border border-gray-200 text-sm font-medium text-gray-700 rounded-lg hover:bg-gray-50 transition disabled:opacity-50"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => void handleDeleteLead()}
+                                disabled={deleting}
+                                className="flex-1 py-2.5 bg-red-600 hover:bg-red-700 text-white text-sm font-semibold rounded-lg transition disabled:opacity-60"
+                            >
+                                {deleting ? 'Deleting…' : 'Delete'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
             )}
         </div>
     );

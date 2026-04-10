@@ -61,4 +61,8 @@ export const leadsService = {
         await apiClient.patch(API_ROUTES.leads.detail(id), data);
         return leadsService.getLead(id);
     },
+
+    deleteLead: async (id: number | string) => {
+        await apiClient.delete(API_ROUTES.leads.detail(id));
+    },
 };

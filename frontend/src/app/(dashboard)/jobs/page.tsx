@@ -20,6 +20,10 @@ import { Button } from '@/components/ui/Button';
 import { jobsService, Job, CreateJobPayload } from '@/modules/jobs/services/jobsService';
 import { leadsService } from '@/modules/leads/services/leadsService';
 import { getApiError } from '@/lib/apiUtils';
+import { cn } from '@/lib/utils';
+
+/** Table header cells — match candidates list (`text-black`, 11px, uppercase) */
+const JOB_TH = 'px-4 py-3 text-[11px] font-semibold text-blue-600 uppercase tracking-wider whitespace-nowrap';
 
 const JOB_TYPE_OPTIONS = [
     { value: 'full_time', label: 'Full Time' },
@@ -84,7 +88,7 @@ type InlineJobDraft = {
 
 function buildInlineJobDraft(job: Job): InlineJobDraft {
     return {
-        client_job_designation: job.client_job_designation ?? job.market_job_designation ?? '',
+        client_job_designation: job.client_job_designation ?? job.industry_designation ?? '',
         job_location: job.job_location ?? '',
         job_type: job.job_type ?? 'full_time',
         status: job.status ?? 'open',
@@ -107,7 +111,7 @@ function PostNewJobModal({
         lead: initialData?.lead_id ?? 0,
         client_job_id: initialData?.client_job_id ?? undefined,
         client_job_designation: initialData?.client_job_designation ?? '',
-        market_job_designation: initialData?.market_job_designation ?? '',
+        industry_designation: initialData?.industry_designation ?? '',
         salary_min: initialData?.salary_min ?? undefined,
         salary_max: initialData?.salary_max ?? undefined,
         salary_currency: initialData?.salary_currency ?? '',
@@ -144,7 +148,7 @@ function PostNewJobModal({
             lead: initialData?.lead_id ?? 0,
             client_job_id: initialData?.client_job_id ?? undefined,
             client_job_designation: initialData?.client_job_designation ?? '',
-            market_job_designation: initialData?.market_job_designation ?? '',
+            industry_designation: initialData?.industry_designation ?? '',
             salary_min: initialData?.salary_min ?? undefined,
             salary_max: initialData?.salary_max ?? undefined,
             salary_currency: initialData?.salary_currency ?? '',
@@ -176,7 +180,7 @@ function PostNewJobModal({
                 lead: form.lead,
                 client_job_id: form.client_job_id ?? null,
                 client_job_designation: form.client_job_designation || undefined,
-                market_job_designation: form.market_job_designation || undefined,
+                industry_designation: form.industry_designation || undefined,
                 salary_min: form.salary_min,
                 salary_max: form.salary_max,
                 salary_currency: form.salary_currency || undefined,
@@ -272,11 +276,11 @@ function PostNewJobModal({
                     </div>
 
                     <div>
-                        <label className={labelCls}>Job Title (Market)</label>
+                        <label className={labelCls}>Industry designation</label>
                         <input
                             type="text"
-                            value={form.market_job_designation || ''}
-                            onChange={(e) => upd('market_job_designation', e.target.value)}
+                            value={form.industry_designation || ''}
+                            onChange={(e) => upd('industry_designation', e.target.value)}
                             placeholder="e.g. Backend Developer"
                             className={inputCls}
                         />
@@ -528,7 +532,7 @@ export default function JobsPage() {
                 seen.add(company);
                 out.push(company);
             }
-            const title = job.client_job_designation ?? job.market_job_designation;
+            const title = job.client_job_designation ?? job.industry_designation;
             if (title && !seen.has(title) && title.toLowerCase().includes(q)) {
                 seen.add(title);
                 out.push(title);
@@ -781,36 +785,18 @@ export default function JobsPage() {
             <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
                 <div className="overflow-x-auto">
                     <table className="w-full min-w-[640px]">
-                        <thead>
-                            <tr className="border-b border-gray-100 bg-gray-50/50">
+                        <thead className="sticky top-0 z-10 bg-gray-50/95 backdrop-blur-sm">
+                            <tr className="border-b border-gray-100">
                                 <th className="w-10 px-4 py-3" />
-                                <th className="text-left px-4 py-3 text-[11px] font-semibold text-gray-500 uppercase tracking-wider">
-                                    Company / Job Title
-                                </th>
-                                <th className="text-left px-4 py-3 text-[11px] font-semibold text-gray-500 uppercase tracking-wider">
-                                    Department
-                                </th>
-                                <th className="text-left px-4 py-3 text-[11px] font-semibold text-gray-500 uppercase tracking-wider">
-                                    Location
-                                </th>
-                                <th className="text-left px-4 py-3 text-[11px] font-semibold text-gray-500 uppercase tracking-wider">
-                                    Type
-                                </th>
-                                <th className="text-left px-4 py-3 text-[11px] font-semibold text-gray-500 uppercase tracking-wider">
-                                    Status
-                                </th>
-                                <th className="text-left px-4 py-3 text-[11px] font-semibold text-gray-500 uppercase tracking-wider">
-                                    Date Posted
-                                </th>
-                                <th className="text-left px-4 py-3 text-[11px] font-semibold text-gray-500 uppercase tracking-wider">
-                                    Hiring Manager
-                                </th>
-                                <th className="text-left px-4 py-3 text-[11px] font-semibold text-gray-500 uppercase tracking-wider">
-                                    Applicants
-                                </th>
-                                <th className="text-right px-4 py-3 text-[11px] font-semibold text-gray-500 uppercase tracking-wider">
-                                    Actions
-                                </th>
+                                <th className={cn('text-left', JOB_TH)}>Company / Job Title</th>
+                                <th className={cn('text-left', JOB_TH)}>Department</th>
+                                <th className={cn('text-left', JOB_TH)}>Location</th>
+                                <th className={cn('text-left', JOB_TH)}>Type</th>
+                                <th className={cn('text-left', JOB_TH)}>Status</th>
+                                <th className={cn('text-left', JOB_TH)}>Date Posted</th>
+                                <th className={cn('text-left', JOB_TH)}>Hiring Manager</th>
+                                <th className={cn('text-left', JOB_TH)}>Applicants</th>
+                                <th className={cn('text-right', JOB_TH)}>Actions</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -863,9 +849,9 @@ export default function JobsPage() {
                                                         </div>
                                                         <div>
                                                             <span className="font-medium text-gray-900 block">{companyName}</span>
-                                                            {firstJob.client_job_designation || firstJob.market_job_designation ? (
+                                                            {firstJob.client_job_designation || firstJob.industry_designation ? (
                                                                 <span className="text-xs text-gray-500">
-                                                                    {firstJob.client_job_designation ?? firstJob.market_job_designation}
+                                                                    {firstJob.client_job_designation ?? firstJob.industry_designation}
                                                                 </span>
                                                             ) : null}
                                                         </div>
@@ -916,7 +902,7 @@ export default function JobsPage() {
                                                                 </div>
                                                             ) : (
                                                                 <span className="text-sm text-gray-700">
-                                                                    {job.client_job_designation ?? job.market_job_designation ?? '—'}
+                                                                    {job.client_job_designation ?? job.industry_designation ?? '—'}
                                                                 </span>
                                                             )}
                                                         </td>
@@ -1095,7 +1081,7 @@ export default function JobsPage() {
                                         >
                                             <div>
                                                 <span className="font-medium text-gray-900 block">
-                                                    {job.client_job_designation ?? job.market_job_designation ?? 'Untitled'}
+                                                    {job.client_job_designation ?? job.industry_designation ?? 'Untitled'}
                                                 </span>
                                                 <span className="text-xs text-gray-500">
                                                     {job.lead?.company_name ?? '—'} · {job.job_location ?? '—'}

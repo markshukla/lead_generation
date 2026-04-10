@@ -113,7 +113,7 @@ export default function JobDetailPage() {
                         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
                             <div>
                                 <h1 className="text-2xl font-bold text-gray-900 tracking-tight">
-                                    {job.client_job_designation ?? job.market_job_designation ?? 'Job'}
+                                    {job.client_job_designation ?? job.industry_designation ?? 'Job'}
                                 </h1>
                                 <p className="mt-1 text-gray-500 flex items-center gap-2">
                                     <Building2 className="h-4 w-4" />

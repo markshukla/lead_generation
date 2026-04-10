@@ -33,7 +33,7 @@ class JobDescriptionListSerializer(serializers.ModelSerializer):
         model = JobDescription
         fields = [
             "id", "lead_id", "lead",
-            "client_job_id", "client_job_designation", "market_job_designation",
+            "client_job_id", "client_job_designation", "industry_designation",
             "salary_min", "salary_max", "salary_currency",
             "experience_min", "experience_max",
             "job_location", "job_type", "status", "jd_description",
@@ -78,7 +78,7 @@ class JobDescriptionCreateUpdateSerializer(serializers.ModelSerializer):
         model = JobDescription
         fields = [
             "lead",
-            "client_job_id", "client_job_designation", "market_job_designation",
+            "client_job_id", "client_job_designation", "industry_designation",
             "salary_min", "salary_max", "salary_currency",
             "experience_min", "experience_max",
             "job_location", "job_type", "status", "jd_description",
