@@ -25,6 +25,12 @@ export const API_ROUTES = {
     candidates: {
         list: '/candidates/candidates/',
         detail: (id: string | number) => `/candidates/candidates/${id}/`,
+        suggest: '/candidates/candidates/suggest/',
+        export: '/candidates/candidates/export/',
+    },
+    notes: {
+        list: '/notes/notes/',
+        detail: (id: string | number) => `/notes/notes/${id}/`,
     },
     jobs: {
         list: '/jobs/job-descriptions/',

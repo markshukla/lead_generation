@@ -9,11 +9,11 @@ Three-tier serializer strategy:
 
 from rest_framework import serializers
 from rest_framework.fields import empty
+from apps.candidates import candidate_validation
 from apps.candidates.models import Candidate
 from apps.candidates import selectors as candidate_selectors
 from core.s3_helper import build_private_file_url
 from core.serializers import UserMiniSerializer
-from core.validations import validate_non_negative
 
 
 # ---------------------------------------------------------------------------
@@ -201,12 +201,21 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
     # Field-level validation
     # ------------------------------------------------------------------
 
+    def validate_full_name(self, value: str) -> str:
+        try:
+            return candidate_validation.validate_full_name(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
     def validate_primary_email(self, value: str) -> str:
         """
-        Enforce uniqueness only among ACTIVE candidates.
-        Duplicate emails are allowed if the previous record was soft-deleted.
+        Format, then uniqueness among active candidates (soft-deleted duplicates allowed).
         """
-        email = (value or "").strip().lower()
+        try:
+            email = candidate_validation.validate_primary_email_format(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
         exclude_pk = self.instance.pk if self.instance else None
         if candidate_selectors.candidate_primary_email_exists(
             email=email,
@@ -218,34 +227,85 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
 
         return email
 
+    def validate_phone(self, value):
+        try:
+            return candidate_validation.validate_phone_optional(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
+    def validate_linkedin_url(self, value):
+        if value in (None, ""):
+            return None
+        try:
+            return candidate_validation.normalize_optional_http_url(value)
+        except ValueError:
+            raise serializers.ValidationError(
+                "Enter a valid LinkedIn URL (e.g. https://…), or leave blank."
+            ) from None
+
+    def validate_github_url(self, value):
+        if value in (None, ""):
+            return None
+        try:
+            return candidate_validation.normalize_optional_http_url(value)
+        except ValueError:
+            raise serializers.ValidationError(
+                "Enter a valid GitHub URL (e.g. https://…), or leave blank."
+            ) from None
+
+    def validate_portfolio_url(self, value):
+        if value in (None, ""):
+            return None
+        try:
+            return candidate_validation.normalize_optional_http_url(value)
+        except ValueError:
+            raise serializers.ValidationError(
+                "Enter a valid portfolio URL (e.g. https://…), or leave blank."
+            ) from None
+
     def validate_years_of_experience(self, value):
-        return validate_non_negative(value, "Years of experience")
+        try:
+            return candidate_validation.validate_years_of_experience_optional(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
 
     def validate_expected_ctc(self, value):
-        return validate_non_negative(value, "Expected CTC")
+        try:
+            return candidate_validation.validate_money_optional(value, "Expected CTC")
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
 
     def validate_current_ctc(self, value):
-        return validate_non_negative(value, "Current CTC")
+        try:
+            return candidate_validation.validate_money_optional(value, "Current CTC")
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
+    def validate_notes(self, value):
+        try:
+            return candidate_validation.validate_notes_optional(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
 
     # ------------------------------------------------------------------
     # Cross-field validation
     # ------------------------------------------------------------------
 
     def validate(self, attrs):
-        primary   = (
+        primary = candidate_validation.normalize_primary_email(
             attrs.get("primary_email")
             or getattr(self.instance, "primary_email", "")
             or ""
-        ).strip().lower()
+        )
 
         secondary = attrs.get("secondary_emails")
         if secondary is not None:
-            cleaned, seen = [], set()
-            for email in secondary:
-                e = (email or "").strip().lower()
-                if e and e != primary and e not in seen:
-                    seen.add(e)
-                    cleaned.append(e)
-            attrs["secondary_emails"] = cleaned
+            try:
+                attrs["secondary_emails"] = candidate_validation.validate_secondary_emails_list(
+                    secondary,
+                    primary,
+                )
+            except ValueError as exc:
+                raise serializers.ValidationError({"secondary_emails": str(exc)}) from exc
 
         return attrs

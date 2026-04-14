@@ -75,6 +75,7 @@ export default function CandidateContactPage() {
                 initialTab="email"
                 onClose={() => router.push('/candidates')}
                 onViewCandidate={() => router.push(`/candidates?edit=${candidate.id}`)}
+                onCandidateUpdated={setCandidate}
             />
         </div>
     );

@@ -1,14 +1,26 @@
 'use client';
 
-import { useState, useEffect, Suspense, type ReactNode } from 'react';
+import { useState, useEffect, Suspense, useCallback, useRef, type ReactNode } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
     Search, Filter, Download, Eye, FileEdit, Trash2, Mail, Check,
-    X, ChevronLeft, ChevronRight, Plus, Loader2, Upload, FileText, ScrollText
+    X, ChevronDown, ChevronUp, Plus, Loader2, Upload, FileText, ScrollText
 } from 'lucide-react';
-import { candidateService, Candidate, CreateCandidatePayload } from '@/modules/candidates/services/candidateService';
+import {
+    candidateService,
+    Candidate,
+    CreateCandidatePayload,
+    type CandidateListQueryParams,
+} from '@/modules/candidates/services/candidateService';
+import { AutosuggestFilterInput } from '@/modules/candidates/components/AutosuggestFilterInput';
 import { ContactCandidatePanel, type ContactPanelTab } from '@/modules/candidates/components/ContactCandidatePanel';
-import { getApiError } from '@/lib/apiUtils';
+import { extractValidationFieldErrors, getApiError } from '@/lib/apiUtils';
+import {
+    isValidEmail,
+    validateCandidateForm,
+    validateCandidateFormField,
+    type CandidateFormFieldKey,
+} from '@/modules/candidates/validation/candidateValidation';
 import { cn } from '@/lib/utils';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -271,6 +283,158 @@ function CandidateDocumentSlot({
     );
 }
 
+/** Resume upload in Add/Edit candidate modal header — hidden input + styled surface (no native file widget in the chrome). */
+function AddCandidateModalResumeCard({
+    file,
+    onFileChange,
+    savedUrl,
+    stripSaved,
+    onStripSaved,
+    onCancelStrip,
+    error,
+    inputKey,
+}: {
+    file: File | null;
+    onFileChange: (f: File | null) => void;
+    savedUrl?: string | null;
+    stripSaved: boolean;
+    onStripSaved: () => void;
+    /** Undo “remove on save” without closing the modal. */
+    onCancelStrip?: () => void;
+    error?: string;
+    inputKey: number;
+}) {
+    const inputRef = useRef<HTMLInputElement>(null);
+    const hasSavedShowing = Boolean(savedUrl && !stripSaved);
+    const canPreview = Boolean(file || hasSavedShowing);
+    const displayName = file?.name ?? (hasSavedShowing ? (savedUrl?.split('/').pop() || 'Saved resume') : null);
+    const hasAttachment = Boolean(file || hasSavedShowing);
+    const subtitle =
+        stripSaved && savedUrl
+            ? 'Marked for removal on save — attach a file to replace.'
+            : displayName ?? 'PDF, Word — attach a file';
+
+    const handlePreview = () => {
+        if (file) {
+            const u = URL.createObjectURL(file);
+            const opened = window.open(u, '_blank', 'noopener,noreferrer');
+            if (!opened) URL.revokeObjectURL(u);
+            return;
+        }
+        if (savedUrl && !stripSaved) {
+            openSavedDocumentInNewTab(resolveMediaUrl(savedUrl));
+        }
+    };
+
+    const handleRemove = () => {
+        if (file) {
+            onFileChange(null);
+            return;
+        }
+        if (hasSavedShowing) onStripSaved();
+    };
+
+    return (
+        <div className="w-full min-w-0 sm:w-[min(100%,17.5rem)] shrink-0">
+            <div
+                className={cn(
+                    'rounded-xl border p-3 shadow-sm transition-colors',
+                    error
+                        ? 'border-red-200 bg-red-50/40'
+                        : 'border-gray-200/90 bg-gradient-to-b from-gray-50/90 to-white'
+                )}
+            >
+                <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-purple-100 text-purple-700">
+                            <FileText className="h-4 w-4" aria-hidden />
+                        </span>
+                        <div className="min-w-0">
+                            <p className="text-xs font-semibold text-gray-900">Resume</p>
+                            <p
+                                className={cn(
+                                    'text-[11px] leading-snug truncate',
+                                    stripSaved && savedUrl ? 'text-amber-700/90' : 'text-gray-500'
+                                )}
+                                title={subtitle}
+                            >
+                                {subtitle}
+                            </p>
+                        </div>
+                    </div>
+                    {stripSaved && savedUrl ? (
+                        <span className="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800">
+                            Removing
+                        </span>
+                    ) : hasAttachment ? (
+                        <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
+                            Attached
+                        </span>
+                    ) : null}
+                </div>
+
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                    <input
+                        key={inputKey}
+                        ref={inputRef}
+                        type="file"
+                        accept={DOC_ACCEPT}
+                        className="sr-only"
+                        onChange={(e) => {
+                            onFileChange(e.target.files?.[0] ?? null);
+                            e.target.value = '';
+                        }}
+                    />
+                    <button
+                        type="button"
+                        onClick={() => inputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-purple-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-purple-700 shadow-sm hover:bg-purple-50/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-1"
+                    >
+                        <Upload className="h-3.5 w-3.5" aria-hidden />
+                        {hasAttachment ? 'Replace' : 'Attach file'}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={handlePreview}
+                        disabled={!canPreview}
+                        title="Preview"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-600 shadow-sm hover:bg-gray-50 disabled:pointer-events-none disabled:opacity-35 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-1"
+                    >
+                        <Eye className="h-4 w-4" aria-hidden />
+                        <span className="sr-only">Preview resume</span>
+                    </button>
+                    {(file || hasSavedShowing) && (
+                        <button
+                            type="button"
+                            onClick={handleRemove}
+                            title="Remove"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-100 bg-white text-red-600 shadow-sm hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:ring-offset-1"
+                        >
+                            <Trash2 className="h-4 w-4" aria-hidden />
+                            <span className="sr-only">Remove resume</span>
+                        </button>
+                    )}
+                </div>
+            </div>
+            {stripSaved && savedUrl && (
+                <div className="mt-1.5 flex flex-col gap-1">
+                    <p className="text-[11px] text-amber-800">Saved resume will be removed when you save.</p>
+                    {onCancelStrip && (
+                        <button
+                            type="button"
+                            onClick={onCancelStrip}
+                            className="self-start text-[11px] font-semibold text-purple-700 hover:text-purple-900 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded"
+                        >
+                            Keep saved resume
+                        </button>
+                    )}
+                </div>
+            )}
+            {error && <p className="mt-1.5 text-xs font-medium text-red-600">{error}</p>}
+        </div>
+    );
+}
+
 function SectionTitle({ title }: { title: string }) {
     return <h3 className="text-xs font-bold text-purple-700 uppercase tracking-wider mb-3 pb-1 border-b border-purple-100">{title}</h3>;
 }
@@ -474,16 +638,34 @@ function AddCandidateModal({ onClose, onSuccess, initialData }: { onClose: () =>
         setErrors(p => ({ ...p, [k]: '' }));
     };
 
+    const blurValidate = (field: CandidateFormFieldKey) => {
+        const msg = validateCandidateFormField(field, form, secondaryEmailInput);
+        setErrors((p) => ({ ...p, [field]: msg ?? '' }));
+    };
+
     const addSkill = () => {
         const v = skillInput.trim();
         if (v && !form.skills?.includes(v)) { upd('skills', [...(form.skills || []), v]); setSkillInput(''); }
     };
     const addSecondaryEmail = () => {
-        const v = secondaryEmailInput.trim().toLowerCase();
-        if (v && !form.secondary_emails?.includes(v) && v !== form.primary_email?.trim().toLowerCase()) {
-            upd('secondary_emails', [...(form.secondary_emails || []), v]);
-            setSecondaryEmailInput('');
+        const raw = secondaryEmailInput.trim();
+        const v = raw.toLowerCase();
+        if (!raw) return;
+        if (!isValidEmail(raw)) {
+            setErrors((p) => ({ ...p, secondary_email_input: 'Enter a valid email address (e.g. name@example.com).' }));
+            return;
         }
+        setErrors((p) => ({ ...p, secondary_email_input: '' }));
+        if (form.secondary_emails?.includes(v)) {
+            setErrors((p) => ({ ...p, secondary_email_input: 'This email is already listed.' }));
+            return;
+        }
+        if (v === form.primary_email?.trim().toLowerCase()) {
+            setErrors((p) => ({ ...p, secondary_email_input: 'This matches the primary email.' }));
+            return;
+        }
+        upd('secondary_emails', [...(form.secondary_emails || []), v]);
+        setSecondaryEmailInput('');
     };
     const addTag = () => {
         const v = tagInput.trim();
@@ -492,10 +674,11 @@ function AddCandidateModal({ onClose, onSuccess, initialData }: { onClose: () =>
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        const errs: Record<string, string> = {};
-        if (!form.full_name.trim()) errs.full_name = 'Required';
-        if (!form.primary_email.trim()) errs.primary_email = 'Required';
-        if (Object.keys(errs).length) { setErrors(errs); return; }
+        const errs = validateCandidateForm(form, secondaryEmailInput);
+        if (Object.keys(errs).length) {
+            setErrors(errs as Record<string, string>);
+            return;
+        }
         setSubmitting(true);
         try {
             const files =
@@ -524,22 +707,11 @@ function AddCandidateModal({ onClose, onSuccess, initialData }: { onClose: () =>
             onClose();
         } catch (err) {
             const data = (err as { response?: { data?: unknown } })?.response?.data;
-            if (data && typeof data === 'object') {
-                const obj = data as Record<string, unknown>;
-                const apiErrs: Record<string, string> = {};
-                if (obj.error && typeof obj.error === 'object') {
-                    const msg = (obj.error as Record<string, unknown>).message;
-                    if (typeof msg === 'string') apiErrs.general = msg;
-                }
-                Object.entries(obj).forEach(([k, v]) => {
-                    if (k === 'error') return;
-                    apiErrs[k] = Array.isArray(v) ? String(v[0]) : String(v);
-                });
-                if (Object.keys(apiErrs).length === 0) apiErrs.general = getApiError(err);
-                setErrors(apiErrs);
-            } else {
-                setErrors({ general: getApiError(err) || 'Failed to save candidate.' });
+            const apiErrs: Record<string, string> = extractValidationFieldErrors(data);
+            if (Object.keys(apiErrs).length === 0) {
+                apiErrs.general = getApiError(err) || 'Failed to save candidate.';
             }
+            setErrors(apiErrs);
         } finally {
             setSubmitting(false);
         }
@@ -550,18 +722,46 @@ function AddCandidateModal({ onClose, onSuccess, initialData }: { onClose: () =>
             <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col" onClick={e => e.stopPropagation()}>
 
                 {/* Header */}
-                <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 shrink-0">
-                    <div>
-                        <h2 className="text-lg font-bold text-gray-900">{initialData ? 'Edit Candidate' : 'Add New Candidate'}</h2>
-                        <p className="text-sm text-gray-400">{initialData ? 'Update the candidate profile details' : 'Fill in the details to create a candidate profile'}</p>
-                    </div>
-                    <button onClick={onClose} className="p-2 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition">
-                        <X className="w-5 h-5" />
+                <div className="relative shrink-0 border-b border-gray-100 px-6 pb-5 pt-5 sm:pt-6">
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="absolute right-4 top-4 rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2"
+                        aria-label="Close"
+                    >
+                        <X className="h-5 w-5" />
                     </button>
+                    <div className="flex flex-col gap-4 pr-10 sm:flex-row sm:items-start sm:justify-between sm:gap-6 sm:pr-12">
+                        <div className="min-w-0 flex-1">
+                            <h2 className="text-lg font-bold tracking-tight text-gray-900">
+                                {initialData ? 'Edit Candidate' : 'Add New Candidate'}
+                            </h2>
+                            <p className="mt-1 text-sm leading-relaxed text-gray-500">
+                                {initialData
+                                    ? 'Update the candidate profile details'
+                                    : 'Fill in the details to create a candidate profile'}
+                            </p>
+                        </div>
+                        <AddCandidateModalResumeCard
+                            file={resumeFile}
+                            onFileChange={(f) => {
+                                setResumeFile(f);
+                                if (f) setStripExistingResume(false);
+                                if (!f) setResumeInputKey((k) => k + 1);
+                                setErrors((p) => ({ ...p, resume: '' }));
+                            }}
+                            savedUrl={detailDocUrls.resume ?? initialData?.resume}
+                            stripSaved={stripExistingResume}
+                            onStripSaved={() => setStripExistingResume(true)}
+                            onCancelStrip={() => setStripExistingResume(false)}
+                            error={errors.resume}
+                            inputKey={resumeInputKey}
+                        />
+                    </div>
                 </div>
 
                 {/* Body */}
-                <form onSubmit={handleSubmit} className="overflow-y-auto px-6 py-5 space-y-6 flex-1">
+                <form id="add-candidate-form" noValidate onSubmit={handleSubmit} className="overflow-y-auto px-6 py-5 space-y-6 flex-1">
                     {errors.general && <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-600">{errors.general}</div>}
                     {loadingDetail && <div className="p-3 bg-purple-50 border border-purple-100 rounded-lg text-sm text-purple-700">Loading full candidate details...</div>}
 
@@ -572,18 +772,19 @@ function AddCandidateModal({ onClose, onSuccess, initialData }: { onClose: () =>
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
                                     <label className={LC}>Full Name <span className="text-red-500">*</span></label>
-                                    <input type="text" value={form.full_name} onChange={e => upd('full_name', e.target.value)} placeholder="e.g. Olivia Chen" className={errors.full_name ? IC_ERR : IC} />
+                                    <input type="text" value={form.full_name} onChange={e => upd('full_name', e.target.value)} onBlur={() => blurValidate('full_name')} placeholder="e.g. Olivia Chen" className={errors.full_name ? IC_ERR : IC} />
                                     {errors.full_name && <p className="text-xs text-red-500 mt-0.5">{errors.full_name}</p>}
                                 </div>
                                 <div>
                                     <label className={LC}>Email Address <span className="text-red-500">*</span></label>
-                                    <input type="email" value={form.primary_email} onChange={e => upd('primary_email', e.target.value)} placeholder="e.g. olivia@gmail.com" className={errors.primary_email ? IC_ERR : IC} />
+                                    <input type="email" value={form.primary_email} onChange={e => upd('primary_email', e.target.value)} onBlur={() => blurValidate('primary_email')} placeholder="e.g. olivia@gmail.com" className={errors.primary_email ? IC_ERR : IC} />
                                     {errors.primary_email && <p className="text-xs text-red-500 mt-0.5">{errors.primary_email}</p>}
                                 </div>
                             </div>
                             <div>
                                 <label className={LC}>Phone</label>
-                                <input type="tel" value={form.phone || ''} onChange={e => upd('phone', e.target.value)} placeholder="+91 98765 43210" className={IC} />
+                                <input type="tel" value={form.phone || ''} onChange={e => upd('phone', e.target.value)} onBlur={() => blurValidate('phone')} placeholder="+91 98765 43210" className={errors.phone ? IC_ERR : IC} />
+                                {errors.phone && <p className="text-xs text-red-500 mt-0.5">{errors.phone}</p>}
                             </div>
                             <div>
                                 <label className={LC}>Secondary Emails</label>
@@ -591,18 +792,25 @@ function AddCandidateModal({ onClose, onSuccess, initialData }: { onClose: () =>
                                     <input
                                         type="email"
                                         value={secondaryEmailInput}
-                                        onChange={e => setSecondaryEmailInput(e.target.value)}
+                                        onChange={e => {
+                                            setSecondaryEmailInput(e.target.value);
+                                            setErrors((p) => ({ ...p, secondary_email_input: '' }));
+                                        }}
                                         onKeyDown={e => {
                                             if (e.key === 'Enter') {
                                                 e.preventDefault();
                                                 addSecondaryEmail();
                                             }
                                         }}
+                                        onBlur={() => blurValidate('secondary_email_input')}
                                         placeholder="e.g. altmail@gmail.com  (press Enter)"
-                                        className={IC}
+                                        className={errors.secondary_email_input ? IC_ERR : IC}
                                     />
                                     <button type="button" onClick={addSecondaryEmail} className="px-3 py-2 bg-gray-600 text-white text-sm rounded-lg hover:bg-gray-700 transition shrink-0">Add</button>
                                 </div>
+                                {(errors.secondary_email_input || errors.secondary_emails) && (
+                                    <p className="text-xs text-red-500 mt-0.5">{errors.secondary_email_input || errors.secondary_emails}</p>
+                                )}
                                 {(form.secondary_emails?.length ?? 0) > 0 && (
                                     <div className="flex flex-wrap gap-1.5 mt-2">
                                         {form.secondary_emails!.map((email) => (
@@ -626,40 +834,48 @@ function AddCandidateModal({ onClose, onSuccess, initialData }: { onClose: () =>
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
                                     <label className={LC}>Current Title</label>
-                                    <input type="text" value={form.current_title || ''} onChange={e => upd('current_title', e.target.value)} placeholder="e.g. Software Engineer" className={IC} />
+                                    <input type="text" value={form.current_title || ''} onChange={e => upd('current_title', e.target.value)} placeholder="e.g. Software Engineer" className={errors.current_title ? IC_ERR : IC} />
+                                    {errors.current_title && <p className="text-xs text-red-500 mt-0.5">{errors.current_title}</p>}
                                 </div>
                                 <div>
                                     <label className={LC}>Current Company</label>
-                                    <input type="text" value={form.current_company || ''} onChange={e => upd('current_company', e.target.value)} placeholder="e.g. Google" className={IC} />
+                                    <input type="text" value={form.current_company || ''} onChange={e => upd('current_company', e.target.value)} placeholder="e.g. Google" className={errors.current_company ? IC_ERR : IC} />
+                                    {errors.current_company && <p className="text-xs text-red-500 mt-0.5">{errors.current_company}</p>}
                                 </div>
                             </div>
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
                                     <label className={LC}>Current Designation</label>
-                                    <input type="text" value={form.current_designation || ''} onChange={e => upd('current_designation', e.target.value)} placeholder="e.g. Senior Engineer" className={IC} />
+                                    <input type="text" value={form.current_designation || ''} onChange={e => upd('current_designation', e.target.value)} placeholder="e.g. Senior Engineer" className={errors.current_designation ? IC_ERR : IC} />
+                                    {errors.current_designation && <p className="text-xs text-red-500 mt-0.5">{errors.current_designation}</p>}
                                 </div>
                                 <div>
                                     <label className={LC}>Applying For</label>
-                                    <input type="text" value={form.designation_applied_for || ''} onChange={e => upd('designation_applied_for', e.target.value)} placeholder="e.g. Backend Lead" className={IC} />
+                                    <input type="text" value={form.designation_applied_for || ''} onChange={e => upd('designation_applied_for', e.target.value)} placeholder="e.g. Backend Lead" className={errors.designation_applied_for ? IC_ERR : IC} />
+                                    {errors.designation_applied_for && <p className="text-xs text-red-500 mt-0.5">{errors.designation_applied_for}</p>}
                                 </div>
                             </div>
                             <div>
                                 <label className={LC}>Industry designation</label>
-                                <input type="text" value={form.industry_designation || ''} onChange={e => upd('industry_designation', e.target.value)} placeholder="e.g. Senior Software Engineer" className={IC} />
+                                <input type="text" value={form.industry_designation || ''} onChange={e => upd('industry_designation', e.target.value)} placeholder="e.g. Senior Software Engineer" className={errors.industry_designation ? IC_ERR : IC} />
+                                {errors.industry_designation && <p className="text-xs text-red-500 mt-0.5">{errors.industry_designation}</p>}
                             </div>
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
                                     <label className={LC}>Current Location</label>
-                                    <input type="text" value={form.current_location || ''} onChange={e => upd('current_location', e.target.value)} placeholder="e.g. Mumbai, India" className={IC} />
+                                    <input type="text" value={form.current_location || ''} onChange={e => upd('current_location', e.target.value)} placeholder="e.g. Mumbai, India" className={errors.current_location ? IC_ERR : IC} />
+                                    {errors.current_location && <p className="text-xs text-red-500 mt-0.5">{errors.current_location}</p>}
                                 </div>
                                 <div>
                                     <label className={LC}>Preferred Location</label>
-                                    <input type="text" value={form.preferred_location || ''} onChange={e => upd('preferred_location', e.target.value)} placeholder="e.g. Bangalore" className={IC} />
+                                    <input type="text" value={form.preferred_location || ''} onChange={e => upd('preferred_location', e.target.value)} placeholder="e.g. Bangalore" className={errors.preferred_location ? IC_ERR : IC} />
+                                    {errors.preferred_location && <p className="text-xs text-red-500 mt-0.5">{errors.preferred_location}</p>}
                                 </div>
                             </div>
                             <div>
                                 <label className={LC}>Years of Experience</label>
-                                <input type="number" min={0} step={0.5} value={form.years_of_experience ?? ''} onChange={e => upd('years_of_experience', e.target.value ? Number(e.target.value) : undefined)} placeholder="e.g. 3.5" className={IC} />
+                                <input type="number" min={0} step={0.5} value={form.years_of_experience ?? ''} onChange={e => upd('years_of_experience', e.target.value ? Number(e.target.value) : undefined)} onBlur={() => blurValidate('years_of_experience')} placeholder="e.g. 3.5" className={errors.years_of_experience ? IC_ERR : IC} />
+                                {errors.years_of_experience && <p className="text-xs text-red-500 mt-0.5">{errors.years_of_experience}</p>}
                             </div>
                         </div>
                     </div>
@@ -667,27 +883,7 @@ function AddCandidateModal({ onClose, onSuccess, initialData }: { onClose: () =>
                     {/* Documents */}
                     <div>
                         <SectionTitle title="Documents" />
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <CandidateDocumentSlot
-                                label={
-                                    <>
-                                        <Upload className="w-3.5 h-3.5 text-purple-600" aria-hidden />
-                                        Resume
-                                    </>
-                                }
-                                file={resumeFile}
-                                onFileChange={(f) => {
-                                    setResumeFile(f);
-                                    if (f) setStripExistingResume(false);
-                                    if (!f) setResumeInputKey((k) => k + 1);
-                                    setErrors((p) => ({ ...p, resume: '' }));
-                                }}
-                                savedUrl={detailDocUrls.resume ?? initialData?.resume}
-                                stripSaved={stripExistingResume}
-                                onStripSaved={() => setStripExistingResume(true)}
-                                error={errors.resume}
-                                inputKey={resumeInputKey}
-                            />
+                        <div className="grid grid-cols-1 gap-4 max-w-md">
                             <CandidateDocumentSlot
                                 label={
                                     <>
@@ -723,15 +919,18 @@ function AddCandidateModal({ onClose, onSuccess, initialData }: { onClose: () =>
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                             <div>
                                 <label className={LC}>Current CTC (Annual)</label>
-                                <input type="number" min={0} value={form.current_ctc ?? ''} onChange={e => upd('current_ctc', e.target.value ? Number(e.target.value) : undefined)} placeholder="e.g. 800000" className={IC} />
+                                <input type="number" min={0} value={form.current_ctc ?? ''} onChange={e => upd('current_ctc', e.target.value ? Number(e.target.value) : undefined)} onBlur={() => blurValidate('current_ctc')} placeholder="e.g. 800000" className={errors.current_ctc ? IC_ERR : IC} />
+                                {errors.current_ctc && <p className="text-xs text-red-500 mt-0.5">{errors.current_ctc}</p>}
                             </div>
                             <div>
                                 <label className={LC}>Expected CTC (Annual)</label>
-                                <input type="number" min={0} value={form.expected_ctc ?? ''} onChange={e => upd('expected_ctc', e.target.value ? Number(e.target.value) : undefined)} placeholder="e.g. 1000000" className={IC} />
+                                <input type="number" min={0} value={form.expected_ctc ?? ''} onChange={e => upd('expected_ctc', e.target.value ? Number(e.target.value) : undefined)} onBlur={() => blurValidate('expected_ctc')} placeholder="e.g. 1000000" className={errors.expected_ctc ? IC_ERR : IC} />
+                                {errors.expected_ctc && <p className="text-xs text-red-500 mt-0.5">{errors.expected_ctc}</p>}
                             </div>
                             <div>
                                 <label className={LC}>Notice Period</label>
-                                <input type="text" value={form.notice_period || ''} onChange={e => upd('notice_period', e.target.value)} placeholder="e.g. 30 Days" className={IC} />
+                                <input type="text" value={form.notice_period || ''} onChange={e => upd('notice_period', e.target.value)} placeholder="e.g. 30 Days" className={errors.notice_period ? IC_ERR : IC} />
+                                {errors.notice_period && <p className="text-xs text-red-500 mt-0.5">{errors.notice_period}</p>}
                             </div>
                             <div>
                                 <label className={LC}>Expected joining</label>
@@ -739,8 +938,10 @@ function AddCandidateModal({ onClose, onSuccess, initialData }: { onClose: () =>
                                     type="date"
                                     value={form.expected_joining ? String(form.expected_joining).slice(0, 10) : ''}
                                     onChange={(e) => upd('expected_joining', e.target.value ? e.target.value : undefined)}
-                                    className={IC}
+                                    onBlur={() => blurValidate('expected_joining')}
+                                    className={errors.expected_joining ? IC_ERR : IC}
                                 />
+                                {errors.expected_joining && <p className="text-xs text-red-500 mt-0.5">{errors.expected_joining}</p>}
                             </div>
                         </div>
                     </div>
@@ -751,16 +952,19 @@ function AddCandidateModal({ onClose, onSuccess, initialData }: { onClose: () =>
                         <div className="space-y-3">
                             <div>
                                 <label className={LC}>LinkedIn URL</label>
-                                <input type="url" value={form.linkedin_url || ''} onChange={e => upd('linkedin_url', e.target.value)} placeholder="https://linkedin.com/in/..." className={IC} />
+                                <input type="url" value={form.linkedin_url || ''} onChange={e => upd('linkedin_url', e.target.value)} onBlur={() => blurValidate('linkedin_url')} placeholder="https://linkedin.com/in/..." className={errors.linkedin_url ? IC_ERR : IC} />
+                                {errors.linkedin_url && <p className="text-xs text-red-500 mt-0.5">{errors.linkedin_url}</p>}
                             </div>
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
                                     <label className={LC}>GitHub URL</label>
-                                    <input type="url" value={form.github_url || ''} onChange={e => upd('github_url', e.target.value)} placeholder="https://github.com/..." className={IC} />
+                                    <input type="url" value={form.github_url || ''} onChange={e => upd('github_url', e.target.value)} onBlur={() => blurValidate('github_url')} placeholder="https://github.com/..." className={errors.github_url ? IC_ERR : IC} />
+                                    {errors.github_url && <p className="text-xs text-red-500 mt-0.5">{errors.github_url}</p>}
                                 </div>
                                 <div>
                                     <label className={LC}>Portfolio URL</label>
-                                    <input type="url" value={form.portfolio_url || ''} onChange={e => upd('portfolio_url', e.target.value)} placeholder="https://portfolio.com" className={IC} />
+                                    <input type="url" value={form.portfolio_url || ''} onChange={e => upd('portfolio_url', e.target.value)} onBlur={() => blurValidate('portfolio_url')} placeholder="https://portfolio.com" className={errors.portfolio_url ? IC_ERR : IC} />
+                                    {errors.portfolio_url && <p className="text-xs text-red-500 mt-0.5">{errors.portfolio_url}</p>}
                                 </div>
                             </div>
                         </div>
@@ -772,15 +976,17 @@ function AddCandidateModal({ onClose, onSuccess, initialData }: { onClose: () =>
                         <div className="grid grid-cols-2 gap-3">
                             <div>
                                 <label className={LC}>Status</label>
-                                <select value={form.status} onChange={e => upd('status', e.target.value)} className={IC}>
+                                <select value={form.status} onChange={e => upd('status', e.target.value)} className={errors.status ? IC_ERR : IC}>
                                     {STATUS_OPTIONS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
                                 </select>
+                                {errors.status && <p className="text-xs text-red-500 mt-0.5">{errors.status}</p>}
                             </div>
                             <div>
                                 <label className={LC}>Source</label>
-                                <select value={form.source} onChange={e => upd('source', e.target.value)} className={IC}>
+                                <select value={form.source} onChange={e => upd('source', e.target.value)} className={errors.source ? IC_ERR : IC}>
                                     {SOURCE_OPTIONS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
                                 </select>
+                                {errors.source && <p className="text-xs text-red-500 mt-0.5">{errors.source}</p>}
                             </div>
                         </div>
                     </div>
@@ -829,14 +1035,15 @@ function AddCandidateModal({ onClose, onSuccess, initialData }: { onClose: () =>
                     {/* Notes */}
                     <div>
                         <SectionTitle title="Notes" />
-                        <textarea rows={3} value={form.notes || ''} onChange={e => upd('notes', e.target.value)} placeholder="Recruiter notes, interview feedback..." className={IC + ' resize-none'} />
+                        <textarea rows={3} value={form.notes || ''} onChange={e => upd('notes', e.target.value)} onBlur={() => blurValidate('notes')} placeholder="Recruiter notes, interview feedback..." className={(errors.notes ? IC_ERR : IC) + ' resize-none'} />
+                        {errors.notes && <p className="text-xs text-red-500 mt-0.5">{errors.notes}</p>}
                     </div>
                 </form>
 
                 {/* Footer */}
                 <div className="flex gap-3 px-6 py-4 border-t border-gray-100 shrink-0 bg-white rounded-b-2xl">
                     <button type="button" onClick={onClose} className="flex-1 py-2.5 border border-gray-200 text-sm font-medium text-gray-700 rounded-lg hover:bg-gray-50 transition">Cancel</button>
-                    <button type="button" disabled={submitting || loadingDetail} onClick={handleSubmit as any} className="flex-1 py-2.5 bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold rounded-lg flex items-center justify-center gap-2 transition disabled:opacity-60">
+                    <button type="submit" form="add-candidate-form" disabled={submitting || loadingDetail} className="flex-1 py-2.5 bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold rounded-lg flex items-center justify-center gap-2 transition disabled:opacity-60">
                         {submitting ? <><Loader2 className="w-4 h-4 animate-spin" /> Saving...</> : loadingDetail ? <><Loader2 className="w-4 h-4 animate-spin" /> Loading...</> : (initialData ? <><FileEdit className="w-4 h-4" /> Save Changes</> : <><Plus className="w-4 h-4" /> Add Candidate</>)}
                     </button>
                 </div>
@@ -848,12 +1055,80 @@ function AddCandidateModal({ onClose, onSuccess, initialData }: { onClose: () =>
 // ─── Main Page ────────────────────────────────────────────────────────────────
 const STATUS_FILTERS = ['All Status', 'New', 'Contacted', 'Screening', 'Shortlisted', 'Interviewing', 'Offer', 'Hired', 'Rejected'];
 
+type CandidateTextFilters = {
+    search: string;
+    full_name: string;
+    designation: string;
+    skill: string;
+    notice_period: string;
+};
+
+type CandidateRangeFilters = {
+    years_exp_min: string;
+    years_exp_max: string;
+    current_ctc_min: string;
+    current_ctc_max: string;
+    expected_ctc_min: string;
+    expected_ctc_max: string;
+    expected_joining_from: string;
+    expected_joining_to: string;
+};
+
+function statusFilterToParam(statusFilter: string): string | undefined {
+    if (!statusFilter || statusFilter === 'All Status') return undefined;
+    return statusFilter.toLowerCase().replace(/\s+/g, '_');
+}
+
+function buildCandidateApiParams(
+    text: CandidateTextFilters,
+    range: CandidateRangeFilters,
+    statusFilter: string,
+    page: number,
+): CandidateListQueryParams {
+    const p: CandidateListQueryParams = { page };
+    const t = (s: string) => s.trim();
+    if (t(text.search)) p.search = t(text.search);
+    if (t(text.full_name)) p.full_name = t(text.full_name);
+    if (t(text.designation)) p.designation = t(text.designation);
+    if (t(text.skill)) p.skill = t(text.skill);
+    if (t(text.notice_period)) p.notice_period = t(text.notice_period);
+    if (t(range.years_exp_min)) p.years_exp_min = t(range.years_exp_min);
+    if (t(range.years_exp_max)) p.years_exp_max = t(range.years_exp_max);
+    if (t(range.current_ctc_min)) p.current_ctc_min = t(range.current_ctc_min);
+    if (t(range.current_ctc_max)) p.current_ctc_max = t(range.current_ctc_max);
+    if (t(range.expected_ctc_min)) p.expected_ctc_min = t(range.expected_ctc_min);
+    if (t(range.expected_ctc_max)) p.expected_ctc_max = t(range.expected_ctc_max);
+    if (t(range.expected_joining_from)) p.expected_joining_from = t(range.expected_joining_from).slice(0, 10);
+    if (t(range.expected_joining_to)) p.expected_joining_to = t(range.expected_joining_to).slice(0, 10);
+    const st = statusFilterToParam(statusFilter);
+    if (st) p.status = st;
+    return p;
+}
+
 function CandidatesPageInner() {
     const searchParams = useSearchParams();
     const router = useRouter();
     const [candidates, setCandidates] = useState<Candidate[]>([]);
     const [isLoading, setIsLoading] = useState(true);
-    const [searchTerm, setSearchTerm] = useState('');
+    const [textDraft, setTextDraft] = useState<CandidateTextFilters>({
+        search: '',
+        full_name: '',
+        designation: '',
+        skill: '',
+        notice_period: '',
+    });
+    const [textCommitted, setTextCommitted] = useState<CandidateTextFilters>(textDraft);
+    const [rangeFilters, setRangeFilters] = useState<CandidateRangeFilters>({
+        years_exp_min: '',
+        years_exp_max: '',
+        current_ctc_min: '',
+        current_ctc_max: '',
+        expected_ctc_min: '',
+        expected_ctc_max: '',
+        expected_joining_from: '',
+        expected_joining_to: '',
+    });
+    const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
     const [statusFilter, setStatusFilter] = useState('All Status');
     const [selectedCandidate, setSelectedCandidate] = useState<{ candidate: Candidate; initialTab: ContactPanelTab } | null>(null);
     const [showAddModal, setShowAddModal] = useState(false);
@@ -865,8 +1140,65 @@ function CandidatesPageInner() {
     const [currentPage, setCurrentPage] = useState(1);
     const [totalCount, setTotalCount] = useState(0);
     const PAGE_SIZE = 10;
+    const listAbortRef = useRef<AbortController | null>(null);
 
-    useEffect(() => { fetchCandidates(); }, []);
+    useEffect(() => {
+        const handle = window.setTimeout(() => {
+            setTextCommitted((prev) => {
+                const same =
+                    prev.search === textDraft.search &&
+                    prev.full_name === textDraft.full_name &&
+                    prev.designation === textDraft.designation &&
+                    prev.skill === textDraft.skill &&
+                    prev.notice_period === textDraft.notice_period;
+                if (!same) setCurrentPage(1);
+                return same ? prev : textDraft;
+            });
+        }, 300);
+        return () => window.clearTimeout(handle);
+    }, [textDraft]);
+
+    const loadCandidates = useCallback(async (pageOverride?: number) => {
+        listAbortRef.current?.abort();
+        const ac = new AbortController();
+        listAbortRef.current = ac;
+        setIsLoading(true);
+        const page = pageOverride ?? currentPage;
+        try {
+            const params = buildCandidateApiParams(textCommitted, rangeFilters, statusFilter, page);
+            const response = await candidateService.getCandidates(params, { signal: ac.signal });
+            let data: Candidate[] = [];
+            if (Array.isArray(response)) {
+                data = response;
+                setTotalCount(data.length);
+            } else if (
+                response &&
+                typeof response === 'object' &&
+                'results' in response &&
+                Array.isArray((response as { results: unknown }).results)
+            ) {
+                const paginated = response as { count?: number; results: Candidate[] };
+                data = paginated.results;
+                setTotalCount(paginated.count ?? data.length);
+            } else {
+                setTotalCount(0);
+            }
+            if (!ac.signal.aborted) setCandidates(data);
+        } catch (err: unknown) {
+            const cancelled =
+                err &&
+                typeof err === 'object' &&
+                (('code' in err && (err as { code?: string }).code === 'ERR_CANCELED') ||
+                    ('name' in err && (err as { name?: string }).name === 'CanceledError'));
+            if (!cancelled) console.error('Failed to fetch candidates', err);
+        } finally {
+            if (!ac.signal.aborted) setIsLoading(false);
+        }
+    }, [textCommitted, rangeFilters, statusFilter, currentPage]);
+
+    useEffect(() => {
+        void loadCandidates();
+    }, [loadCandidates]);
 
     const openCandidateEditor = (candidate: Candidate) => {
         setSelectedCandidate(null);
@@ -1020,40 +1352,12 @@ function CandidatesPageInner() {
         router.replace('/candidates', { scroll: false });
     }, [searchParams, candidates, router]);
 
-    const fetchCandidates = async () => {
-        setIsLoading(true);
-        try {
-            const response = await candidateService.getCandidates();
-            let data: Candidate[] = [];
-            if (Array.isArray(response)) {
-                data = response;
-                setTotalCount(data.length);
-            } else if (
-                response &&
-                typeof response === 'object' &&
-                'results' in response &&
-                Array.isArray((response as { results: unknown }).results)
-            ) {
-                const paginated = response as { count?: number; results: Candidate[] };
-                data = paginated.results;
-                setTotalCount(paginated.count ?? data.length);
-            } else {
-                setTotalCount(0);
-            }
-            setCandidates(data);
-        } catch (err) {
-            console.error('Failed to fetch candidates', err);
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
     const handleAddSuccess = (candidate: Candidate, isEdit?: boolean) => {
         if (isEdit) {
-             setCandidates(prev => prev.map(c => c.id === candidate.id ? { ...c, ...candidate } : c));
+            setCandidates((prev) => prev.map((c) => (c.id === candidate.id ? { ...c, ...candidate } : c)));
         } else {
-             setCandidates(prev => [candidate, ...prev]);
-             setTotalCount(c => c + 1);
+            setCurrentPage(1);
+            void loadCandidates(1);
         }
     };
 
@@ -1061,26 +1365,43 @@ function CandidatesPageInner() {
         if (!showDeleteModal || !showDeleteModal.id) return;
         try {
             await candidateService.deleteCandidate(showDeleteModal.id);
-            setCandidates(prev => prev.filter(c => c.id !== showDeleteModal.id));
-            setTotalCount(c => c - 1);
             setShowDeleteModal(null);
+            void loadCandidates();
         } catch (err) {
-            console.error("Failed to delete candidate:", err);
-            alert("Failed to delete candidate. Please try again.");
+            console.error('Failed to delete candidate:', err);
+            alert('Failed to delete candidate. Please try again.');
         }
     };
 
-    const filtered = candidates.filter(c => {
-        const matchSearch = !searchTerm ||
-            c.full_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            c.primary_email?.toLowerCase().includes(searchTerm.toLowerCase());
-        const matchStatus = statusFilter === 'All Status' ||
-            c.status?.toLowerCase() === statusFilter.toLowerCase();
-        return matchSearch && matchStatus;
-    });
+    const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+    const rangeStart = totalCount === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
+    const rangeEnd = Math.min(currentPage * PAGE_SIZE, totalCount);
 
-    const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-    const paginated = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+    const updateRange = (patch: Partial<CandidateRangeFilters>) => {
+        setRangeFilters((prev) => ({ ...prev, ...patch }));
+        setCurrentPage(1);
+    };
+
+    const handleExportCsv = async () => {
+        try {
+            const { page: _p, ...rest } = buildCandidateApiParams(
+                textCommitted,
+                rangeFilters,
+                statusFilter,
+                currentPage,
+            );
+            const blob = await candidateService.exportCandidatesCsvBlob(rest);
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'candidates_export.csv';
+            a.click();
+            URL.revokeObjectURL(url);
+        } catch (err) {
+            console.error('Export failed', err);
+            alert(getApiError(err) || 'Export failed.');
+        }
+    };
 
     const CP = 'px-4 py-3.5 whitespace-nowrap';
     const TH = 'px-4 py-3 text-[11px] font-semibold text-blue-600 uppercase tracking-wider whitespace-nowrap';
@@ -1098,14 +1419,23 @@ function CandidatesPageInner() {
                         <h1 className="text-[26px] font-bold text-[#31115F] leading-tight">Candidates</h1>
                         <p className="text-[13px] text-gray-400 mt-0.5">Manage and track all candidate applications</p>
                     </div>
-                    <button
-                        type="button"
-                        onClick={() => setShowAddModal(true)}
-                        className="inline-flex shrink-0 items-center gap-2 px-5 py-2.5 bg-[#7C3AED] hover:bg-purple-700 text-white text-sm font-semibold rounded-xl shadow-sm shadow-purple-200 transition-colors"
-                    >
-                        <Plus className="h-4 w-4" />
-                        Add Candidate
-                    </button>
+                    <div className="flex shrink-0 items-center gap-3">
+                        <button
+                            type="button"
+                            className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-gray-200 bg-blue-400 px-5 py-2.5 text-sm font-semibold text-gray-700 shadow-sm transition-colors hover:bg-gray-50"
+                        >
+                            <Upload className="h-4 w-4" />
+                            Bulk Upload
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setShowAddModal(true)}
+                            className="inline-flex shrink-0 items-center gap-2 px-5 py-2.5 bg-[#7C3AED] hover:bg-purple-700 text-white text-sm font-semibold rounded-xl shadow-sm shadow-purple-200 transition-colors"
+                        >
+                            <Plus className="h-4 w-4" />
+                            Add Candidate
+                        </button>
+                    </div>
                 </div>
 
                 {/* Card + contact drawer: same top, same height (flex stretch) */}
@@ -1119,34 +1449,166 @@ function CandidatesPageInner() {
                 >
 
                     {/* Toolbar */}
-                    <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-2 border-b border-gray-100 px-4 py-3">
-                        <div className="relative min-w-0 flex-1 basis-[min(100%,12rem)] max-w-md">
-                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400 pointer-events-none" />
-                            <input
-                                type="text"
-                                placeholder="Search by name, email, or skills..."
-                                className="w-full pl-8 pr-3 h-8 border border-gray-200 rounded-lg text-[12px] bg-gray-50 text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-400 focus:border-transparent"
-                                value={searchTerm}
-                                onChange={e => setSearchTerm(e.target.value)}
-                            />
-                        </div>
-                        <div className="relative shrink-0">
-                            <Filter className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3 w-3 text-gray-400 pointer-events-none" />
-                            <select
-                                className="appearance-none pl-7 pr-6 h-8 border border-gray-200 rounded-lg text-[12px] bg-white text-gray-600 font-medium focus:outline-none focus:ring-2 focus:ring-purple-400 cursor-pointer"
-                                value={statusFilter}
-                                onChange={e => { setStatusFilter(e.target.value); setCurrentPage(1); }}
+                    <div className="shrink-0 border-b border-gray-100 px-4 py-3">
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            <div className="relative min-w-0 flex-1 basis-[min(100%,12rem)] max-w-md">
+                                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+                                <input
+                                    type="text"
+                                    placeholder="Search name, email, company, skills…"
+                                    className="h-8 w-full rounded-lg border border-gray-200 bg-gray-50 pl-8 pr-3 text-[12px] text-gray-900 placeholder:text-gray-400 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-purple-400"
+                                    value={textDraft.search}
+                                    onChange={(e) => setTextDraft((d) => ({ ...d, search: e.target.value }))}
+                                />
+                            </div>
+                            <div className="relative shrink-0">
+                                <Filter className="pointer-events-none absolute left-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-gray-400" />
+                                <select
+                                    className="h-8 cursor-pointer appearance-none rounded-lg border border-gray-200 bg-white pl-7 pr-6 text-[12px] font-medium text-gray-600 focus:outline-none focus:ring-2 focus:ring-purple-400"
+                                    value={statusFilter}
+                                    onChange={(e) => {
+                                        setStatusFilter(e.target.value);
+                                        setCurrentPage(1);
+                                    }}
+                                >
+                                    {STATUS_FILTERS.map((s) => (
+                                        <option key={s}>{s}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setShowAdvancedFilters((v) => !v)}
+                                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-gray-200 bg-white px-2.5 text-[12px] font-medium text-gray-600 hover:bg-gray-50"
                             >
-                                {STATUS_FILTERS.map(s => <option key={s}>{s}</option>)}
-                            </select>
+                                {showAdvancedFilters ? (
+                                    <ChevronUp className="h-3.5 w-3.5" />
+                                ) : (
+                                    <ChevronDown className="h-3.5 w-3.5" />
+                                )}
+                                Filters
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => void handleExportCsv()}
+                                className="ml-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-[12px] font-medium text-gray-600 transition-colors hover:bg-gray-50"
+                            >
+                                <Download className="h-3.5 w-3.5" />
+                                Export
+                            </button>
                         </div>
-                        <button
-                            type="button"
-                            className="ml-auto inline-flex shrink-0 items-center gap-1.5 h-8 px-3 border border-gray-200 rounded-lg text-[12px] text-gray-600 bg-white hover:bg-gray-50 transition-colors font-medium"
-                        >
-                            <Download className="h-3.5 w-3.5" />
-                            Export
-                        </button>
+                        {showAdvancedFilters ? (
+                            <div className="mt-3 grid gap-3 border-t border-gray-100 pt-3 sm:grid-cols-2 lg:grid-cols-4">
+                                <AutosuggestFilterInput
+                                    field="full_name"
+                                    label="Full name"
+                                    placeholder="Name contains…"
+                                    value={textDraft.full_name}
+                                    onChange={(v) => setTextDraft((d) => ({ ...d, full_name: v }))}
+                                />
+                                <AutosuggestFilterInput
+                                    field="designation"
+                                    label="Designation / title"
+                                    placeholder="Role or title…"
+                                    value={textDraft.designation}
+                                    onChange={(v) => setTextDraft((d) => ({ ...d, designation: v }))}
+                                />
+                                <AutosuggestFilterInput
+                                    field="skill"
+                                    label="Skill"
+                                    placeholder="Skill contains…"
+                                    value={textDraft.skill}
+                                    onChange={(v) => setTextDraft((d) => ({ ...d, skill: v }))}
+                                />
+                                <AutosuggestFilterInput
+                                    field="notice_period"
+                                    label="Notice period"
+                                    placeholder="Notice…"
+                                    value={textDraft.notice_period}
+                                    onChange={(v) => setTextDraft((d) => ({ ...d, notice_period: v }))}
+                                />
+                                <div>
+                                    <span className="mb-1 block text-[11px] font-semibold text-gray-500">Years of experience</span>
+                                    <div className="flex gap-2">
+                                        <input
+                                            type="text"
+                                            inputMode="decimal"
+                                            placeholder="Min"
+                                            className="h-8 w-full min-w-0 rounded-lg border border-gray-200 bg-gray-50 px-2 text-[12px] focus:outline-none focus:ring-2 focus:ring-purple-400"
+                                            value={rangeFilters.years_exp_min}
+                                            onChange={(e) => updateRange({ years_exp_min: e.target.value })}
+                                        />
+                                        <input
+                                            type="text"
+                                            inputMode="decimal"
+                                            placeholder="Max"
+                                            className="h-8 w-full min-w-0 rounded-lg border border-gray-200 bg-gray-50 px-2 text-[12px] focus:outline-none focus:ring-2 focus:ring-purple-400"
+                                            value={rangeFilters.years_exp_max}
+                                            onChange={(e) => updateRange({ years_exp_max: e.target.value })}
+                                        />
+                                    </div>
+                                </div>
+                                <div>
+                                    <span className="mb-1 block text-[11px] font-semibold text-gray-500">Current CTC</span>
+                                    <div className="flex gap-2">
+                                        <input
+                                            type="text"
+                                            inputMode="decimal"
+                                            placeholder="Min"
+                                            className="h-8 w-full min-w-0 rounded-lg border border-gray-200 bg-gray-50 px-2 text-[12px] focus:outline-none focus:ring-2 focus:ring-purple-400"
+                                            value={rangeFilters.current_ctc_min}
+                                            onChange={(e) => updateRange({ current_ctc_min: e.target.value })}
+                                        />
+                                        <input
+                                            type="text"
+                                            inputMode="decimal"
+                                            placeholder="Max"
+                                            className="h-8 w-full min-w-0 rounded-lg border border-gray-200 bg-gray-50 px-2 text-[12px] focus:outline-none focus:ring-2 focus:ring-purple-400"
+                                            value={rangeFilters.current_ctc_max}
+                                            onChange={(e) => updateRange({ current_ctc_max: e.target.value })}
+                                        />
+                                    </div>
+                                </div>
+                                <div>
+                                    <span className="mb-1 block text-[11px] font-semibold text-gray-500">Expected CTC</span>
+                                    <div className="flex gap-2">
+                                        <input
+                                            type="text"
+                                            inputMode="decimal"
+                                            placeholder="Min"
+                                            className="h-8 w-full min-w-0 rounded-lg border border-gray-200 bg-gray-50 px-2 text-[12px] focus:outline-none focus:ring-2 focus:ring-purple-400"
+                                            value={rangeFilters.expected_ctc_min}
+                                            onChange={(e) => updateRange({ expected_ctc_min: e.target.value })}
+                                        />
+                                        <input
+                                            type="text"
+                                            inputMode="decimal"
+                                            placeholder="Max"
+                                            className="h-8 w-full min-w-0 rounded-lg border border-gray-200 bg-gray-50 px-2 text-[12px] focus:outline-none focus:ring-2 focus:ring-purple-400"
+                                            value={rangeFilters.expected_ctc_max}
+                                            onChange={(e) => updateRange({ expected_ctc_max: e.target.value })}
+                                        />
+                                    </div>
+                                </div>
+                                <div>
+                                    <span className="mb-1 block text-[11px] font-semibold text-gray-500">Expected joining</span>
+                                    <div className="flex gap-2">
+                                        <input
+                                            type="date"
+                                            className="h-8 w-full min-w-0 rounded-lg border border-gray-200 bg-gray-50 px-2 text-[12px] focus:outline-none focus:ring-2 focus:ring-purple-400"
+                                            value={rangeFilters.expected_joining_from}
+                                            onChange={(e) => updateRange({ expected_joining_from: e.target.value })}
+                                        />
+                                        <input
+                                            type="date"
+                                            className="h-8 w-full min-w-0 rounded-lg border border-gray-200 bg-gray-50 px-2 text-[12px] focus:outline-none focus:ring-2 focus:ring-purple-400"
+                                            value={rangeFilters.expected_joining_to}
+                                            onChange={(e) => updateRange({ expected_joining_to: e.target.value })}
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+                        ) : null}
                     </div>
 
                     {/* Table — fills remaining card height (same vertical band as contact panel) */}
@@ -1194,7 +1656,7 @@ function CandidatesPageInner() {
                                             ))}
                                         </tr>
                                     ))
-                                ) : paginated.length === 0 ? (
+                                ) : candidates.length === 0 ? (
                                     <tr>
                                         <td colSpan={CANDIDATES_TABLE_COL_COUNT} className="px-4 py-14 text-center">
                                             <div className="flex flex-col items-center gap-2 text-gray-400">
@@ -1208,7 +1670,7 @@ function CandidatesPageInner() {
                                         </td>
                                     </tr>
                                 ) : (
-                                    paginated.map((candidate, idx) => {
+                                    candidates.map((candidate, idx) => {
                                         const color = getAvatarColor(candidate.full_name);
                                         const initials = getInitials(candidate.full_name);
                                         const rowKey = candidate.id ?? `${candidate.primary_email}-${idx}`;
@@ -1714,30 +2176,50 @@ function CandidatesPageInner() {
                     {/* Pagination inside card */}
                     <div className="flex shrink-0 items-center justify-between border-t border-gray-100 bg-white px-4 py-3">
                         <p className="text-[12px] text-gray-500">
-                            Showing <span className="font-semibold text-gray-700">{filtered.length}</span> of{' '}
-                            <span className="font-semibold text-gray-700">{totalCount || filtered.length}</span> candidates
+                            Showing{' '}
+                            <span className="font-semibold text-gray-700">
+                                {rangeStart}
+                                {totalCount > 0 ? `–${rangeEnd}` : ''}
+                            </span>{' '}
+                            of <span className="font-semibold text-gray-700">{totalCount}</span> candidates
                         </p>
                         <div className="flex items-center gap-1">
                             <button
-                                disabled={currentPage === 1}
-                                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                                className="px-3 h-7 text-[12px] font-semibold text-gray-600 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-40 transition-colors"
+                                type="button"
+                                disabled={currentPage === 1 || isLoading}
+                                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                                className="h-7 rounded-lg border border-gray-200 bg-white px-3 text-[12px] font-semibold text-gray-600 transition-colors hover:bg-gray-50 disabled:opacity-40"
                             >
                                 Previous
                             </button>
-                            {Array.from({ length: Math.min(totalPages, 7) }, (_, i) => i + 1).map(page => (
-                                <button
-                                    key={page}
-                                    onClick={() => setCurrentPage(page)}
-                                    className={`w-7 h-7 flex items-center justify-center rounded-lg text-[12px] font-bold transition-colors ${page === currentPage ? 'bg-[#7C3AED] text-white' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'}`}
-                                >
-                                    {page}
-                                </button>
-                            ))}
+                            {(() => {
+                                const maxBtns = 7;
+                                let start = Math.max(1, currentPage - Math.floor(maxBtns / 2));
+                                let end = Math.min(totalPages, start + maxBtns - 1);
+                                if (end - start < maxBtns - 1) start = Math.max(1, end - maxBtns + 1);
+                                const pages: number[] = [];
+                                for (let p = start; p <= end; p++) pages.push(p);
+                                return pages.map((page) => (
+                                    <button
+                                        type="button"
+                                        key={page}
+                                        disabled={isLoading}
+                                        onClick={() => setCurrentPage(page)}
+                                        className={`flex h-7 w-7 items-center justify-center rounded-lg text-[12px] font-bold transition-colors ${
+                                            page === currentPage
+                                                ? 'bg-[#7C3AED] text-white'
+                                                : 'border border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
+                                        }`}
+                                    >
+                                        {page}
+                                    </button>
+                                ));
+                            })()}
                             <button
-                                disabled={currentPage === totalPages}
-                                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                                className="px-3 h-7 text-[12px] font-semibold text-gray-600 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-40 transition-colors"
+                                type="button"
+                                disabled={currentPage === totalPages || isLoading}
+                                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                                className="h-7 rounded-lg border border-gray-200 bg-white px-3 text-[12px] font-semibold text-gray-600 transition-colors hover:bg-gray-50 disabled:opacity-40"
                             >
                                 Next
                             </button>
@@ -1752,6 +2234,18 @@ function CandidatesPageInner() {
                         onClose={() => setSelectedCandidate(null)}
                         onViewCandidate={() => {
                             openCandidateEditor(selectedCandidate.candidate);
+                        }}
+                        onCandidateUpdated={(updated) => {
+                            setCandidates((prev) =>
+                                prev.map((c) =>
+                                    String(c.id) === String(updated.id) ? { ...c, ...updated } : c
+                                )
+                            );
+                            setSelectedCandidate((prev) =>
+                                prev && String(prev.candidate.id) === String(updated.id)
+                                    ? { ...prev, candidate: { ...prev.candidate, ...updated } }
+                                    : prev
+                            );
                         }}
                     />
                 )}

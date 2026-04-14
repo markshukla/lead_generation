@@ -33,20 +33,46 @@ ERROR_CODE_MAP = {
 }
 
 
-def _flatten_detail(detail):
-    """Convert DRF's nested error detail into a readable string or dict."""
-    if isinstance(detail, list):
-        messages = [str(item) for item in detail]
-        return messages[0] if len(messages) == 1 else messages
-    if isinstance(detail, dict):
-        flat = {}
-        for key, value in detail.items():
-            if isinstance(value, list):
-                flat[key] = [str(v) for v in value]
-            else:
-                flat[key] = str(value)
-        return flat
-    return str(detail)
+def _first_message(value) -> str:
+    """Normalize DRF ErrorDetail / list / nested structures to one user-facing string."""
+    if value is None:
+        return ""
+    if isinstance(value, list):
+        if not value:
+            return ""
+        return _first_message(value[0])
+    if isinstance(value, dict):
+        if not value:
+            return ""
+        return _first_message(next(iter(value.values())))
+    return str(value)
+
+
+def _collect_field_errors(data: dict) -> dict[str, str]:
+    """
+    Build a flat { api_field_name: message } map for validation responses.
+    Frontend maps these keys directly onto form fields.
+    """
+    out: dict[str, str] = {}
+    for key, val in data.items():
+        if key == "detail":
+            continue
+        msg = _first_message(val)
+        if not msg:
+            continue
+        if key == "non_field_errors":
+            out["general"] = msg
+        else:
+            out[key] = msg
+    return out
+
+
+def _validation_summary(fields: dict[str, str], fallback: str) -> str:
+    if not fields:
+        return fallback
+    if len(fields) == 1:
+        return next(iter(fields.values()))
+    return "Please fix the highlighted fields."
 
 
 def custom_exception_handler(exc, context):
@@ -56,13 +82,37 @@ def custom_exception_handler(exc, context):
         return response
 
     code = ERROR_CODE_MAP.get(response.status_code, "ERROR")
-    detail = _flatten_detail(response.data.get("detail", response.data))
+    raw = response.data
+    fields_flat: dict[str, str] = {}
+
+    if isinstance(raw, dict):
+        if "detail" in raw and len(raw) == 1:
+            detail_only = _first_message(raw["detail"])
+            payload = {
+                "success": False,
+                "error": {
+                    "code": code,
+                    "message": detail_only or "Request could not be processed.",
+                    "fields": {},
+                },
+            }
+            response.data = payload
+            return response
+
+        fields_flat = _collect_field_errors(raw)
+        summary = _validation_summary(
+            fields_flat,
+            _first_message(raw.get("detail")) or "Validation failed.",
+        )
+    else:
+        summary = str(raw)
 
     response.data = {
         "success": False,
         "error": {
             "code": code,
-            "message": detail,
+            "message": summary,
+            "fields": fields_flat,
         },
     }
 

@@ -4,12 +4,30 @@
  * Error:   { success: false, error: { code: string, message: string } }
  */
 
+/**
+ * Flat field errors from `{ success, error: { fields: { field: message } } }` API envelope.
+ */
+export function extractValidationFieldErrors(data: unknown): Record<string, string> {
+  if (!data || typeof data !== 'object') return {};
+  const obj = data as Record<string, unknown>;
+  const err = obj.error;
+  if (!err || typeof err !== 'object' || err === null) return {};
+  const fields = (err as Record<string, unknown>).fields;
+  if (!fields || typeof fields !== 'object' || fields === null) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(fields)) {
+    if (typeof v === 'string' && v) out[k] = v;
+  }
+  return out;
+}
+
 export function getApiError(err: unknown): string {
   const data = (err as { response?: { data?: unknown } })?.response?.data;
   if (data && typeof data === 'object') {
     const obj = data as Record<string, unknown>;
     if (obj.error && typeof obj.error === 'object' && obj.error !== null) {
-      const msg = (obj.error as Record<string, unknown>).message;
+      const inner = obj.error as Record<string, unknown>;
+      const msg = inner.message;
       if (typeof msg === 'string') return msg;
       if (msg && typeof msg === 'object' && !Array.isArray(msg)) {
         const parts: string[] = [];

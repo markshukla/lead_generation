@@ -1,0 +1,157 @@
+import type { CreateCandidatePayload } from '@/modules/candidates/services/candidateService';
+import sharedLimits from './candidate_validation_constants.json';
+
+/** Same keys as `backend/apps/candidates/data/candidate_validation_constants.json` — keep files in sync. */
+export const C = {
+  phoneDigitsMin: sharedLimits.phone_digits_min,
+  phoneDigitsMax: sharedLimits.phone_digits_max,
+  fullNameMinLength: sharedLimits.full_name_min_length,
+  fullNameMaxLength: sharedLimits.full_name_max_length,
+  notesMaxLength: sharedLimits.notes_max_length,
+  yearsExperienceMax: sharedLimits.years_experience_max,
+  primaryEmailMaxLength: sharedLimits.primary_email_max_length,
+} as const;
+
+/** Keep regex aligned with `backend/apps/candidates/candidate_validation.py` EMAIL_PATTERN. */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/i;
+
+export function isValidEmail(email: string): boolean {
+  const t = email.trim();
+  if (!t || t.length > C.primaryEmailMaxLength) return false;
+  return EMAIL_RE.test(t);
+}
+
+export function normalizePrimaryEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+function phoneDigitCount(value: string): number {
+  return value.replace(/\D/g, '').length;
+}
+
+export function isValidPhoneIfPresent(value: string): boolean {
+  const t = value.trim();
+  if (!t) return true;
+  const n = phoneDigitCount(t);
+  return n >= C.phoneDigitsMin && n <= C.phoneDigitsMax;
+}
+
+export function isValidOptionalHttpUrl(value: string): boolean {
+  const t = value.trim();
+  if (!t) return true;
+  try {
+    const href = /^https?:\/\//i.test(t) ? t : `https://${t}`;
+    const u = new URL(href);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export type CandidateFormFieldKey =
+  | keyof CreateCandidatePayload
+  | 'secondary_email_input'
+  | 'general';
+
+/**
+ * Full-form validation for the Add/Edit Candidate modal.
+ * Messages are aligned with backend `candidate_validation.py` / serializer errors.
+ */
+export function validateCandidateForm(
+  form: CreateCandidatePayload,
+  pendingSecondaryEmail: string,
+): Partial<Record<CandidateFormFieldKey, string>> {
+  const errs: Partial<Record<CandidateFormFieldKey, string>> = {};
+
+  const name = form.full_name.trim();
+  if (!name) {
+    errs.full_name = 'Full name is required.';
+  } else if (name.length < C.fullNameMinLength) {
+    errs.full_name = 'Please enter at least 2 characters.';
+  } else if (name.length > C.fullNameMaxLength) {
+    errs.full_name = `Full name must be ${C.fullNameMaxLength} characters or fewer.`;
+  }
+
+  const primary = form.primary_email.trim();
+  if (!primary) {
+    errs.primary_email = 'Email address is required.';
+  } else if (primary.length > C.primaryEmailMaxLength) {
+    errs.primary_email = 'Email address is too long.';
+  } else if (!isValidEmail(primary)) {
+    errs.primary_email = 'Enter a valid email address (e.g. name@example.com).';
+  }
+
+  if (!isValidPhoneIfPresent(form.phone || '')) {
+    errs.phone =
+      `Enter a phone number with ${C.phoneDigitsMin}–${C.phoneDigitsMax} digits (country code included), or leave blank.`;
+  }
+
+  const pending = pendingSecondaryEmail.trim();
+  if (pending) {
+    if (!isValidEmail(pending)) {
+      errs.secondary_email_input = 'Enter a valid email, add it, or clear the field.';
+    } else {
+      errs.secondary_email_input =
+        'Add this email with the Add button, or clear the field before saving.';
+    }
+  }
+
+  for (const em of form.secondary_emails || []) {
+    if (!isValidEmail(em)) {
+      errs.secondary_emails = 'One or more secondary emails are invalid. Remove or fix them.';
+      break;
+    }
+  }
+
+  const urlFields: { key: keyof CreateCandidatePayload; label: string }[] = [
+    { key: 'linkedin_url', label: 'LinkedIn' },
+    { key: 'github_url', label: 'GitHub' },
+    { key: 'portfolio_url', label: 'Portfolio' },
+  ];
+  for (const { key, label } of urlFields) {
+    const v = String(form[key] ?? '');
+    if (v.trim() && !isValidOptionalHttpUrl(v)) {
+      errs[key] = `Enter a valid ${label} URL (e.g. https://…), or leave blank.`;
+    }
+  }
+
+  if (form.years_of_experience !== undefined && form.years_of_experience !== null) {
+    const y = Number(form.years_of_experience);
+    if (!Number.isFinite(y) || y < 0 || y > C.yearsExperienceMax) {
+      errs.years_of_experience = `Enter a valid number between 0 and ${C.yearsExperienceMax}, or leave blank.`;
+    }
+  }
+
+  for (const key of ['current_ctc', 'expected_ctc'] as const) {
+    const raw = form[key];
+    if (raw !== undefined && raw !== null) {
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < 0) {
+        errs[key] = 'Enter a valid amount (0 or greater), or leave blank.';
+      }
+    }
+  }
+
+  if (form.expected_joining) {
+    const d = new Date(String(form.expected_joining));
+    if (Number.isNaN(d.getTime())) {
+      errs.expected_joining = 'Enter a valid date.';
+    }
+  }
+
+  if ((form.notes || '').length > C.notesMaxLength) {
+    errs.notes = `Notes must be ${C.notesMaxLength.toLocaleString()} characters or fewer.`;
+  }
+
+  return errs;
+}
+
+/** Single-field check for onBlur instant feedback (modal UX). */
+export function validateCandidateFormField(
+  field: CandidateFormFieldKey,
+  form: CreateCandidatePayload,
+  pendingSecondaryEmail: string,
+): string | undefined {
+  const all = validateCandidateForm(form, pendingSecondaryEmail);
+  return all[field];
+}

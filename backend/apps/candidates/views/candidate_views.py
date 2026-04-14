@@ -12,9 +12,9 @@ import logging
 
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.filters import SearchFilter, OrderingFilter
+from rest_framework.filters import OrderingFilter
 from rest_framework.response import Response
-from drf_spectacular.utils import extend_schema, extend_schema_view
+from drf_spectacular.utils import extend_schema, extend_schema_view, OpenApiParameter
 
 from apps.candidates import selectors
 from apps.candidates import services
@@ -61,18 +61,18 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
     """
 
 
-    filter_backends    = [SearchFilter, OrderingFilter]
-    search_fields      = [
-        "full_name",
-        "primary_email", "phone",
-        "current_company", "current_designation", "industry_designation",
-        "skills",
-    ]
+    filter_backends    = [OrderingFilter]
     ordering_fields    = ["created_at", "full_name", "status", "years_of_experience"]
     ordering           = ["-created_at"]
 
     def get_queryset(self):
-        return selectors.get_candidate_queryset(user=self.request.user)
+        return selectors.get_candidate_list_queryset(user=self.request.user)
+
+    def filter_queryset(self, queryset):
+        qs = super().filter_queryset(queryset)
+        if self.action in ("list", "export"):
+            qs = selectors.apply_candidate_filters(qs, self.request.query_params)
+        return qs
 
     def get_serializer_class(self):
         if self.action == "list":
@@ -126,9 +126,71 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
 
     @extend_schema(
         tags=["Candidates"],
-        description="Export all visible candidates as a CSV file.",
+        description="Export visible candidates as CSV (same filters as list).",
     )
     @action(detail=False, methods=["get"], url_path="export")
     def export(self, request):
-        qs = self.get_queryset()
+        qs = self.filter_queryset(self.get_queryset())
         return services.export_candidates_csv(qs)
+
+    @extend_schema(
+        tags=["Candidates"],
+        description="Distinct autosuggest values for filter fields (same visibility as list).",
+        parameters=[
+            OpenApiParameter(
+                name="field",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                required=True,
+                description="One of: full_name, designation, skill, notice_period",
+            ),
+            OpenApiParameter(
+                name="q",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                required=True,
+                description="Substring (minimum 2 characters).",
+            ),
+            OpenApiParameter(
+                name="limit",
+                type=int,
+                location=OpenApiParameter.QUERY,
+                required=False,
+                description="Max suggestions (default 10, max 25).",
+            ),
+        ],
+    )
+    @action(detail=False, methods=["get"], url_path="suggest")
+    def suggest(self, request):
+        field = (request.query_params.get("field") or "").strip()
+        q = (request.query_params.get("q") or "").strip()
+        raw_limit = request.query_params.get("limit")
+        limit = 10
+        if raw_limit is not None and str(raw_limit).strip() != "":
+            try:
+                limit = int(raw_limit)
+            except (TypeError, ValueError):
+                limit = 10
+
+        allowed = {"full_name", "designation", "skill", "notice_period"}
+        if field not in allowed:
+            return Response(
+                {
+                    "success": False,
+                    "error": {
+                        "code": "VALIDATION_ERROR",
+                        "message": f"field must be one of: {sorted(allowed)}",
+                    },
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if len(q) < 2:
+            return Response({"suggestions": []}, status=status.HTTP_200_OK)
+
+        suggestions = selectors.get_candidate_suggestions(
+            user=request.user,
+            field=field,
+            q=q,
+            limit=limit,
+        )
+        return Response({"suggestions": suggestions}, status=status.HTTP_200_OK)

@@ -139,6 +139,38 @@ export type CandidatesListPayload =
     | Candidate[]
     | { count?: number; results?: Candidate[]; next?: string | null; previous?: string | null };
 
+/** Query params for GET list / export (omit empty values). */
+export type CandidateListQueryParams = {
+    page?: number;
+    /** Broad OR search (name, email, phone, company, designations, skills) */
+    search?: string;
+    status?: string;
+    full_name?: string;
+    designation?: string;
+    skill?: string;
+    notice_period?: string;
+    years_exp_min?: string | number;
+    years_exp_max?: string | number;
+    current_ctc_min?: string | number;
+    current_ctc_max?: string | number;
+    expected_ctc_min?: string | number;
+    expected_ctc_max?: string | number;
+    expected_joining_from?: string;
+    expected_joining_to?: string;
+    ordering?: string;
+};
+
+function serializeCandidateListParams(params?: Partial<CandidateListQueryParams>): Record<string, string | number> {
+    if (!params) return {};
+    const out: Record<string, string | number> = {};
+    for (const [key, raw] of Object.entries(params)) {
+        if (raw === undefined || raw === null) continue;
+        if (typeof raw === 'string' && raw.trim() === '') continue;
+        out[key] = raw;
+    }
+    return out;
+}
+
 export interface CreateCandidatePayload {
     // Identity
     full_name: string;
@@ -183,9 +215,35 @@ export type CandidateDocumentClears = {
 };
 
 export const candidateService = {
-    async getCandidates(params?: Record<string, unknown>) {
-        const response = await apiClient.get(API_ROUTES.candidates.list, { params });
+    async getCandidates(params?: Partial<CandidateListQueryParams>, config?: { signal?: AbortSignal }) {
+        const response = await apiClient.get(API_ROUTES.candidates.list, {
+            params: serializeCandidateListParams(params),
+            signal: config?.signal,
+        });
         return unwrapApiResponse<CandidatesListPayload>(response.data);
+    },
+
+    async getCandidateSuggestions(
+        field: 'full_name' | 'designation' | 'skill' | 'notice_period',
+        q: string,
+        config?: { signal?: AbortSignal; limit?: number },
+    ) {
+        const trimmed = q.trim();
+        if (trimmed.length < 2) return [] as string[];
+        const response = await apiClient.get(API_ROUTES.candidates.suggest, {
+            params: { field, q: trimmed, limit: config?.limit ?? 10 },
+            signal: config?.signal,
+        });
+        const data = unwrapApiResponse<{ suggestions: string[] }>(response.data);
+        return Array.isArray(data.suggestions) ? data.suggestions : [];
+    },
+
+    async exportCandidatesCsvBlob(params?: Partial<CandidateListQueryParams>): Promise<Blob> {
+        const response = await apiClient.get(API_ROUTES.candidates.export, {
+            params: serializeCandidateListParams(params),
+            responseType: 'blob',
+        });
+        return response.data as Blob;
     },
 
     async getCandidate(id: number | string) {

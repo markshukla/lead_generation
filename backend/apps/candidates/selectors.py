@@ -2,16 +2,38 @@
 Candidate Selectors
 ===================
 Read/query helpers for Candidate.
+
+List filtering is applied dynamically from query params so only active filters
+touch the database. Autosuggest uses lightweight queries separate from the
+annotated list queryset.
 """
 
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from django.db import connection
 from django.db.models import Count, OuterRef, Q, QuerySet, Subquery
+from django.utils.dateparse import parse_date
 
 from apps.candidates.models import Candidate
 from apps.event_calendar.models import CalendarEvent
 
 
-def get_candidate_queryset(*, user=None) -> QuerySet[Candidate]:
-    """Return the base candidate queryset visible to the given user."""
+def apply_user_visibility(qs: QuerySet[Candidate], user) -> QuerySet[Candidate]:
+    """Restrict queryset to candidates visible to the recruiter (non-staff)."""
+    if user and not (getattr(user, "is_staff", False) or getattr(user, "is_superuser", False)):
+        return qs.filter(Q(user=user) | Q(user__isnull=True))
+    return qs
+
+
+def get_candidate_list_queryset(*, user=None) -> QuerySet[Candidate]:
+    """
+    Annotated queryset for table rows (interview counts, next interview).
+    Used for list, export, and other bulk reads that need these fields.
+    """
     next_event_start = (
         CalendarEvent.objects.filter(candidate_id=OuterRef("pk"))
         .order_by("start_at")
@@ -23,11 +45,261 @@ def get_candidate_queryset(*, user=None) -> QuerySet[Candidate]:
             calendar_events_count=Count("calendar_events"),
             next_interview_start_at=Subquery(next_event_start),
         )
-        .order_by("-created_at")
     )
-    if user and not (user.is_staff or user.is_superuser):
-        qs = qs.filter(Q(user=user) | Q(user__isnull=True))
+    qs = apply_user_visibility(qs, user)
+    return qs.order_by("-created_at")
+
+
+def _decimal_or_none(value: Any) -> Decimal | None:
+    if value is None or value == "":
+        return None
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+
+
+def _date_or_none(value: Any) -> date | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, date):
+        return value
+    parsed = parse_date(str(value))
+    return parsed
+
+
+def _get_param(params, key: str) -> str:
+    """First value for key from QueryDict or mapping; stripped."""
+    if hasattr(params, "get"):
+        raw = params.get(key)
+    else:
+        raw = params.get(key) if isinstance(params, dict) else None
+    if raw is None:
+        return ""
+    return str(raw).strip()
+
+
+def apply_candidate_filters(
+    qs: QuerySet[Candidate],
+    params,
+) -> QuerySet[Candidate]:
+    """
+    Apply only filters present in params (dynamic, minimal clauses).
+
+    Supported keys:
+      search, q — broad OR across name, email, phone, company, designations, title
+      full_name — icontains
+      designation — icontains on current_designation, industry_designation,
+                    designation_applied_for, current_title
+      skill — substring match against any element of skills[] (PostgreSQL unnest)
+      years_exp_min, years_exp_max — Decimal range on years_of_experience
+      current_ctc_min, current_ctc_max — Decimal range
+      expected_ctc_min, expected_ctc_max — Decimal range
+      notice_period — icontains
+      expected_joining_from, expected_joining_to — date range (inclusive)
+      status — exact match (case-insensitive)
+    """
+    # Broad search (legacy-friendly: `search` is DRF default; `q` alias)
+    broad = _get_param(params, "search") or _get_param(params, "q")
+    if broad:
+        like = f"%{broad}%"
+        qs = qs.extra(
+            where=[
+                """(
+                    candidate.full_name ILIKE %s OR candidate.primary_email ILIKE %s
+                    OR COALESCE(candidate.phone, '') ILIKE %s
+                    OR COALESCE(candidate.current_company, '') ILIKE %s
+                    OR COALESCE(candidate.current_designation, '') ILIKE %s
+                    OR COALESCE(candidate.industry_designation, '') ILIKE %s
+                    OR COALESCE(candidate.designation_applied_for, '') ILIKE %s
+                    OR COALESCE(candidate.current_title, '') ILIKE %s
+                    OR EXISTS (
+                        SELECT 1 FROM unnest(candidate.skills) AS _sk WHERE _sk::text ILIKE %s
+                    )
+                )"""
+            ],
+            params=[like, like, like, like, like, like, like, like, like],
+        )
+
+    name = _get_param(params, "full_name")
+    if name:
+        qs = qs.filter(full_name__icontains=name)
+
+    des = _get_param(params, "designation")
+    if des:
+        qs = qs.filter(
+            Q(current_designation__icontains=des)
+            | Q(industry_designation__icontains=des)
+            | Q(designation_applied_for__icontains=des)
+            | Q(current_title__icontains=des)
+        )
+
+    skill = _get_param(params, "skill")
+    if skill:
+        qs = _apply_skill_substring_filter(qs, skill)
+
+    y_min = _decimal_or_none(_get_param(params, "years_exp_min") or None)
+    y_max = _decimal_or_none(_get_param(params, "years_exp_max") or None)
+    if y_min is not None:
+        qs = qs.filter(years_of_experience__gte=y_min)
+    if y_max is not None:
+        qs = qs.filter(years_of_experience__lte=y_max)
+
+    c_min = _decimal_or_none(_get_param(params, "current_ctc_min") or None)
+    c_max = _decimal_or_none(_get_param(params, "current_ctc_max") or None)
+    if c_min is not None:
+        qs = qs.filter(current_ctc__gte=c_min)
+    if c_max is not None:
+        qs = qs.filter(current_ctc__lte=c_max)
+
+    e_min = _decimal_or_none(_get_param(params, "expected_ctc_min") or None)
+    e_max = _decimal_or_none(_get_param(params, "expected_ctc_max") or None)
+    if e_min is not None:
+        qs = qs.filter(expected_ctc__gte=e_min)
+    if e_max is not None:
+        qs = qs.filter(expected_ctc__lte=e_max)
+
+    notice = _get_param(params, "notice_period")
+    if notice:
+        qs = qs.filter(notice_period__icontains=notice)
+
+    j_from = _date_or_none(_get_param(params, "expected_joining_from") or None)
+    j_to = _date_or_none(_get_param(params, "expected_joining_to") or None)
+    if j_from is not None:
+        qs = qs.filter(expected_joining__gte=j_from)
+    if j_to is not None:
+        qs = qs.filter(expected_joining__lte=j_to)
+
+    st = _get_param(params, "status")
+    if st and st.lower() not in ("all", "all status", ""):
+        qs = qs.filter(status__iexact=st)
+
     return qs
+
+
+def _apply_skill_substring_filter(qs: QuerySet[Candidate], term: str) -> QuerySet[Candidate]:
+    """Match candidates where any skills[] element contains term (case-insensitive)."""
+    if not term or not term.strip():
+        return qs
+    like = f"%{term.strip()}%"
+    # Table name from Candidate.Meta.db_table
+    return qs.extra(
+        where=[
+            "EXISTS (SELECT 1 FROM unnest(candidate.skills) AS _sk WHERE _sk::text ILIKE %s)",
+        ],
+        params=[like],
+    )
+
+
+def get_candidate_visibility_queryset(*, user=None) -> QuerySet[Candidate]:
+    """Lightweight queryset (no annotations) for autosuggest."""
+    qs = Candidate.objects.all()
+    return apply_user_visibility(qs, user)
+
+
+def get_candidate_suggestions(
+    *,
+    user,
+    field: str,
+    q: str,
+    limit: int = 10,
+) -> list[str]:
+    """
+    Return up to `limit` distinct string suggestions for autosuggest.
+    field: full_name | designation | skill | notice_period
+    """
+    q = (q or "").strip()
+    if len(q) < 2:
+        return []
+
+    lim = max(1, min(int(limit), 25))
+    base = get_candidate_visibility_queryset(user=user)
+
+    if field == "full_name":
+        rows = (
+            base.filter(full_name__icontains=q)
+            .values_list("full_name", flat=True)
+            .distinct()
+            .order_by("full_name")[:lim]
+        )
+        return list(rows)
+
+    if field == "designation":
+        seen: set[str] = set()
+        out: list[str] = []
+        for fld in (
+            "current_designation",
+            "industry_designation",
+            "designation_applied_for",
+            "current_title",
+        ):
+            for val in (
+                base.filter(**{f"{fld}__icontains": q})
+                .exclude(**{f"{fld}__isnull": True})
+                .exclude(**{f"{fld}": ""})
+                .values_list(fld, flat=True)
+                .distinct()
+                .order_by(fld)[: lim - len(out)]
+            ):
+                if not val or val in seen:
+                    continue
+                seen.add(val)
+                out.append(val)
+                if len(out) >= lim:
+                    return out
+        return out
+
+    if field == "notice_period":
+        rows = (
+            base.filter(notice_period__icontains=q)
+            .exclude(notice_period__isnull=True)
+            .exclude(notice_period="")
+            .values_list("notice_period", flat=True)
+            .distinct()
+            .order_by("notice_period")[:lim]
+        )
+        return list(rows)
+
+    if field == "skill":
+        return _get_skill_suggestions_sql(user=user, q=q, limit=lim)
+
+    return []
+
+
+def _get_skill_suggestions_sql(*, user, q: str, limit: int) -> list[str]:
+    """Distinct skill tokens from visible candidates, ILIKE match."""
+    like = f"%{q}%"
+    if user and not (getattr(user, "is_staff", False) or getattr(user, "is_superuser", False)):
+        uid = user.pk
+        sql = """
+            SELECT DISTINCT trim(both FROM x) AS s
+            FROM candidate, unnest(candidate.skills) AS x
+            WHERE candidate.is_active = TRUE
+              AND (candidate.user_id = %s OR candidate.user_id IS NULL)
+              AND trim(both FROM x::text) ILIKE %s
+            ORDER BY 1
+            LIMIT %s
+        """
+        params = [uid, like, limit]
+    else:
+        sql = """
+            SELECT DISTINCT trim(both FROM x) AS s
+            FROM candidate, unnest(candidate.skills) AS x
+            WHERE candidate.is_active = TRUE
+              AND trim(both FROM x::text) ILIKE %s
+            ORDER BY 1
+            LIMIT %s
+        """
+        params = [like, limit]
+
+    with connection.cursor() as cursor:
+        cursor.execute(sql, params)
+        return [row[0] for row in cursor.fetchall() if row and row[0]]
+
+
+# Backwards compatibility: visible candidates without list annotations (counts, simple lookups)
+def get_candidate_queryset(*, user=None) -> QuerySet[Candidate]:
+    return get_candidate_visibility_queryset(user=user)
 
 
 def get_candidate_or_none(*, pk: int) -> Candidate | None:

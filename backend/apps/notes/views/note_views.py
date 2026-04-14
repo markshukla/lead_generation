@@ -52,3 +52,6 @@ class NoteViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
             instance=serializer.instance,
             validated_data=serializer.validated_data,
         )
+
+    def perform_destroy(self, instance):
+        note_services.delete_note(instance)

@@ -8,6 +8,7 @@ and supports file uploads for resume and offer letter.
 
 from django.contrib.auth import get_user_model
 from django.contrib.postgres.fields import ArrayField
+from django.contrib.postgres.indexes import GinIndex
 from django.db import models
 from django.db.models import Q
 
@@ -141,6 +142,22 @@ class Candidate(BaseModel):
         indexes = [
             models.Index(fields=["status", "user"]),
             models.Index(fields=["linkedin_url"]),
+            models.Index(fields=["years_of_experience"], name="candidate_yoe_idx"),
+            models.Index(fields=["current_ctc"], name="candidate_cur_ctc_idx"),
+            models.Index(fields=["expected_ctc"], name="candidate_exp_ctc_idx"),
+            models.Index(fields=["expected_joining"], name="candidate_exp_join_idx"),
+            models.Index(fields=["full_name"], name="candidate_full_name_btree_idx"),
+            GinIndex(fields=["skills"], name="candidate_skills_gin"),
+            GinIndex(
+                fields=["full_name"],
+                name="candidate_full_name_trgm",
+                opclasses=["gin_trgm_ops"],
+            ),
+            GinIndex(
+                fields=["current_designation"],
+                name="candidate_cur_desig_trgm",
+                opclasses=["gin_trgm_ops"],
+            ),
         ]
 
     def __str__(self) -> str:
