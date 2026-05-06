@@ -7,9 +7,13 @@ Three-tier serializer strategy:
   - CandidateCreateUpdateSerializer → write serializer with validation
 """
 
+import re
+
+from django.conf import settings
 from rest_framework import serializers
 from rest_framework.fields import empty
 from apps.candidates import candidate_validation
+from apps.candidates.choices import BulkImportState
 from apps.candidates.models import Candidate
 from apps.candidates import selectors as candidate_selectors
 from core.s3_helper import build_private_file_url
@@ -66,6 +70,7 @@ class CandidateListSerializer(serializers.ModelSerializer):
             "offer_letter",
             "interviews_count",
             "interview_schedule",
+            "bulk_import_state",
             "created_at",
             "updated_at",
         ]
@@ -176,6 +181,7 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model  = Candidate
         fields = [
+            "id",
             "primary_email", "secondary_emails",
             "full_name", "phone",
             "current_location", "preferred_location",
@@ -184,14 +190,15 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
             "linkedin_url", "github_url", "portfolio_url",
             "status", "source",
             "skills", "tags",
-            "notes",
             "resume", "offer_letter",
             "notice_period",
             "expected_ctc", "current_ctc",
             "expected_joining",
             "years_of_experience",
+            "bulk_import_state",
         ]
         extra_kwargs = {
+            "id": {"read_only": True},
             "primary_email": {
                 "validators": [],
             }
@@ -269,6 +276,14 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
         except ValueError as exc:
             raise serializers.ValidationError(str(exc)) from exc
 
+    def validate_bulk_import_state(self, value):
+        if value in (None, ""):
+            return BulkImportState.NA
+        allowed = {c.value for c in BulkImportState}
+        if value not in allowed:
+            raise serializers.ValidationError(f"Must be one of: {sorted(allowed)}")
+        return value
+
     def validate_expected_ctc(self, value):
         try:
             return candidate_validation.validate_money_optional(value, "Expected CTC")
@@ -278,12 +293,6 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
     def validate_current_ctc(self, value):
         try:
             return candidate_validation.validate_money_optional(value, "Current CTC")
-        except ValueError as exc:
-            raise serializers.ValidationError(str(exc)) from exc
-
-    def validate_notes(self, value):
-        try:
-            return candidate_validation.validate_notes_optional(value)
         except ValueError as exc:
             raise serializers.ValidationError(str(exc)) from exc
 
@@ -309,3 +318,94 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({"secondary_emails": str(exc)}) from exc
 
         return attrs
+
+
+class ResumeParseUploadSerializer(serializers.Serializer):
+    """Accept a temporary resume upload for autofill parsing only."""
+
+    resume = LenientUploadedFileField(required=True, allow_null=False)
+
+    def validate_resume(self, value):
+        # Delegate the extension check to the resume service so supported
+        # formats live in exactly one place (the parser config). Any future
+        # additions (e.g. .rtf) automatically propagate to the API layer.
+        from apps.candidates.services import resume_service
+
+        name = getattr(value, "name", "") or ""
+        try:
+            resume_service.validate_supported_extension(name)
+        except resume_service.ResumeParseError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+        return value
+
+
+def resume_upload_list_from_request(request) -> list:
+    """
+    Collect all resume file objects from a multipart request.
+
+    Supports the same field name repeated (HTML ``name="resumes"`` / ``getlist``),
+    plus ``resumes[]`` and indexed keys like ``resumes[0]`` (some UIs and tools).
+    """
+    files = request.FILES
+    if not files:
+        return []
+    for key in ("resumes", "resumes[]"):
+        out = [f for f in files.getlist(key) if f]
+        if out:
+            return out
+    indexed: dict[int, object] = {}
+    for k in list(files.keys()):
+        m = re.match(r"^resumes\[(\d+)\]$", k)
+        if m:
+            indexed[int(m.group(1))] = files[k]
+    if indexed:
+        return [indexed[i] for i in sorted(indexed)]
+    return []
+
+
+class ResumeBulkUploadSerializer(serializers.Serializer):
+    """Input for POST /candidates/candidates/resume-bulk-upload/"""
+
+    candidate_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        allow_empty=True,
+    )
+
+
+class BulkResumeParseUploadSerializer(serializers.Serializer):
+    """
+    Multipart handler: uses :func:`resume_upload_list_from_request` (repeated
+    ``resumes`` parts, ``resumes[]``, or ``resumes[0]``-style keys), enforces
+    limits, and extension checks via :func:`resume_service.validate_supported_extension`.
+    """
+
+    def validate(self, attrs: dict) -> dict:
+        request = self.context.get("request")
+        if not request:
+            raise serializers.ValidationError("Request is required in serializer context.")
+        from apps.candidates.services import resume_service
+
+        files = resume_upload_list_from_request(request)
+        if not files:
+            raise serializers.ValidationError(
+                {"resumes": "At least one resume file is required (field: resumes)."}
+            )
+        max_files = int(getattr(settings, "RESUME_BULK_MAX_FILES", 20) or 20)
+        if len(files) > max_files:
+            raise serializers.ValidationError(
+                {"resumes": f"At most {max_files} file(s) allowed per request."}
+            )
+        max_total = int(getattr(settings, "RESUME_BULK_MAX_TOTAL_BYTES", 0) or 0)
+        if max_total > 0:
+            total = sum(int(getattr(f, "size", 0) or 0) for f in files)
+            if total > max_total:
+                raise serializers.ValidationError(
+                    {"resumes": "Total upload size exceeds the configured limit for bulk parse."}
+                )
+        for f in files:
+            name = getattr(f, "name", "") or ""
+            try:
+                resume_service.validate_supported_extension(name)
+            except resume_service.ResumeParseError as exc:
+                raise serializers.ValidationError({"resumes": str(exc)}) from exc
+        return {"resumes": list(files)}

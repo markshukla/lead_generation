@@ -142,6 +142,8 @@ NOTIF_ENABLED_CHANNELS=in_app
 NOTIF_DISPATCH_SYNC=1
 ```
 
+**Optional (resume autofill and bulk parse):** `RESUME_BULK_MAX_FILES` (default `20`) caps how many files may be sent to `POST /candidates/candidates/bulk-parse-resume/`. `RESUME_BULK_MAX_TOTAL_BYTES` (default `0` = no cap) enforces a maximum combined size for that request when set in `.env`.
+
 ### 6. Run Migrations
 
 ```bash

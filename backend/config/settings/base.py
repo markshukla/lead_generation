@@ -27,7 +27,10 @@ PROJECT_NAME = env("DJANGO_PROJECT_NAME", default="lead_generation")
 SECRET_KEY = env("SECRET_KEY")
 DEBUG = env.bool("DEBUG", default=False)
 
-ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1", "13.127.171.230"])
+ALLOWED_HOSTS = env.list(
+    "ALLOWED_HOSTS",
+    default=["localhost", "127.0.0.1", "0.0.0.0", "13.127.171.230"],
+)
 
 USE_X_FORWARDED_HOST = env.bool("USE_X_FORWARDED_HOST", default=False)
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
@@ -436,6 +439,18 @@ LOGGING = {
 }
 
 # ------------------------------------------------------------------------------
+# Django cache
+# ------------------------------------------------------------------------------
+# Lightweight in-memory cache used by resume autofill to avoid re-parsing the
+# exact same upload repeatedly during a running server session.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "crm-project-default-cache",
+    }
+}
+
+# ------------------------------------------------------------------------------
 # Auto-configure loggers for all local apps
 # ------------------------------------------------------------------------------
 for app in INSTALLED_APPS:
@@ -445,3 +460,44 @@ for app in INSTALLED_APPS:
             "level": LOG_LEVEL,
             "propagate": False,  # Prevent logs from bubbling up to the root logger
         }
+
+
+# ------------------------------------------------------------------------------
+# Resume Parser — LLM (Gemini free tier by default)
+# ------------------------------------------------------------------------------
+# Shared between dev (.env) and prod (.env.prod). When GEMINI_API_KEY is empty
+# or RESUME_LLM_PROVIDER="none", the AI fallback is silently skipped and the
+# rule-based parser alone is used. This keeps the feature safe-by-default.
+GEMINI_API_KEY = env.str("GEMINI_API_KEY", default="")
+_RESUME_LLM_PROVIDER_ENV = env.str("RESUME_LLM_PROVIDER", default="").strip()
+# If RESUME_LLM_PROVIDER is omitted, use Gemini only when a key exists so local
+# dev does not advertise "configure GEMINI_API_KEY" banners on every weak parse.
+RESUME_LLM_PROVIDER = (
+    _RESUME_LLM_PROVIDER_ENV.lower()
+    if _RESUME_LLM_PROVIDER_ENV
+    else ("gemini" if GEMINI_API_KEY.strip() else "none")
+)
+RESUME_LLM_MODEL = env.str("RESUME_LLM_MODEL", default="gemini-2.5-flash-lite")
+# Tried only when the primary model responds with a recoverable error
+# (503 ServiceUnavailable, 504 DeadlineExceeded, 429 ResourceExhausted).
+# Set to an empty string to disable the automatic fallback.
+RESUME_LLM_FALLBACK_MODEL = env.str("RESUME_LLM_FALLBACK_MODEL", default="gemini-2.0-flash")
+RESUME_LLM_TIMEOUT_SECONDS = env.int("RESUME_LLM_TIMEOUT_SECONDS", default=12)
+RESUME_LLM_MAX_INPUT_CHARS = env.int("RESUME_LLM_MAX_INPUT_CHARS", default=12000)
+RESUME_PARSE_CACHE_TTL_SECONDS = env.int("RESUME_PARSE_CACHE_TTL_SECONDS", default=3600)
+RESUME_PARSE_CACHE_VERSION = env.str("RESUME_PARSE_CACHE_VERSION", default="v1")
+# Bulk POST /candidates/candidates/bulk-parse-resume/ (multipart, field: resumes)
+RESUME_BULK_MAX_FILES = env.int("RESUME_BULK_MAX_FILES", default=20)
+
+# Best-match designation: PostgreSQL pg_trgm similarity (list/export manual filters unchanged).
+# Set threshold to 0 to disable trigram; typical 0.3–0.5.
+BEST_MATCH_DESIGNATION_TRIGRAM_THRESHOLD = env.float(
+    "BEST_MATCH_DESIGNATION_TRIGRAM_THRESHOLD",
+    default=0.35,
+)
+BEST_MATCH_DESIGNATION_TRIGRAM_MIN_LENGTH = env.int(
+    "BEST_MATCH_DESIGNATION_TRIGRAM_MIN_LENGTH",
+    default=8,
+)
+# 0 = no aggregate size cap (not recommended in production; set in .env, e.g. 52428800 for 50 MiB)
+RESUME_BULK_MAX_TOTAL_BYTES = env.int("RESUME_BULK_MAX_TOTAL_BYTES", default=0)

@@ -3,6 +3,7 @@ from apps.jobs.serializers.job_serializers import (
     JobDescriptionListSerializer,
     JobDescriptionDetailSerializer,
     JobDescriptionCreateUpdateSerializer,
+    BestMatchCountsSerializer,
 )
 
 __all__ = [
@@ -10,4 +11,5 @@ __all__ = [
     "JobDescriptionListSerializer",
     "JobDescriptionDetailSerializer",
     "JobDescriptionCreateUpdateSerializer",
+    "BestMatchCountsSerializer",
 ]

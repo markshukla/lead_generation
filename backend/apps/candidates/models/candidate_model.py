@@ -13,7 +13,7 @@ from django.db import models
 from django.db.models import Q
 
 from core.models import BaseModel
-from apps.candidates.choices import CandidateSource, CandidateStatus
+from apps.candidates.choices import BulkImportState, CandidateSource, CandidateStatus
 
 
 User = get_user_model()
@@ -93,6 +93,13 @@ class Candidate(BaseModel):
         default=CandidateSource.MANUAL,
         db_index=True,
     )
+    bulk_import_state = models.CharField(
+        max_length=20,
+        choices=BulkImportState.choices,
+        default=BulkImportState.NA,
+        db_index=True,
+        help_text="Bulk import draft vs final; distinct from interview pipeline status.",
+    )
     skills = ArrayField(
         base_field=models.CharField(max_length=100),
         default=list,
@@ -105,7 +112,6 @@ class Candidate(BaseModel):
         blank=True,
         help_text="Internal tracking tags (e.g. Urgent, Relocating).",
     )
-    notes = models.TextField(blank=True, help_text="Recruiter notes and interview feedback.")
 
     # ----- Documents ------------------------------------------------------
     resume       = models.FileField(upload_to="resumes/", blank=True, null=True, help_text="Candidate's CV/Resume document.")
@@ -156,6 +162,21 @@ class Candidate(BaseModel):
             GinIndex(
                 fields=["current_designation"],
                 name="candidate_cur_desig_trgm",
+                opclasses=["gin_trgm_ops"],
+            ),
+            GinIndex(
+                fields=["current_title"],
+                name="candidate_cur_title_trgm",
+                opclasses=["gin_trgm_ops"],
+            ),
+            GinIndex(
+                fields=["industry_designation"],
+                name="candidate_ind_desig_trgm",
+                opclasses=["gin_trgm_ops"],
+            ),
+            GinIndex(
+                fields=["designation_applied_for"],
+                name="candidate_desig_appl_trgm",
                 opclasses=["gin_trgm_ops"],
             ),
         ]

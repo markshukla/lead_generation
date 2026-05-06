@@ -88,10 +88,6 @@ class CandidateAdmin(admin.ModelAdmin):
         ("LinkedIn Data", {
             "fields": ("linkedin_raw_data", "linkedin_raw_data_link"),
         }),
-        ("Notes", {
-            "fields": ("notes",),
-            "classes": ("collapse",),
-        }),
         ("System Fields", {
             "fields": ("id", "is_active", "created_at", "updated_at"),
             "classes": ("collapse",),

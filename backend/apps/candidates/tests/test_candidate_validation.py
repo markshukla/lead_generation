@@ -46,8 +46,3 @@ class CandidateValidationTests(SimpleTestCase):
         )
         with self.assertRaises(ValueError):
             cv.validate_years_of_experience_optional(81)
-
-    def test_validate_notes_optional(self):
-        cv.validate_notes_optional("ok")
-        with self.assertRaises(ValueError):
-            cv.validate_notes_optional("x" * (cv.NOTES_MAX_LEN + 1))

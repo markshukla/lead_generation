@@ -14,7 +14,7 @@ import logging
 from django.db import transaction
 from django.http import HttpResponse
 
-from apps.candidates.choices import CandidateStatus
+from apps.candidates.choices import BulkImportState, CandidateStatus
 from apps.candidates.models import Candidate
 from core.utils import update_instance
 
@@ -60,6 +60,25 @@ def update_candidate_status(*, instance: Candidate, new_status: str) -> Candidat
     instance.status = new_status
     instance.save(update_fields=["status"])
     return instance
+
+
+@transaction.atomic
+def resume_bulk_upload_drafts(*, user, candidate_ids: list) -> int:
+    """
+    Mark visible draft bulk-import rows as completed (end of resume bulk upload).
+
+    Only candidates the user may see, in ``draft`` state, and whose id is in
+    ``candidate_ids`` are updated. Idempotent: a second call updates 0 rows.
+    """
+    from apps.candidates import selectors
+
+    if not candidate_ids:
+        return 0
+    qs = selectors.get_candidate_list_queryset(user=user).filter(
+        id__in=candidate_ids,
+        bulk_import_state=BulkImportState.DRAFT,
+    )
+    return qs.update(bulk_import_state=BulkImportState.COMPLETED)
 
 
 # ---------------------------------------------------------------------------

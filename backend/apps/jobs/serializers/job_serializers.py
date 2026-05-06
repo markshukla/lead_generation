@@ -94,3 +94,13 @@ class JobDescriptionCreateUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"experience_max": "experience_max must be >= experience_min."})
 
         return attrs
+
+
+class BestMatchCountsSerializer(serializers.Serializer):
+    """POST body for batch best-match counts."""
+
+    job_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        allow_empty=False,
+        max_length=100,
+    )

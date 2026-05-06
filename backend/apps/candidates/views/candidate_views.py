@@ -14,10 +14,12 @@ from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.filters import OrderingFilter
 from rest_framework.response import Response
-from drf_spectacular.utils import extend_schema, extend_schema_view, OpenApiParameter
+from drf_spectacular.utils import extend_schema, extend_schema_view
 
 from apps.candidates import selectors
 from apps.candidates import services
+from apps.candidates.best_job_match import build_match_params, match_params_nonempty
+from apps.jobs import selectors as job_selectors
 from apps.candidates.api_descriptions import (
     CandidateAPIView_GET,
     CandidateAPIView_RETRIEVE,
@@ -25,13 +27,20 @@ from apps.candidates.api_descriptions import (
     CandidateAPIView_PUT,
     CandidateAPIView_PATCH,
     CandidateAPIView_DELETE,
+    CandidateAPIView_PARSE_RESUME,
+    CandidateAPIView_BULK_PARSE_RESUME,
+    CandidateAPIView_RESUME_BULK_UPLOAD,
+    CandidateAPIView_BEST_MATCH,
 )
 from apps.candidates.choices import CandidateStatus
 from apps.candidates.models import Candidate
 from apps.candidates.serializers import (
-    CandidateListSerializer,
-    CandidateDetailSerializer,
+    BulkResumeParseUploadSerializer,
     CandidateCreateUpdateSerializer,
+    CandidateDetailSerializer,
+    CandidateListSerializer,
+    ResumeBulkUploadSerializer,
+    ResumeParseUploadSerializer,
 )
 from core.mixins import SuccessResponseEnvelopeMixin
 
@@ -70,13 +79,49 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
 
     def filter_queryset(self, queryset):
         qs = super().filter_queryset(queryset)
-        if self.action in ("list", "export"):
-            qs = selectors.apply_candidate_filters(qs, self.request.query_params)
-        return qs
+        if self.action not in ("list", "export"):
+            return qs
+
+        qp = self.request.query_params
+        best_match_job_raw = qp.get("best_match_job")
+        if best_match_job_raw not in (None, ""):
+            try:
+                jid = int(str(best_match_job_raw).strip())
+            except (TypeError, ValueError):
+                return queryset.none()
+
+            company_id = self.request.headers.get("X-Company-Id")
+            job = (
+                job_selectors.get_job_queryset_for_user(user=self.request.user, company_id=company_id)
+                .filter(pk=jid)
+                .first()
+            )
+            if not job:
+                return queryset.none()
+
+            extra = build_match_params(job)
+            if not match_params_nonempty(extra):
+                return queryset.none()
+
+            merged = qp.copy()
+            if "best_match_job" in merged:
+                merged.pop("best_match_job")
+            for key, val in extra.items():
+                merged[key] = str(val)
+            merged.pop("years_exp_max", None)
+            return selectors.apply_candidate_filters(qs, merged)
+
+        qp_list = qp.copy()
+        qp_list.pop("designation_fuzzy", None)
+        return selectors.apply_candidate_filters(qs, qp_list)
 
     def get_serializer_class(self):
         if self.action == "list":
             return CandidateListSerializer
+        if self.action == "parse_resume":
+            return ResumeParseUploadSerializer
+        if self.action == "bulk_parse_resumes":
+            return BulkResumeParseUploadSerializer
         if self.action in ("create", "update", "partial_update"):
             return CandidateCreateUpdateSerializer
         return CandidateDetailSerializer
@@ -86,13 +131,13 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
     # ------------------------------------------------------------------
 
     def perform_create(self, serializer):
-        services.create_candidate(
+        serializer.instance = services.create_candidate(
             validated_data=serializer.validated_data,
             owner=self.request.user,
         )
 
     def perform_update(self, serializer):
-        services.update_candidate(
+        serializer.instance = services.update_candidate(
             instance=serializer.instance,
             validated_data=serializer.validated_data,
         )
@@ -133,35 +178,9 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
         qs = self.filter_queryset(self.get_queryset())
         return services.export_candidates_csv(qs)
 
-    @extend_schema(
-        tags=["Candidates"],
-        description="Distinct autosuggest values for filter fields (same visibility as list).",
-        parameters=[
-            OpenApiParameter(
-                name="field",
-                type=str,
-                location=OpenApiParameter.QUERY,
-                required=True,
-                description="One of: full_name, designation, skill, notice_period",
-            ),
-            OpenApiParameter(
-                name="q",
-                type=str,
-                location=OpenApiParameter.QUERY,
-                required=True,
-                description="Substring (minimum 2 characters).",
-            ),
-            OpenApiParameter(
-                name="limit",
-                type=int,
-                location=OpenApiParameter.QUERY,
-                required=False,
-                description="Max suggestions (default 10, max 25).",
-            ),
-        ],
-    )
-    @action(detail=False, methods=["get"], url_path="suggest")
-    def suggest(self, request):
+    @extend_schema(**CandidateAPIView_BEST_MATCH)
+    @action(detail=False, methods=["get"], url_path="best-match")
+    def best_match(self, request):
         field = (request.query_params.get("field") or "").strip()
         q = (request.query_params.get("q") or "").strip()
         raw_limit = request.query_params.get("limit")
@@ -194,3 +213,31 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
             limit=limit,
         )
         return Response({"suggestions": suggestions}, status=status.HTTP_200_OK)
+
+    @extend_schema(**CandidateAPIView_PARSE_RESUME)
+    @action(detail=False, methods=["post"], url_path="parse-resume")
+    def parse_resume(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = services.parse_resume_upload(serializer.validated_data["resume"])
+        return Response(result, status=status.HTTP_200_OK)
+
+    @extend_schema(**CandidateAPIView_BULK_PARSE_RESUME)
+    @action(detail=False, methods=["post"], url_path="bulk-parse-resume")
+    def bulk_parse_resumes(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        results = services.parse_resumes_bulk(serializer.validated_data["resumes"])
+        return Response({"results": results}, status=status.HTTP_200_OK)
+
+    @extend_schema(**CandidateAPIView_RESUME_BULK_UPLOAD)
+    @action(detail=False, methods=["post"], url_path="resume-bulk-upload")
+    def resume_bulk_upload(self, request):
+        ser = ResumeBulkUploadSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        ids = ser.validated_data.get("candidate_ids") or []
+        n = services.resume_bulk_upload_drafts(
+            user=request.user,
+            candidate_ids=ids,
+        )
+        return Response({"updated": n}, status=status.HTTP_200_OK)

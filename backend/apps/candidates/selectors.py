@@ -10,10 +10,13 @@ annotated list queryset.
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from django.conf import settings
+from django.contrib.postgres.search import TrigramSimilarity
 from django.db import connection
 from django.db.models import Count, OuterRef, Q, QuerySet, Subquery
 from django.utils.dateparse import parse_date
@@ -79,6 +82,57 @@ def _get_param(params, key: str) -> str:
     return str(raw).strip()
 
 
+def _designation_search_variants(designation: str) -> list[str]:
+    """
+    Spelling variants for designation ``icontains`` matching.
+
+    Best-match passes the job title as the search string; candidate fields must
+    contain that substring. Common résumé typos (e.g. *Seniour* vs *Senior*)
+    would otherwise drop valid matches. Whole-word replacement keeps noise
+    low (e.g. avoids mangling *seniority*).
+    """
+    d = (designation or "").strip()
+    if not d:
+        return []
+    variants: list[str] = []
+    seen: set[str] = set()
+
+    def add(s: str) -> None:
+        t = s.strip()
+        if not t:
+            return
+        key = t.casefold()
+        if key not in seen:
+            seen.add(key)
+            variants.append(t)
+
+    add(d)
+    word_pairs = (
+        (r"\bsenior\b", "seniour"),
+        (r"\bseniour\b", "senior"),
+        (r"\bprincipal\b", "principle"),
+        (r"\bprinciple\b", "principal"),
+    )
+    for pattern, repl in word_pairs:
+        if re.search(pattern, d, re.IGNORECASE):
+            alt = re.sub(pattern, repl, d, count=1, flags=re.IGNORECASE)
+            add(alt)
+    return variants
+
+
+def _designation_fuzzy_enabled(params) -> bool:
+    """True when best-match (or tests) enable pg_trgm designation similarity."""
+    if hasattr(params, "get"):
+        raw = params.get("designation_fuzzy")
+    else:
+        raw = params.get("designation_fuzzy") if isinstance(params, dict) else None
+    if raw is True:
+        return True
+    if raw is False or raw is None:
+        return False
+    return str(raw).strip().lower() in ("1", "true", "yes", "on")
+
+
 def apply_candidate_filters(
     qs: QuerySet[Candidate],
     params,
@@ -90,7 +144,9 @@ def apply_candidate_filters(
       search, q — broad OR across name, email, phone, company, designations, title
       full_name — icontains
       designation — icontains on current_designation, industry_designation,
-                    designation_applied_for, current_title
+                    designation_applied_for, current_title (+ small static typo variants)
+      designation_fuzzy — when truthy with designation, OR PostgreSQL trigram similarity
+                    (best-match only; threshold from settings; manual list strips this param)
       skill — substring match against any element of skills[] (PostgreSQL unnest)
       years_exp_min, years_exp_max — Decimal range on years_of_experience
       current_ctc_min, current_ctc_max — Decimal range
@@ -127,12 +183,51 @@ def apply_candidate_filters(
 
     des = _get_param(params, "designation")
     if des:
-        qs = qs.filter(
-            Q(current_designation__icontains=des)
-            | Q(industry_designation__icontains=des)
-            | Q(designation_applied_for__icontains=des)
-            | Q(current_title__icontains=des)
-        )
+        des_q = Q()
+        for variant in _designation_search_variants(des):
+            des_q |= (
+                Q(current_designation__icontains=variant)
+                | Q(industry_designation__icontains=variant)
+                | Q(designation_applied_for__icontains=variant)
+                | Q(current_title__icontains=variant)
+            )
+        use_trigram = False
+        threshold = 0.0
+        if _designation_fuzzy_enabled(params):
+            raw_thr = getattr(
+                settings,
+                "BEST_MATCH_DESIGNATION_TRIGRAM_THRESHOLD",
+                0.35,
+            )
+            min_len = int(
+                getattr(
+                    settings,
+                    "BEST_MATCH_DESIGNATION_TRIGRAM_MIN_LENGTH",
+                    8,
+                )
+            )
+            try:
+                threshold = float(raw_thr)
+            except (TypeError, ValueError):
+                threshold = 0.0
+            use_trigram = threshold > 0 and len(des) >= min_len
+
+        if use_trigram:
+            qs = qs.annotate(
+                _bm_trgm_title=TrigramSimilarity("current_title", des),
+                _bm_trgm_cdes=TrigramSimilarity("current_designation", des),
+                _bm_trgm_dapp=TrigramSimilarity("designation_applied_for", des),
+                _bm_trgm_ides=TrigramSimilarity("industry_designation", des),
+            )
+            sim_q = (
+                Q(_bm_trgm_title__gte=threshold)
+                | Q(_bm_trgm_cdes__gte=threshold)
+                | Q(_bm_trgm_dapp__gte=threshold)
+                | Q(_bm_trgm_ides__gte=threshold)
+            )
+            qs = qs.filter(des_q | sim_q)
+        else:
+            qs = qs.filter(des_q)
 
     skill = _get_param(params, "skill")
     if skill:

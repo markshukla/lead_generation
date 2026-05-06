@@ -1,11 +1,17 @@
 from apps.candidates.serializers.candidate_serializers import (
-    CandidateListSerializer,
-    CandidateDetailSerializer,
+    BulkResumeParseUploadSerializer,
     CandidateCreateUpdateSerializer,
+    CandidateDetailSerializer,
+    CandidateListSerializer,
+    ResumeBulkUploadSerializer,
+    ResumeParseUploadSerializer,
 )
 
 __all__ = [
-    "CandidateListSerializer",
-    "CandidateDetailSerializer",
+    "BulkResumeParseUploadSerializer",
     "CandidateCreateUpdateSerializer",
+    "CandidateDetailSerializer",
+    "CandidateListSerializer",
+    "ResumeBulkUploadSerializer",
+    "ResumeParseUploadSerializer",
 ]

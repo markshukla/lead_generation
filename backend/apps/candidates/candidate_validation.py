@@ -26,7 +26,6 @@ PHONE_DIGITS_MIN: int = int(_C["phone_digits_min"])
 PHONE_DIGITS_MAX: int = int(_C["phone_digits_max"])
 FULL_NAME_MIN_LEN: int = int(_C["full_name_min_length"])
 FULL_NAME_MAX_LEN: int = int(_C["full_name_max_length"])
-NOTES_MAX_LEN: int = int(_C["notes_max_length"])
 YEARS_EXP_MAX: int = int(_C["years_experience_max"])
 PRIMARY_EMAIL_MAX_LEN: int = int(_C["primary_email_max_length"])
 
@@ -127,13 +126,6 @@ def validate_money_optional(value: Any, label: str) -> Decimal | None:
     if d < 0:
         raise ValueError(f"{label} cannot be negative.")
     return d
-
-
-def validate_notes_optional(value: str | None) -> str:
-    s = "" if value is None else str(value)
-    if len(s) > NOTES_MAX_LEN:
-        raise ValueError(f"Notes must be {NOTES_MAX_LEN:,} characters or fewer.")
-    return s
 
 
 def validate_secondary_emails_list(secondary: list[str] | None, primary: str) -> list[str]:

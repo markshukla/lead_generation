@@ -186,7 +186,8 @@ Company-scoped endpoints additionally require `X-Company-Id: <uuid>`.
 | GET | `/candidates/candidates/{id}/` | Get candidate detail |
 | PATCH | `/candidates/candidates/{id}/` | Update candidate |
 | DELETE | `/candidates/candidates/{id}/` | Soft-delete candidate |
-| GET | `/candidates/candidates/export_csv/` | Export CSV (streamed) |
+| GET | `/candidates/candidates/export/` | Export CSV (streamed) |
+| POST | `/candidates/candidates/bulk-parse-resume/` | Multipart: repeat field `resumes` for each file; returns `data.results[]` per file (autofill or per-file error); see `CandidateAPIView_BULK_PARSE_RESUME` |
 
 **Filters:** `status`, `search`, `ordering`
 

@@ -14,6 +14,13 @@ class CandidateStatus(models.TextChoices):
     ARCHIVED = "archived", "Archived"
 
 
+class BulkImportState(models.TextChoices):
+    """Lifecycle for candidates created via bulk resume import (not pipeline status)."""
+    NA = "na", "N/A"
+    DRAFT = "draft", "Draft"
+    COMPLETED = "completed", "Completed"
+
+
 class CandidateSource(models.TextChoices):
     MANUAL = "manual", "Manual Entry"
     LINKEDIN = "linkedin", "LinkedIn"

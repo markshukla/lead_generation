@@ -8,6 +8,7 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.filters import OrderingFilter, SearchFilter
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema, extend_schema_view
+from rest_framework import status
 
 from core import custom_pagination
 from core.mixins import SuccessResponseEnvelopeMixin
@@ -18,6 +19,7 @@ from apps.jobs.serializers import (
     JobDescriptionListSerializer,
     JobDescriptionDetailSerializer,
     JobDescriptionCreateUpdateSerializer,
+    BestMatchCountsSerializer,
 )
 from apps.jobs.api_descriptions import (
     SEARCH_FIELDS,
@@ -90,3 +92,24 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
             user=request.user, company_id=request.headers.get("X-Company-Id")
         )
         return Response({"success": True, "data": data})
+
+    @extend_schema(
+        tags=["Job Descriptions"],
+        summary="Best candidate match counts",
+        description=(
+            "For each authorized job ID, counts candidates matching job title/designation "
+            "and experience range (same filters as candidate list)."
+        ),
+        request=BestMatchCountsSerializer,
+        responses={200: {"type": "object"}},
+    )
+    @action(detail=False, methods=["post"], url_path="best-match-counts")
+    def best_match_counts(self, request):
+        serializer = BestMatchCountsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        payload = job_services.best_match_counts(
+            user=request.user,
+            company_id=request.headers.get("X-Company-Id"),
+            job_ids=list(serializer.validated_data["job_ids"]),
+        )
+        return Response(payload, status=status.HTTP_200_OK)
