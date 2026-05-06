@@ -55,6 +55,17 @@ export interface JobsListParams {
     ordering?: string;
 }
 
+export interface BestMatchCountsResponse {
+    counts: Record<string, number>;
+    meta?: Record<
+        string,
+        {
+            applied: string[];
+            note?: string;
+        }
+    >;
+}
+
 export const jobsService = {
     async getJobs(params?: JobsListParams) {
         const response = await apiClient.get(API_ROUTES.jobs.list, { params });
@@ -79,6 +90,15 @@ export const jobsService = {
     async updateJob(id: string | number, data: Partial<CreateJobPayload>) {
         await apiClient.patch(API_ROUTES.jobs.detail(id), data);
         return this.getJob(id);
+    },
+
+    async bestMatchCounts(jobIds: number[]) {
+        const unique = [...new Set(jobIds.filter((id) => Number.isFinite(id) && id > 0))];
+        if (unique.length === 0) {
+            return { counts: {} as Record<string, number>, meta: {} as BestMatchCountsResponse['meta'] };
+        }
+        const response = await apiClient.post(API_ROUTES.jobs.bestMatchCounts, { job_ids: unique });
+        return unwrapApiResponse<BestMatchCountsResponse>(response.data);
     },
 };
 

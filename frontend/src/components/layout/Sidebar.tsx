@@ -19,8 +19,9 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
+import { AppLogo, OutlookBrandIcon, WhatsAppBrandIcon } from '@/brand';
 
-const navigation = [
+const mainNavigation = [
     { name: 'Candidates', href: '/candidates', icon: Users },
     { name: 'Jobs', href: '/jobs', icon: Briefcase },
     { name: 'Interviews', href: '/interviews', icon: Calendar },
@@ -29,9 +30,58 @@ const navigation = [
     { name: 'Benchpool', href: '/benchpool', icon: UsersRound },
     { name: 'Calendar', href: '/calendar', icon: CalendarDays },
     { name: 'Integration', href: '/integration', icon: Plug },
+] as const;
+
+/** Official brand colour SVGs (see `@/brand`). */
+const connectNavigation = [
+    { name: 'WhatsApp', href: '/whatsapp', icon: WhatsAppBrandIcon, isBrand: true as const },
+    { name: 'Outlook', href: '/outlook', icon: OutlookBrandIcon, isBrand: true as const },
+] as const;
+
+const bottomNavigation = [
     { name: 'Reports', href: '/reports', icon: BarChart2 },
     { name: 'Settings', href: '/settings', icon: Settings },
-];
+] as const;
+
+type MainNavItem = (typeof mainNavigation)[number];
+type ConnectNavItem = (typeof connectNavigation)[number];
+type BottomNavItem = (typeof bottomNavigation)[number];
+type SidebarItem = MainNavItem | ConnectNavItem | BottomNavItem;
+
+function SidebarNavLink({ item, pathname }: { item: SidebarItem; pathname: string }) {
+    const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
+    const isBrand = 'isBrand' in item && item.isBrand;
+    return (
+        <li key={item.name}>
+            <Link
+                href={item.href}
+                className={cn(
+                    isActive
+                        ? 'bg-purple-500/30 text-white font-semibold'
+                        : 'text-purple-200 hover:text-white hover:bg-purple-500/20 font-medium',
+                    'group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-all duration-150'
+                )}
+            >
+                {isBrand ? (
+                    <item.icon
+                        className={cn('h-[18px] w-[18px] shrink-0', isActive && 'ring-1 ring-white/35 rounded-sm')}
+                    />
+                ) : (
+                    <item.icon
+                        className={cn(
+                            isActive ? 'text-white' : 'text-purple-300 group-hover:text-white',
+                            'h-4.5 w-4.5 shrink-0 transition-colors'
+                        )}
+                        style={{ width: '18px', height: '18px' }}
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                    />
+                )}
+                {item.name}
+            </Link>
+        </li>
+    );
+}
 
 export function Sidebar() {
     const pathname = usePathname();
@@ -54,50 +104,28 @@ export function Sidebar() {
                 "fixed inset-y-0 left-0 z-40 w-60 transform flex flex-col bg-[#4C1D95] border-r border-purple-800/50 shadow-lg transition-transform duration-300 ease-in-out lg:static lg:translate-x-0",
                 isOpen ? "translate-x-0" : "-translate-x-full"
             )}>
-                {/* Logo */}
-                <div className="flex h-16 shrink-0 items-center px-5 border-b border-purple-800/50">
-                    <div className="flex items-center gap-2.5">
-                        <div className="bg-purple-400/20 p-1.5 rounded-lg">
-                            <svg className="h-5 w-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z" />
-                            </svg>
-                        </div>
-                        <div>
-                            <div className="text-base font-bold text-white leading-tight">Recruit.Pro</div>
-                            <div className="text-[10px] text-purple-200 font-medium leading-tight">AI Powered Recruitment</div>
-                        </div>
-                    </div>
-                </div>
+                <AppLogo variant="sidebar" />
 
                 {/* Navigation */}
-                <nav className="flex-1 px-3 py-4 overflow-y-auto">
+                <nav className="flex-1 px-3 py-4 overflow-y-auto" aria-label="Main">
                     <ul className="space-y-0.5">
-                        {navigation.map((item) => {
-                            const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
-                            return (
-                                <li key={item.name}>
-                                    <Link
-                                        href={item.href}
-                                        className={cn(
-                                            isActive
-                                                ? 'bg-purple-500/30 text-white font-semibold'
-                                                : 'text-purple-200 hover:text-white hover:bg-purple-500/20 font-medium',
-                                            'group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-all duration-150'
-                                        )}
-                                    >
-                                        <item.icon
-                                            className={cn(
-                                                isActive ? 'text-white' : 'text-purple-300 group-hover:text-white',
-                                                'h-4.5 w-4.5 shrink-0 transition-colors'
-                                            )}
-                                            style={{ width: '18px', height: '18px' }}
-                                            aria-hidden="true"
-                                        />
-                                        {item.name}
-                                    </Link>
-                                </li>
-                            );
-                        })}
+                        {mainNavigation.map((item) => (
+                            <SidebarNavLink key={item.name} item={item} pathname={pathname} />
+                        ))}
+
+                        <li className="list-none pt-2 mt-1 border-t border-purple-800/50" aria-hidden="true">
+                            <span className="block px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-purple-300/90">
+                                Connect
+                            </span>
+                        </li>
+
+                        {connectNavigation.map((item) => (
+                            <SidebarNavLink key={item.name} item={item} pathname={pathname} />
+                        ))}
+
+                        {bottomNavigation.map((item) => (
+                            <SidebarNavLink key={item.name} item={item} pathname={pathname} />
+                        ))}
                     </ul>
                 </nav>
 

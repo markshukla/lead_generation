@@ -27,7 +27,7 @@ const CANDIDATE_WRITABLE_KEYS: (keyof CreateCandidatePayload)[] = [
     'source',
     'skills',
     'tags',
-    'notes',
+    'bulk_import_state',
 ];
 
 function pickCandidatePayload(data: Partial<CreateCandidatePayload>): Partial<CreateCandidatePayload> {
@@ -89,8 +89,24 @@ async function uploadCandidateFiles(path: string, files: CandidateDocumentFiles)
         body: fd,
     });
 
-    const data = await res.json().catch(() => null);
+    const rawText = await res.text().catch(() => '');
+    let data: unknown = null;
+    if (rawText) {
+        try {
+            data = JSON.parse(rawText);
+        } catch {
+            data = null;
+        }
+    }
     if (!res.ok) {
+        const fallbackMessage = `Attachment upload failed (${res.status} ${res.statusText || 'Request failed'}).`;
+        const errorData =
+            data && typeof data === 'object'
+                ? data
+                : { error: { message: fallbackMessage } };
+        throw { response: { data: errorData } };
+    }
+    if (!data) {
         throw { response: { data } };
     }
     return normalizeCandidate(unwrapApiResponse<Candidate>(data));
@@ -123,9 +139,10 @@ export interface Candidate {
     notice_period?: string;
     /** ISO date (YYYY-MM-DD) from API */
     expected_joining?: string | null;
+    /** Bulk import lifecycle; distinct from pipeline `status` */
+    bulk_import_state?: string;
     skills?: string[];
     tags?: string[];
-    notes?: string;
     interviews_count?: number;
     interview_schedule?: string;
     created_at?: string;
@@ -157,13 +174,15 @@ export type CandidateListQueryParams = {
     expected_ctc_max?: string | number;
     expected_joining_from?: string;
     expected_joining_to?: string;
+    /** Resolved server-side from job title/designation + experience (best match pipeline). */
+    best_match_job?: number;
     ordering?: string;
 };
 
 function serializeCandidateListParams(params?: Partial<CandidateListQueryParams>): Record<string, string | number> {
-    if (!params) return {};
     const out: Record<string, string | number> = {};
-    for (const [key, raw] of Object.entries(params)) {
+    const flat = params ?? {};
+    for (const [key, raw] of Object.entries(flat)) {
         if (raw === undefined || raw === null) continue;
         if (typeof raw === 'string' && raw.trim() === '') continue;
         out[key] = raw;
@@ -199,9 +218,10 @@ export interface CreateCandidatePayload {
     // Taxonomy
     status?: string;
     source?: string;
+    /** `na` | `draft` | `completed` — bulk import lifecycle */
+    bulk_import_state?: 'na' | 'draft' | 'completed';
     skills?: string[];
     tags?: string[];
-    notes?: string;
 }
 
 export type CandidateDocumentFiles = {
@@ -213,6 +233,68 @@ export type CandidateDocumentClears = {
     clearResume?: boolean;
     clearOfferLetter?: boolean;
 };
+
+type ResumeAutofillSource = {
+    rules?: boolean;
+    ai?: boolean;
+    cv_verified?: boolean;
+};
+
+type ResumeAutofillApiFields = Partial<CreateCandidatePayload> & {
+    industry?: string;
+};
+
+export type ResumeAutofillResult = {
+    fields: Partial<CreateCandidatePayload>;
+    warnings: string[];
+    confidence?: number;
+    source?: ResumeAutofillSource;
+};
+
+function normalizeResumeAutofillFields(fields: ResumeAutofillApiFields | undefined): Partial<CreateCandidatePayload> {
+    if (!fields) return {};
+    const normalized: Partial<CreateCandidatePayload> = { ...fields };
+    if (!normalized.industry_designation && typeof fields.industry === 'string' && fields.industry.trim()) {
+        normalized.industry_designation = fields.industry.trim();
+    }
+    return normalized;
+}
+
+/** Raw row from `POST /candidates/candidates/bulk-parse-resume/`. */
+export type BulkParseResumeResultRow =
+    | {
+          index: number;
+          file_name: string;
+          ok: true;
+          fields: ResumeAutofillApiFields;
+          warnings: string[];
+          confidence?: number;
+          source?: ResumeAutofillSource;
+      }
+    | {
+          index: number;
+          file_name: string;
+          ok: false;
+          error: { code: string; message: string };
+      };
+
+/**
+ * Map single parse or bulk `ok: true` row into the shape used by Add Candidate / merge autofill.
+ * Keeps one normalization path for `parse-resume` and `bulk-parse-resume` responses.
+ */
+export function resumeAutofillResultFromApiPayload(data: {
+    fields?: ResumeAutofillApiFields;
+    warnings?: string[];
+    confidence?: number;
+    source?: ResumeAutofillSource;
+}): ResumeAutofillResult {
+    return {
+        fields: normalizeResumeAutofillFields(data.fields),
+        warnings: Array.isArray(data.warnings) ? data.warnings : [],
+        confidence: typeof data.confidence === 'number' ? data.confidence : undefined,
+        source: data.source,
+    };
+}
 
 export const candidateService = {
     async getCandidates(params?: Partial<CandidateListQueryParams>, config?: { signal?: AbortSignal }) {
@@ -230,7 +312,7 @@ export const candidateService = {
     ) {
         const trimmed = q.trim();
         if (trimmed.length < 2) return [] as string[];
-        const response = await apiClient.get(API_ROUTES.candidates.suggest, {
+        const response = await apiClient.get(API_ROUTES.candidates.bestMatch, {
             params: { field, q: trimmed, limit: config?.limit ?? 10 },
             signal: config?.signal,
         });
@@ -251,6 +333,38 @@ export const candidateService = {
         return normalizeCandidate(unwrapApiResponse<Candidate>(response.data), id);
     },
 
+    async parseResume(file: File): Promise<ResumeAutofillResult> {
+        const fd = new FormData();
+        fd.append('resume', file);
+        const response = await apiClient.post(API_ROUTES.candidates.parseResume, fd);
+        const data = unwrapApiResponse<{
+            fields?: ResumeAutofillApiFields;
+            warnings?: string[];
+            confidence?: number;
+            source?: ResumeAutofillSource;
+        }>(response.data);
+        return resumeAutofillResultFromApiPayload(data);
+    },
+
+    /**
+     * One request, same pipeline as N×parse-resume. Field name `resumes` repeated (backend `getlist`).
+     */
+    async parseResumesBulk(
+        files: File[],
+        config?: { signal?: AbortSignal },
+    ): Promise<BulkParseResumeResultRow[]> {
+        const fd = new FormData();
+        for (const f of files) {
+            fd.append('resumes', f);
+        }
+        const response = await apiClient.post(API_ROUTES.candidates.parseResumesBulk, fd, {
+            signal: config?.signal,
+        });
+        const envelope = unwrapApiResponse<{ results?: BulkParseResumeResultRow[] }>(response.data);
+        const raw = Array.isArray(envelope.results) ? envelope.results : [];
+        return [...raw].sort((a, b) => a.index - b.index);
+    },
+
     async createCandidate(data: CreateCandidatePayload, files?: CandidateDocumentFiles) {
         const payload = pickCandidatePayload(data) as CreateCandidatePayload;
         const response = await apiClient.post(API_ROUTES.candidates.list, payload);
@@ -260,6 +374,19 @@ export const candidateService = {
         if (!hasUpload) {
             if (created.id) return this.getCandidate(created.id);
             return created;
+        }
+
+        if (!created.id) {
+            throw {
+                response: {
+                    data: {
+                        error: {
+                            message:
+                                'Candidate was created, but the follow-up document upload could not start. Refresh and try uploading the file again.',
+                        },
+                    },
+                },
+            };
         }
 
         return uploadCandidateFiles(API_ROUTES.candidates.detail(created.id), files!);
@@ -288,5 +415,16 @@ export const candidateService = {
 
     async deleteCandidate(id: number | string) {
         await apiClient.delete(API_ROUTES.candidates.detail(id));
+    },
+
+    /**
+     * Complete resume bulk upload: mark bulk-import draft rows as completed.
+     * Idempotent for ids already marked completed.
+     */
+    async resumeBulkUpload(candidateIds: number[]) {
+        const response = await apiClient.post(API_ROUTES.candidates.resumeBulkUpload, {
+            candidate_ids: candidateIds,
+        });
+        return unwrapApiResponse<{ updated: number }>(response.data);
     },
 };

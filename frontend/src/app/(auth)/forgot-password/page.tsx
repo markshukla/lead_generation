@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Target, ShieldCheck, Globe, Users, TrendingUp, Eye, EyeOff, Lock, CheckCircle2, ArrowLeft } from 'lucide-react';
+import { ShieldCheck, Globe, Users, TrendingUp, Eye, EyeOff, Lock, CheckCircle2, ArrowLeft } from 'lucide-react';
+import { AppLogo } from '@/brand';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { authService } from '@/modules/auth/services/authService';
@@ -102,16 +103,7 @@ export default function ForgotPasswordPage() {
 
                 {/* Left Column - Marketing Content */}
                 <div className="hidden lg:flex flex-col w-1/2 justify-center pr-16 xl:pr-24">
-                    {/* Header Logo */}
-                    <div className="flex items-center gap-3 mb-16">
-                        <div className="bg-white/20 p-2.5 rounded-xl backdrop-blur-md">
-                            <Target className="h-7 w-7 text-white" />
-                        </div>
-                        <div>
-                            <h2 className="text-2xl font-bold tracking-tight text-white leading-tight">Lead Management</h2>
-                            <p className="text-purple-200 text-sm font-medium">AI-Powered Recruitment</p>
-                        </div>
-                    </div>
+                    <AppLogo variant="auth" />
 
                     <h1 className="text-5xl xl:text-6xl font-bold tracking-tight text-white mb-6 leading-[1.1]">
                         Transform Your<br />Hiring Process

@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { jobsService, Job, CreateJobPayload } from '@/modules/jobs/services/jobsService';
+import { JobBestMatchesModal } from '@/modules/jobs/components/JobBestMatchesModal';
 import { leadsService } from '@/modules/leads/services/leadsService';
 import { getApiError } from '@/lib/apiUtils';
 import { cn } from '@/lib/utils';
@@ -75,6 +76,24 @@ const formatHiringManager = (job: Job) => {
     const ln = job.lead?.last_name ?? '';
     const name = `${fn} ${ln}`.trim();
     return name || '—';
+};
+
+const formatSalaryAmount = (value: number | undefined, currency?: string) => {
+    if (value == null) return '—';
+    const cur = (currency || '').trim();
+    const formatted = typeof value === 'number' ? value.toLocaleString() : String(value);
+    return cur ? `${cur} ${formatted}` : formatted;
+};
+
+/** Min–max years from job posting (matches job detail wording). */
+const formatJobExperienceYears = (job: Job) => {
+    const min = job.experience_min;
+    const max = job.experience_max;
+    if (min == null && max == null) return '—';
+    if (min != null && max != null) return `${min} – ${max}`;
+    if (min != null) return `${min}+`;
+    if (max != null) return `Up to ${max}`;
+    return '—';
 };
 
 type InlineJobField = 'client_job_designation' | 'job_location' | 'job_type' | 'status';
@@ -445,6 +464,9 @@ export default function JobsPage() {
     const [inlineEditingCell, setInlineEditingCell] = useState<{ id: number; field: InlineJobField } | null>(null);
     const [inlineDraft, setInlineDraft] = useState<InlineJobDraft | null>(null);
     const [inlineSavingKey, setInlineSavingKey] = useState<string | null>(null);
+    const [bestMatchCounts, setBestMatchCounts] = useState<Record<number, number>>({});
+    const [bestMatchCountsLoading, setBestMatchCountsLoading] = useState(false);
+    const [bestMatchesModalJob, setBestMatchesModalJob] = useState<Job | null>(null);
 
     // Debounce search input
     useEffect(() => {
@@ -501,6 +523,34 @@ export default function JobsPage() {
     useEffect(() => {
         fetchStats();
     }, [fetchStats]);
+
+    useEffect(() => {
+        if (!jobs.length || isLoading) {
+            setBestMatchCounts({});
+            return;
+        }
+        const ids = [...new Set(jobs.map((j) => j.id))];
+        let cancelled = false;
+        setBestMatchCountsLoading(true);
+        void (async () => {
+            try {
+                const { counts } = await jobsService.bestMatchCounts(ids);
+                if (cancelled) return;
+                const next: Record<number, number> = {};
+                for (const [key, raw] of Object.entries(counts)) {
+                    next[Number(key)] = typeof raw === 'number' ? raw : 0;
+                }
+                setBestMatchCounts(next);
+            } catch {
+                if (!cancelled) setBestMatchCounts({});
+            } finally {
+                if (!cancelled) setBestMatchCountsLoading(false);
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [jobs, isLoading]);
 
     const toggleRow = (id: number) => {
         setExpandedRows((prev) => {
@@ -784,31 +834,35 @@ export default function JobsPage() {
             {/* Table */}
             <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
                 <div className="overflow-x-auto">
-                    <table className="w-full min-w-[640px]">
+                    <table className="w-full min-w-[960px]">
                         <thead className="sticky top-0 z-10 bg-gray-50/95 backdrop-blur-sm">
                             <tr className="border-b border-gray-100">
                                 <th className="w-10 px-4 py-3" />
                                 <th className={cn('text-left', JOB_TH)}>Company / Job Title</th>
                                 <th className={cn('text-left', JOB_TH)}>Department</th>
                                 <th className={cn('text-left', JOB_TH)}>Location</th>
+                                <th className={cn('text-left', JOB_TH)}>Salary min</th>
+                                <th className={cn('text-left', JOB_TH)}>Salary max</th>
+                                <th className={cn('text-left', JOB_TH)}>Years exp.</th>
                                 <th className={cn('text-left', JOB_TH)}>Type</th>
                                 <th className={cn('text-left', JOB_TH)}>Status</th>
                                 <th className={cn('text-left', JOB_TH)}>Date Posted</th>
                                 <th className={cn('text-left', JOB_TH)}>Hiring Manager</th>
                                 <th className={cn('text-left', JOB_TH)}>Applicants</th>
+                                <th className={cn('text-left', JOB_TH)}>Best matches</th>
                                 <th className={cn('text-right', JOB_TH)}>Actions</th>
                             </tr>
                         </thead>
                         <tbody>
                             {isLoading ? (
                                 <tr>
-                                    <td colSpan={10} className="px-4 py-12 text-center text-sm text-gray-500">
+                                    <td colSpan={14} className="px-4 py-12 text-center text-sm text-gray-500">
                                         Loading jobs...
                                     </td>
                                 </tr>
                             ) : Object.keys(groupedByCompany).length === 0 ? (
                                 <tr>
-                                    <td colSpan={10} className="px-4 py-12 text-center text-sm text-gray-500">
+                                    <td colSpan={14} className="px-4 py-12 text-center text-sm text-gray-500">
                                         No jobs found.
                                     </td>
                                 </tr>
@@ -859,6 +913,9 @@ export default function JobsPage() {
                                                 </td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">—</td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">{firstJob.job_location ?? '—'}</td>
+                                                <td className="px-4 py-3 text-sm text-gray-400">—</td>
+                                                <td className="px-4 py-3 text-sm text-gray-400">—</td>
+                                                <td className="px-4 py-3 text-sm text-gray-400">—</td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">{formatJobType(firstJob.job_type)}</td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">{formatJobStatus(firstJob.status)}</td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">{formatDate(firstJob.created_at)}</td>
@@ -872,6 +929,7 @@ export default function JobsPage() {
                                                         {openingsCount} Openings
                                                     </Button>
                                                 </td>
+                                                <td className="px-4 py-3 text-sm text-gray-400">—</td>
                                                 <td className="px-4 py-3 text-right text-sm text-gray-400">—</td>
                                             </tr>
                                             {isExpanded &&
@@ -929,6 +987,15 @@ export default function JobsPage() {
                                                             ) : (
                                                                 job.job_location ?? '—'
                                                             )}
+                                                        </td>
+                                                        <td className="px-4 py-2 text-sm whitespace-nowrap text-gray-700 tabular-nums">
+                                                            {formatSalaryAmount(job.salary_min, job.salary_currency)}
+                                                        </td>
+                                                        <td className="px-4 py-2 text-sm whitespace-nowrap text-gray-700 tabular-nums">
+                                                            {formatSalaryAmount(job.salary_max, job.salary_currency)}
+                                                        </td>
+                                                        <td className="px-4 py-2 text-sm whitespace-nowrap text-gray-700 tabular-nums">
+                                                            {formatJobExperienceYears(job)}
                                                         </td>
                                                         <td
                                                             className="px-4 py-2 text-sm text-gray-500"
@@ -994,6 +1061,23 @@ export default function JobsPage() {
                                                             >
                                                                 View
                                                             </Button>
+                                                        </td>
+                                                        <td className="px-4 py-2">
+                                                            {bestMatchCountsLoading ? (
+                                                                <Loader2
+                                                                    className="h-4 w-4 animate-spin text-purple-600"
+                                                                    aria-label="Loading best match count"
+                                                                />
+                                                            ) : (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setBestMatchesModalJob(job)}
+                                                                    className="rounded-md px-1.5 py-0.5 text-sm font-semibold tabular-nums text-purple-700 hover:bg-purple-50 hover:underline focus:outline-none focus:ring-2 focus:ring-purple-400"
+                                                                    title="Candidates in your pool matching this job (best match)"
+                                                                >
+                                                                    {bestMatchCounts[job.id] ?? 0}
+                                                                </button>
+                                                            )}
                                                         </td>
                                                         <td className="px-4 py-2 text-right">
                                                             <button
@@ -1108,6 +1192,13 @@ export default function JobsPage() {
                     </div>
                 </div>
             )}
+
+            <JobBestMatchesModal
+                key={bestMatchesModalJob?.id ?? 'closed'}
+                job={bestMatchesModalJob}
+                open={bestMatchesModalJob !== null}
+                onClose={() => setBestMatchesModalJob(null)}
+            />
         </div>
     );
 }

@@ -139,10 +139,6 @@ export function validateCandidateForm(
     }
   }
 
-  if ((form.notes || '').length > C.notesMaxLength) {
-    errs.notes = `Notes must be ${C.notesMaxLength.toLocaleString()} characters or fewer.`;
-  }
-
   return errs;
 }
 

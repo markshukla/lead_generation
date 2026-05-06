@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import {
     CalendarDays,
@@ -24,22 +24,9 @@ import { cn } from '@/lib/utils';
 import { extractValidationFieldErrors, getApiError, unwrapApiResponse } from '@/lib/apiUtils';
 import { candidateService, type Candidate } from '@/modules/candidates/services/candidateService';
 import { C } from '@/modules/candidates/validation/candidateValidation';
+import { WhatsAppBrandIcon } from '@/brand';
 
 export type ContactPanelTab = 'email' | 'whatsapp' | 'notes' | 'calls' | 'calendar';
-
-const WhatsAppIcon = ({ className }: { className?: string }) => (
-    <svg className={className} viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-        <circle cx="16" cy="16" r="15" fill="#25D366" />
-        <path
-            d="M23.09 19.12c-.3-.15-1.78-.88-2.06-.98-.28-.1-.49-.15-.69.15-.2.3-.78.98-.96 1.18-.18.2-.36.23-.66.08-.3-.15-1.28-.47-2.43-1.5-.9-.8-1.51-1.79-1.68-2.1-.18-.3-.02-.47.13-.61.14-.14.3-.36.45-.54.15-.18.2-.3.3-.51.1-.2.05-.38-.03-.53-.08-.15-.69-1.67-.94-2.28-.24-.59-.49-.51-.68-.52h-.58c-.2 0-.53.08-.81.39-.28.3-1.06 1.04-1.06 2.56 0 1.51 1.09 2.97 1.24 3.17.15.2 2.13 3.28 5.17 4.6.72.31 1.29.5 1.74.64.73.23 1.4.2 1.92.12.58-.09 1.79-.74 2.04-1.46.25-.72.25-1.35.18-1.47-.07-.13-.28-.2-.58-.35Z"
-            fill="white"
-        />
-        <path
-            d="M16 6.5c-5.22 0-9.45 4.19-9.45 9.35 0 1.66.44 3.29 1.27 4.72l-1.06 3.82 3.93-1.03a9.58 9.58 0 0 0 5.31 1.59c5.22 0 9.45-4.19 9.45-9.35S21.22 6.5 16 6.5Zm0 16.76c-1.73 0-3.43-.47-4.91-1.37l-.35-.21-2.33.61.63-2.26-.23-.36a7.95 7.95 0 0 1-1.22-4.23c0-4.25 3.49-7.71 7.77-7.71s7.77 3.46 7.77 7.71-3.49 7.82-7.77 7.82Z"
-            fill="white"
-        />
-    </svg>
-);
 
 const AVATAR_COLORS = [
     { bg: 'bg-[#E0EDFF]', text: 'text-[#1E40AF]' },
@@ -197,8 +184,7 @@ const tabs: { id: ContactPanelTab; label: string }[] = [
 
 function TabIcon({ tab, className }: { tab: ContactPanelTab; className?: string }) {
     if (tab === 'email') return <Mail className={className} />;
-    /** Brand green when inactive; active tab uses parent purple via currentColor */
-    if (tab === 'whatsapp') return <WhatsAppIcon className={className} />;
+    if (tab === 'whatsapp') return <WhatsAppBrandIcon className={className} />;
     if (tab === 'notes') return <FileEdit className={className} />;
     if (tab === 'calls') return <Phone className={className} />;
     return <CalendarDays className={className} />;
@@ -211,6 +197,15 @@ function formatAppliedDate(value?: string) {
         day: 'numeric',
         year: 'numeric',
     });
+}
+
+/**
+ * Inner shell for WhatsApp / Notes / Calls / Calendar tab bodies inside the scroll column.
+ * Uses `min-h-0` so flex children can shrink below their content height; without it,
+ * nested scroll areas would grow past the modal instead of scrolling.
+ */
+function ContactTabPanelBody({ children }: { children: ReactNode }) {
+    return <div className="min-h-0">{children}</div>;
 }
 
 export function ContactCandidatePanel({
@@ -234,7 +229,7 @@ export function ContactCandidatePanel({
     const router = useRouter();
     const [activeTab, setActiveTab] = useState<ContactPanelTab>(initialTab);
     const [selectedMessageId, setSelectedMessageId] = useState<number>(THREADS[0].id);
-    /** List rows omit `notes`; fetch detail for accurate notes + profile */
+    /** Notes live in the notes API; fetch detail for full profile + documents */
     const [hydrated, setHydrated] = useState<Candidate>(candidate);
     const [notesHistory, setNotesHistory] = useState<CandidateNote[]>([]);
     const [selectedNoteId, setSelectedNoteId] = useState<number | null>(null);
@@ -525,13 +520,7 @@ export function ContactCandidatePanel({
                                 : 'border-transparent text-gray-500 hover:text-gray-700'
                         )}
                     >
-                        <TabIcon
-                            tab={tab.id}
-                            className={cn(
-                                'h-3.5 w-3.5 shrink-0',
-                                tab.id === 'whatsapp' && activeTab !== tab.id && 'text-[#25D366]'
-                            )}
-                        />
+                        <TabIcon tab={tab.id} className="h-3.5 w-3.5 shrink-0" />
                         <span className="truncate">{tab.label}</span>
                     </button>
                 ))}
@@ -676,27 +665,9 @@ export function ContactCandidatePanel({
                 )
             ) : (
                 <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-white px-4 py-4">
-                    <div className="min-h-0">
-                        <div className="flex items-center gap-2.5">
-                            {activeTab === 'notes' ? (
-                                <button
-                                    type="button"
-                                    aria-label="Focus notes editor"
-                                    title="Edit notes"
-                                    onClick={() => {
-                                        notesTextareaRef.current?.focus({ preventScroll: false });
-                                        notesTextareaRef.current?.scrollIntoView({
-                                            block: 'nearest',
-                                            behavior: 'smooth',
-                                        });
-                                    }}
-                                    className={cn(
-                                        'flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-purple-100 text-purple-700 transition hover:bg-purple-200/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2'
-                                    )}
-                                >
-                                    <TabIcon tab="notes" className="h-4 w-4" />
-                                </button>
-                            ) : (
+                    <ContactTabPanelBody>
+                        {activeTab !== 'notes' ? (
+                            <div className="flex items-center gap-2.5">
                                 <div
                                     className={cn(
                                         'flex shrink-0 items-center justify-center rounded-full',
@@ -710,49 +681,36 @@ export function ContactCandidatePanel({
                                         className={cn(activeTab === 'whatsapp' ? 'h-8 w-8' : 'h-4 w-4')}
                                     />
                                 </div>
-                            )}
-                            <div>
-                                <p
-                                    className={cn(
-                                        'tracking-tight',
-                                        activeTab === 'whatsapp'
-                                            ? 'text-[18px] font-semibold text-slate-600'
-                                            : 'text-[15px] font-bold text-gray-900'
-                                    )}
-                                >
-                                    {activeTab === 'whatsapp'
-                                        ? 'WhatsApp'
-                                        : activeTab === 'notes'
-                                            ? 'Candidate notes'
+                                <div>
+                                    <p
+                                        className={cn(
+                                            'tracking-tight',
+                                            activeTab === 'whatsapp'
+                                                ? 'text-[18px] font-semibold text-slate-600'
+                                                : 'text-[15px] font-bold text-gray-900'
+                                        )}
+                                    >
+                                        {activeTab === 'whatsapp'
+                                            ? 'WhatsApp'
                                             : activeTab === 'calls'
                                                 ? 'Call activity'
                                                 : 'Calendar'}
-                                </p>
-                                <p className="mt-1 text-[13px] leading-6 text-gray-500">
-                                    {activeTab === 'whatsapp'
-                                        ? `Start a quick WhatsApp conversation with ${hydrated.full_name}. Use this space for outreach updates and follow-ups.`
-                                        : activeTab === 'notes'
-                                            ? `Capture recruiter notes, interview highlights, and next steps for ${hydrated.full_name}.`
+                                    </p>
+                                    <p className="mt-1 text-[13px] leading-6 text-gray-500">
+                                        {activeTab === 'whatsapp'
+                                            ? `Start a quick WhatsApp conversation with ${hydrated.full_name}. Use this space for outreach updates and follow-ups.`
                                             : activeTab === 'calls'
                                                 ? `Track call attempts, outcomes, and callbacks for ${hydrated.full_name}.`
                                                 : `Review interview timing and calendar-related follow-ups for ${hydrated.full_name}.`}
-                                </p>
+                                    </p>
+                                </div>
                             </div>
-                        </div>
+                        ) : null}
 
                         {activeTab === 'notes' ? (
                             <>
                                 <div className="mt-5 overflow-hidden rounded-xl bg-slate-50/50">
-                                    <div className="flex flex-wrap items-start justify-between gap-3 px-1 pb-3 pt-0.5 sm:px-0">
-                                        <div className="min-w-0">
-                                            <h4 className="text-[13px] font-semibold tracking-tight text-gray-900">
-                                                Recruiter notes
-                                            </h4>
-                                            <p className="mt-0.5 text-[11px] leading-snug text-gray-500">
-                                                Create new notes, edit an existing one, and review previous candidate note history.
-                                            </p>
-                                        </div>
-                                        <div className="flex shrink-0 flex-wrap items-center gap-2">
+                                    <div className="flex flex-wrap items-center justify-end gap-2 px-1 pb-3 pt-0.5 sm:px-0">
                                             {notesSaveSuccess ? (
                                                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200/80">
                                                     <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2.5} />
@@ -792,7 +750,6 @@ export function ContactCandidatePanel({
                                                 )}
                                                 Save
                                             </button>
-                                        </div>
                                     </div>
 
                                     {notesMode !== 'view' ? (
@@ -842,7 +799,7 @@ export function ContactCandidatePanel({
                                 </div>
                                 <div className="mt-5">
                                     <div className="mb-2 flex items-center justify-between">
-                                        <h5 className="text-[12px] font-semibold uppercase tracking-wide text-gray-500">Previous notes</h5>
+                                        <h5 className="text-[12px] font-semibold tracking-wide text-gray-500">Notes History</h5>
                                         {notesLoading ? <span className="text-[11px] text-gray-400">Loading...</span> : null}
                                     </div>
                                     <div className="grid gap-2.5">
@@ -918,16 +875,6 @@ export function ContactCandidatePanel({
                                         )}
                                     </div>
                                 </div>
-                                <div className="mt-5 grid gap-2.5">
-                                    <div className="rounded-xl bg-gray-50/80 px-4 py-3">
-                                        <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Primary contact</p>
-                                        <p className="mt-1.5 text-[14px] font-semibold text-gray-900">{hydrated.primary_email || '-'}</p>
-                                    </div>
-                                    <div className="rounded-xl bg-gray-50/80 px-4 py-3">
-                                        <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Current role</p>
-                                        <p className="mt-1.5 text-[14px] font-semibold text-gray-900">{hydrated.current_title || hydrated.job_applied_for || '-'}</p>
-                                    </div>
-                                </div>
                             </>
                         ) : (
                             <>
@@ -956,7 +903,7 @@ export function ContactCandidatePanel({
                                 </div>
                             </>
                         )}
-                    </div>
+                    </ContactTabPanelBody>
                 </div>
             )}
 

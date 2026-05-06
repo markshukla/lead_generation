@@ -25,8 +25,14 @@ export const API_ROUTES = {
     candidates: {
         list: '/candidates/candidates/',
         detail: (id: string | number) => `/candidates/candidates/${id}/`,
-        suggest: '/candidates/candidates/suggest/',
+        /** GET ?field=&q= — autocomplete for filter facets (autosuggest endpoint). */
+        bestMatch: '/candidates/candidates/best-match/',
         export: '/candidates/candidates/export/',
+        parseResume: '/candidates/candidates/parse-resume/',
+        /** Multipart: repeat `resumes` for each file (aligns with backend BulkResumeParseUploadSerializer). */
+        parseResumesBulk: '/candidates/candidates/bulk-parse-resume/',
+        /** POST JSON: { candidate_ids: number[] } — complete resume bulk upload (draft → completed). */
+        resumeBulkUpload: '/candidates/candidates/resume-bulk-upload/',
     },
     notes: {
         list: '/notes/notes/',
@@ -36,5 +42,6 @@ export const API_ROUTES = {
         list: '/jobs/job-descriptions/',
         detail: (id: string | number) => `/jobs/job-descriptions/${id}/`,
         stats: '/jobs/job-descriptions/stats/',
-    }
+        bestMatchCounts: '/jobs/job-descriptions/best-match-counts/',
+    },
 } as const;
