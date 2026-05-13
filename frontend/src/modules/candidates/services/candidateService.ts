@@ -28,6 +28,7 @@ const CANDIDATE_WRITABLE_KEYS: (keyof CreateCandidatePayload)[] = [
     'skills',
     'tags',
     'bulk_import_state',
+    'job_description_id',
 ];
 
 function pickCandidatePayload(data: Partial<CreateCandidatePayload>): Partial<CreateCandidatePayload> {
@@ -54,12 +55,6 @@ function pickCandidatePayload(data: Partial<CreateCandidatePayload>): Partial<Cr
     return out;
 }
 
-function buildApiUrl(path: string): string {
-    const base = String(apiClient.defaults.baseURL || '').replace(/\/$/, '');
-    const suffix = path.startsWith('/') ? path : `/${path}`;
-    return `${base}${suffix}`;
-}
-
 function normalizeCandidate(candidate: Candidate, fallbackId?: number | string): Candidate {
     return {
         ...candidate,
@@ -75,41 +70,8 @@ async function uploadCandidateFiles(path: string, files: CandidateDocumentFiles)
     if (files.resume) fd.append('resume', files.resume);
     if (files.offer_letter) fd.append('offer_letter', files.offer_letter);
 
-    const headers = new Headers();
-    if (typeof window !== 'undefined') {
-        const token = window.localStorage.getItem('token');
-        const companyId = window.localStorage.getItem('company_id');
-        if (token) headers.set('Authorization', `Bearer ${token}`);
-        if (companyId) headers.set('X-Company-Id', companyId);
-    }
-
-    const res = await fetch(buildApiUrl(path), {
-        method: 'PATCH',
-        headers,
-        body: fd,
-    });
-
-    const rawText = await res.text().catch(() => '');
-    let data: unknown = null;
-    if (rawText) {
-        try {
-            data = JSON.parse(rawText);
-        } catch {
-            data = null;
-        }
-    }
-    if (!res.ok) {
-        const fallbackMessage = `Attachment upload failed (${res.status} ${res.statusText || 'Request failed'}).`;
-        const errorData =
-            data && typeof data === 'object'
-                ? data
-                : { error: { message: fallbackMessage } };
-        throw { response: { data: errorData } };
-    }
-    if (!data) {
-        throw { response: { data } };
-    }
-    return normalizeCandidate(unwrapApiResponse<Candidate>(data));
+    const response = await apiClient.patch(path, fd);
+    return normalizeCandidate(unwrapApiResponse<Candidate>(response.data));
 }
 
 export interface Candidate {
@@ -222,6 +184,8 @@ export interface CreateCandidatePayload {
     bulk_import_state?: 'na' | 'draft' | 'completed';
     skills?: string[];
     tags?: string[];
+    /** When create/update succeeds, server creates CandidateJobDescription (write-only API field). */
+    job_description_id?: number;
 }
 
 export type CandidateDocumentFiles = {

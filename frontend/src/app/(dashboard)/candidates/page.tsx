@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, Suspense, useCallback, useRef, useMemo, type ReactNode } from 'react';
+import { useState, useEffect, Suspense, useCallback, useMemo, type ReactNode } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
     Search, Filter, Download, Eye, FileEdit, Trash2, Mail, Check,
@@ -37,6 +37,7 @@ import { cn } from '@/lib/utils';
 import { AddCandidateModal } from './AddCandidateModal';
 import { openSavedDocumentInNewTab, resolveMediaUrl } from '@/modules/candidates/utils/documentPreview';
 import { toDateInputValue } from '@/modules/candidates/candidateFormUtils';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BulkImportModal } from '@/modules/candidates/bulk';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -54,35 +55,13 @@ const getAvatarColor = (name: string) => {
     return AVATAR_COLORS[idx];
 };
 
+import { CandidateStatusSelect } from '@/modules/candidates/components/CandidateStatusSelect';
+import { candidateKeys } from '@/modules/candidates/queryKeys';
+
 const getInitials = (name: string) => {
     const parts = name.trim().split(' ');
     if (parts.length >= 2) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
     return (parts[0] || '?').slice(0, 2).toUpperCase();
-};
-
-const STATUS_CONFIG: Record<string, { label: string; dot: string; bg: string; text: string }> = {
-    new:          { label: 'New',          dot: 'bg-slate-400',   bg: 'bg-slate-100',   text: 'text-slate-600'   },
-    contacted:    { label: 'Contacted',    dot: 'bg-sky-500',     bg: 'bg-sky-100',     text: 'text-sky-700'     },
-    responded:    { label: 'Responded',    dot: 'bg-teal-500',    bg: 'bg-teal-100',    text: 'text-teal-700'    },
-    screening:    { label: 'Screening',    dot: 'bg-amber-500',   bg: 'bg-amber-100',   text: 'text-amber-700'   },
-    submitted:    { label: 'Submitted',    dot: 'bg-blue-500',    bg: 'bg-blue-100',    text: 'text-blue-700'    },
-    shortlisted:  { label: 'Shortlisted',  dot: 'bg-violet-500',  bg: 'bg-violet-100',  text: 'text-violet-700'  },
-    interviewing: { label: 'Interview',    dot: 'bg-purple-600',  bg: 'bg-purple-100',  text: 'text-purple-700'  },
-    offer:        { label: 'Offer',        dot: 'bg-green-500',   bg: 'bg-green-100',   text: 'text-green-700'   },
-    hired:        { label: 'Hired',        dot: 'bg-emerald-600', bg: 'bg-emerald-100', text: 'text-emerald-700' },
-    rejected:     { label: 'Rejected',     dot: 'bg-red-500',     bg: 'bg-red-100',     text: 'text-red-600'     },
-    archived:     { label: 'Archived',     dot: 'bg-stone-400',   bg: 'bg-stone-100',   text: 'text-stone-500'   },
-};
-
-const StatusBadge = ({ status }: { status: string }) => {
-    const key = (status || '').toLowerCase();
-    const cfg = STATUS_CONFIG[key] ?? { label: status || 'Unknown', dot: 'bg-gray-400', bg: 'bg-gray-100', text: 'text-gray-600' };
-    return (
-        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold ${cfg.bg} ${cfg.text}`}>
-            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${cfg.dot}`} />
-            {cfg.label}
-        </span>
-    );
 };
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -95,21 +74,7 @@ const SOURCE_LABELS: Record<string, string> = {
     other: 'Other',
 };
 
-/** Inline table editors — keep in sync with Add Candidate `STATUS_OPTIONS` / `SOURCE_OPTIONS`. */
-const STATUS_OPTIONS = [
-    { value: 'new', label: 'New' },
-    { value: 'contacted', label: 'Contacted' },
-    { value: 'responded', label: 'Responded' },
-    { value: 'screening', label: 'Screening' },
-    { value: 'submitted', label: 'Submitted to Client' },
-    { value: 'shortlisted', label: 'Shortlisted' },
-    { value: 'interviewing', label: 'Interviewing' },
-    { value: 'offer', label: 'Offer' },
-    { value: 'hired', label: 'Hired' },
-    { value: 'rejected', label: 'Rejected' },
-    { value: 'archived', label: 'Archived' },
-];
-
+/** Keep in sync with Add Candidate `SOURCE_OPTIONS`. */
 const SOURCE_OPTIONS = [
     { value: 'manual', label: 'Manual Entry' },
     { value: 'linkedin', label: 'LinkedIn' },
@@ -205,7 +170,6 @@ type InlineCandidateDraft = {
     current_company: string;
     current_location: string;
     preferred_location: string;
-    status: string;
     source: string;
     years_of_experience: string;
     expected_joining: string;
@@ -214,7 +178,6 @@ type InlineCandidateDraft = {
 type InlineEditableField =
     | 'full_name'
     | 'primary_email'
-    | 'status'
     | 'designation_applied_for'
     | 'industry_designation'
     | 'phone'
@@ -239,7 +202,6 @@ function buildInlineCandidateDraft(candidate: Candidate): InlineCandidateDraft {
         current_company: candidate.current_company || '',
         current_location: candidate.current_location || '',
         preferred_location: candidate.preferred_location || '',
-        status: candidate.status || 'new',
         source: candidate.source || 'manual',
         years_of_experience:
             candidate.years_of_experience != null && candidate.years_of_experience !== undefined
@@ -284,8 +246,7 @@ function buildCandidateApiParams(
 function CandidatesPageInner() {
     const searchParams = useSearchParams();
     const router = useRouter();
-    const [candidates, setCandidates] = useState<Candidate[]>([]);
-    const [isLoading, setIsLoading] = useState(true);
+    const queryClient = useQueryClient();
     const [textDraft, setTextDraft] = useState<CandidateTextFilters>({
         search: '',
         full_name: '',
@@ -315,11 +276,44 @@ function CandidatesPageInner() {
     const [inlineDraft, setInlineDraft] = useState<InlineCandidateDraft | null>(null);
     const [inlineSavingCellKey, setInlineSavingCellKey] = useState<string | null>(null);
     const [currentPage, setCurrentPage] = useState(1);
-    const [totalCount, setTotalCount] = useState(0);
     const PAGE_SIZE = 10;
-    const listAbortRef = useRef<AbortController | null>(null);
     const [showBulkImport, setShowBulkImport] = useState(false);
     const [bulkFiles, setBulkFiles] = useState<File[] | null>(null);
+
+    const listParams = useMemo(
+        () => buildCandidateApiParams(textCommitted, rangeFilters, statusFilter, currentPage),
+        [textCommitted, rangeFilters, statusFilter, currentPage],
+    );
+
+    const {
+        data: listQueryData,
+        isLoading,
+        isFetching,
+    } = useQuery({
+        queryKey: candidateKeys.list(listParams),
+        queryFn: async ({ signal }) => {
+            const response = await candidateService.getCandidates(listParams, { signal });
+            let data: Candidate[] = [];
+            let total = 0;
+            if (Array.isArray(response)) {
+                data = response;
+                total = data.length;
+            } else if (
+                response &&
+                typeof response === 'object' &&
+                'results' in response &&
+                Array.isArray((response as { results: unknown }).results)
+            ) {
+                const paginated = response as { count?: number; results: Candidate[] };
+                data = paginated.results;
+                total = paginated.count ?? data.length;
+            }
+            return { data, total };
+        },
+    });
+
+    const candidates = listQueryData?.data ?? [];
+    const totalCount = listQueryData?.total ?? 0;
 
     useEffect(() => {
         const handle = window.setTimeout(() => {
@@ -336,48 +330,6 @@ function CandidatesPageInner() {
         }, 300);
         return () => window.clearTimeout(handle);
     }, [textDraft]);
-
-    const loadCandidates = useCallback(async (pageOverride?: number) => {
-        listAbortRef.current?.abort();
-        const ac = new AbortController();
-        listAbortRef.current = ac;
-        setIsLoading(true);
-        const page = pageOverride ?? currentPage;
-        try {
-            const params = buildCandidateApiParams(textCommitted, rangeFilters, statusFilter, page);
-            const response = await candidateService.getCandidates(params, { signal: ac.signal });
-            let data: Candidate[] = [];
-            if (Array.isArray(response)) {
-                data = response;
-                setTotalCount(data.length);
-            } else if (
-                response &&
-                typeof response === 'object' &&
-                'results' in response &&
-                Array.isArray((response as { results: unknown }).results)
-            ) {
-                const paginated = response as { count?: number; results: Candidate[] };
-                data = paginated.results;
-                setTotalCount(paginated.count ?? data.length);
-            } else {
-                setTotalCount(0);
-            }
-            if (!ac.signal.aborted) setCandidates(data);
-        } catch (err: unknown) {
-            const cancelled =
-                err &&
-                typeof err === 'object' &&
-                (('code' in err && (err as { code?: string }).code === 'ERR_CANCELED') ||
-                    ('name' in err && (err as { name?: string }).name === 'CanceledError'));
-            if (!cancelled) console.error('Failed to fetch candidates', err);
-        } finally {
-            if (!ac.signal.aborted) setIsLoading(false);
-        }
-    }, [textCommitted, rangeFilters, statusFilter, currentPage]);
-
-    useEffect(() => {
-        void loadCandidates();
-    }, [loadCandidates]);
 
     const openCandidateEditor = (candidate: Candidate) => {
         setSelectedCandidate(null);
@@ -414,9 +366,6 @@ function CandidatesPageInner() {
                     break;
                 case 'primary_email':
                     payload.primary_email = inlineDraft.primary_email.trim();
-                    break;
-                case 'status':
-                    payload.status = inlineDraft.status;
                     break;
                 case 'designation_applied_for':
                     payload.designation_applied_for = inlineDraft.designation_applied_for.trim();
@@ -457,8 +406,8 @@ function CandidatesPageInner() {
                     break;
             }
 
-            const updated = await candidateService.updateCandidate(candidate.id, payload);
-            handleAddSuccess(updated as Candidate, true);
+            await candidateService.updateCandidate(candidate.id, payload);
+            await queryClient.invalidateQueries({ queryKey: candidateKeys.all });
             cancelInlineEdit();
         } catch (err) {
             alert(getApiError(err) || 'Failed to update candidate.');
@@ -531,12 +480,10 @@ function CandidatesPageInner() {
         router.replace('/candidates', { scroll: false });
     }, [searchParams, candidates, router]);
 
-    const handleAddSuccess = (candidate: Candidate, isEdit?: boolean) => {
-        if (isEdit) {
-            setCandidates((prev) => prev.map((c) => (c.id === candidate.id ? { ...c, ...candidate } : c)));
-        } else {
+    const handleAddSuccess = (_candidate: Candidate, isEdit?: boolean) => {
+        void queryClient.invalidateQueries({ queryKey: candidateKeys.all });
+        if (!isEdit) {
             setCurrentPage(1);
-            void loadCandidates(1);
         }
     };
 
@@ -545,7 +492,7 @@ function CandidatesPageInner() {
         try {
             await candidateService.deleteCandidate(showDeleteModal.id);
             setShowDeleteModal(null);
-            void loadCandidates();
+            void queryClient.invalidateQueries({ queryKey: candidateKeys.all });
         } catch (err) {
             console.error('Failed to delete candidate:', err);
             alert('Failed to delete candidate. Please try again.');
@@ -1073,30 +1020,11 @@ function CandidatesPageInner() {
                                                     </div>
                                                 </td>
                                                 {/* Status */}
-                                                <td
-                                                    className={cn(CP, EDITABLE_CELL)}
-                                                    onDoubleClick={(e) => {
-                                                        e.stopPropagation();
-                                                        startInlineEdit(candidate, 'status');
-                                                    }}
-                                                    title="Double-click to edit this field"
-                                                >
-                                                    {isInlineEditingCell(candidate, 'status') && inlineDraft ? (
-                                                        <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                                                            <select
-                                                                value={inlineDraft.status}
-                                                                onChange={(e) => updateInlineDraft('status', e.target.value)}
-                                                                onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
-                                                                onClick={(e) => e.stopPropagation()}
-                                                                className={INLINE_SELECT}
-                                                            >
-                                                                {STATUS_OPTIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-                                                            </select>
-                                                            {renderInlineEditControls(candidate, 'status')}
-                                                        </div>
-                                                    ) : (
-                                                        <StatusBadge status={candidate.status} />
-                                                    )}
+                                                <td className={cn(CP)} onClick={(e) => e.stopPropagation()}>
+                                                    <CandidateStatusSelect
+                                                        candidateId={candidate.id}
+                                                        status={candidate.status || 'new'}
+                                                    />
                                                 </td>
                                                 {/* Job Applied For */}
                                                 <td
@@ -1494,7 +1422,7 @@ function CandidatesPageInner() {
                         <div className="flex items-center gap-1">
                             <button
                                 type="button"
-                                disabled={currentPage === 1 || isLoading}
+                                disabled={currentPage === 1 || isLoading || isFetching}
                                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                                 className="h-7 rounded-lg border border-gray-200 bg-white px-3 text-[12px] font-semibold text-gray-600 transition-colors hover:bg-gray-50 disabled:opacity-40"
                             >
@@ -1511,7 +1439,7 @@ function CandidatesPageInner() {
                                     <button
                                         type="button"
                                         key={page}
-                                        disabled={isLoading}
+                                        disabled={isLoading || isFetching}
                                         onClick={() => setCurrentPage(page)}
                                         className={`flex h-7 w-7 items-center justify-center rounded-lg text-[12px] font-bold transition-colors ${
                                             page === currentPage
@@ -1525,7 +1453,7 @@ function CandidatesPageInner() {
                             })()}
                             <button
                                 type="button"
-                                disabled={currentPage === totalPages || isLoading}
+                                disabled={currentPage === totalPages || isLoading || isFetching}
                                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                                 className="h-7 rounded-lg border border-gray-200 bg-white px-3 text-[12px] font-semibold text-gray-600 transition-colors hover:bg-gray-50 disabled:opacity-40"
                             >
@@ -1546,11 +1474,7 @@ function CandidatesPageInner() {
                             openCandidateEditor(selectedCandidate.candidate);
                         }}
                         onCandidateUpdated={(updated) => {
-                            setCandidates((prev) =>
-                                prev.map((c) =>
-                                    String(c.id) === String(updated.id) ? { ...c, ...updated } : c
-                                )
-                            );
+                            void queryClient.invalidateQueries({ queryKey: candidateKeys.all });
                             setSelectedCandidate((prev) =>
                                 prev && String(prev.candidate.id) === String(updated.id)
                                     ? { ...prev, candidate: { ...prev.candidate, ...updated } }
@@ -1573,7 +1497,7 @@ function CandidatesPageInner() {
                     }}
                     onImportComplete={() => {
                         setCurrentPage(1);
-                        void loadCandidates(1);
+                        void queryClient.invalidateQueries({ queryKey: candidateKeys.all });
                     }}
                 />
             )}

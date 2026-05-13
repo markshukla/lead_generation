@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import {
     Search,
@@ -53,6 +53,15 @@ const getInitials = (name: string) => {
     return (parts[0] || '?').slice(0, 2).toUpperCase();
 };
 
+function jobTitleGroupKey(job: Job): string {
+    return (job.client_job_designation ?? job.industry_designation)?.trim() || 'Untitled role';
+}
+
+/** Composite key for job-title groups under a company (unit separator unlikely in names). */
+function jobTitleCompositeKey(company: string, title: string): string {
+    return `${company}\u001f${title}`;
+}
+
 const formatDate = (dateStr?: string) => {
     if (!dateStr) return '—';
     const d = new Date(dateStr);
@@ -95,6 +104,8 @@ const formatJobExperienceYears = (job: Job) => {
     if (max != null) return `Up to ${max}`;
     return '—';
 };
+
+type JobsTableGroupBy = 'company' | 'job_title';
 
 type InlineJobField = 'client_job_designation' | 'job_location' | 'job_type' | 'status';
 
@@ -454,6 +465,8 @@ export default function JobsPage() {
     const [searchDebounced, setSearchDebounced] = useState('');
     const [page, setPage] = useState(1);
     const [expandedRows, setExpandedRows] = useState<Set<number>>(new Set());
+    const [expandedCompanies, setExpandedCompanies] = useState<Set<string>>(() => new Set());
+    const [expandedJobTitles, setExpandedJobTitles] = useState<Set<string>>(() => new Set());
     const [statusFilter, setStatusFilter] = useState('all');
     const [deptFilter, setDeptFilter] = useState('all');
     const [typeFilter, setTypeFilter] = useState('all');
@@ -467,6 +480,7 @@ export default function JobsPage() {
     const [bestMatchCounts, setBestMatchCounts] = useState<Record<number, number>>({});
     const [bestMatchCountsLoading, setBestMatchCountsLoading] = useState(false);
     const [bestMatchesModalJob, setBestMatchesModalJob] = useState<Job | null>(null);
+    const [tableGroupBy, setTableGroupBy] = useState<JobsTableGroupBy>('company');
 
     // Debounce search input
     useEffect(() => {
@@ -552,6 +566,36 @@ export default function JobsPage() {
         };
     }, [jobs, isLoading]);
 
+    const toggleCompany = (company: string) => {
+        setExpandedCompanies((prev) => {
+            const next = new Set(prev);
+            if (next.has(company)) {
+                next.delete(company);
+                const prefix = `${company}\u001f`;
+                setExpandedJobTitles((titles) => {
+                    const tnext = new Set<string>();
+                    for (const k of titles) {
+                        if (!k.startsWith(prefix)) tnext.add(k);
+                    }
+                    return tnext;
+                });
+            } else {
+                next.add(company);
+            }
+            return next;
+        });
+    };
+
+    const toggleJobTitleGroup = (company: string, title: string) => {
+        const key = jobTitleCompositeKey(company, title);
+        setExpandedJobTitles((prev) => {
+            const next = new Set(prev);
+            if (next.has(key)) next.delete(key);
+            else next.add(key);
+            return next;
+        });
+    };
+
     const toggleRow = (id: number) => {
         setExpandedRows((prev) => {
             const next = new Set(prev);
@@ -561,12 +605,51 @@ export default function JobsPage() {
         });
     };
 
-    const groupedByCompany = jobs.reduce<Record<string, Job[]>>((acc, job) => {
-        const key = job.lead?.company_name ?? `Company ${job.lead_id ?? job.id}`;
-        if (!acc[key]) acc[key] = [];
-        acc[key].push(job);
-        return acc;
-    }, {});
+    const groupedByCompany = useMemo(
+        () =>
+            jobs.reduce<Record<string, Job[]>>((acc, job) => {
+                const key = job.lead?.company_name ?? `Company ${job.lead_id ?? job.id}`;
+                if (!acc[key]) acc[key] = [];
+                acc[key].push(job);
+                return acc;
+            }, {}),
+        [jobs],
+    );
+
+    const groupedByCompanyAndTitle = useMemo(() => {
+        const out: Record<string, Record<string, Job[]>> = {};
+        for (const job of jobs) {
+            const company = job.lead?.company_name ?? `Company ${job.lead_id ?? job.id}`;
+            const title = jobTitleGroupKey(job);
+            if (!out[company]) out[company] = {};
+            if (!out[company][title]) out[company][title] = [];
+            out[company][title].push(job);
+        }
+        return out;
+    }, [jobs]);
+
+    const groupedByJobTitle = useMemo(
+        () =>
+            jobs.reduce<Record<string, Job[]>>((acc, job) => {
+                const key =
+                    (job.client_job_designation ?? job.industry_designation)?.trim() || 'Untitled role';
+                if (!acc[key]) acc[key] = [];
+                acc[key].push(job);
+                return acc;
+            }, {}),
+        [jobs],
+    );
+
+    const tableGroupEntries = useMemo(() => {
+        const src = tableGroupBy === 'company' ? groupedByCompany : groupedByJobTitle;
+        return Object.entries(src).sort(([a], [b]) => a.localeCompare(b));
+    }, [tableGroupBy, groupedByCompany, groupedByJobTitle]);
+
+    useEffect(() => {
+        setExpandedRows(new Set());
+        setExpandedCompanies(new Set());
+        setExpandedJobTitles(new Set());
+    }, [tableGroupBy]);
 
     const uniqueLocations = [...new Set(jobs.map((j) => j.job_location).filter(Boolean))] as string[];
     uniqueLocations.sort((a, b) => (a ?? '').localeCompare(b ?? ''));
@@ -597,8 +680,20 @@ export default function JobsPage() {
     })();
 
     const expandAll = () => {
-        const ids = Object.values(groupedByCompany).map((companyJobs) => companyJobs[0].id);
-        setExpandedRows(new Set(ids));
+        if (tableGroupBy === 'company') {
+            const companies = Object.keys(groupedByCompanyAndTitle);
+            setExpandedCompanies(new Set(companies));
+            const titleKeys = new Set<string>();
+            for (const c of companies) {
+                for (const t of Object.keys(groupedByCompanyAndTitle[c] ?? {})) {
+                    titleKeys.add(jobTitleCompositeKey(c, t));
+                }
+            }
+            setExpandedJobTitles(titleKeys);
+        } else {
+            const ids = Object.values(groupedByJobTitle).map((groupJobs) => groupJobs[0].id);
+            setExpandedRows(new Set(ids));
+        }
     };
 
     const handleStatClick = (key: 'companies' | 'openPositions' | 'applicants' | 'jobs') => {
@@ -701,6 +796,165 @@ export default function JobsPage() {
 
     const inlineInputCls = 'h-8 w-full min-w-0 max-w-full rounded-lg border border-purple-200 bg-white px-2.5 text-[12px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400';
 
+    const renderJobDataRow = (job: Job, titleCellClassName: string, showCompanyNameInTitleColumn: boolean) => (
+        <tr key={job.id} className="border-b border-gray-100 bg-gray-50/30 hover:bg-gray-50/50">
+            <td className="px-4 py-2" />
+            <td className="px-4 py-2">
+                {bestMatchCountsLoading ? (
+                    <Loader2
+                        className="h-4 w-4 animate-spin text-purple-600"
+                        aria-label="Loading best match count"
+                    />
+                ) : (
+                    <button
+                        type="button"
+                        onClick={() => setBestMatchesModalJob(job)}
+                        className="rounded-md px-1.5 py-0.5 text-sm font-semibold tabular-nums text-purple-700 hover:bg-purple-50 hover:underline focus:outline-none focus:ring-2 focus:ring-purple-400"
+                        title="Candidates in your pool matching this job (best match)"
+                    >
+                        {bestMatchCounts[job.id] ?? 0}
+                    </button>
+                )}
+            </td>
+            <td
+                className={titleCellClassName}
+                onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    startInlineEdit(job, 'client_job_designation');
+                }}
+                title="Double-click to edit"
+            >
+                {isEditingCell(job, 'client_job_designation') && inlineDraft ? (
+                    <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                        <input
+                            type="text"
+                            value={inlineDraft.client_job_designation}
+                            onChange={(e) => updateInlineDraft('client_job_designation', e.target.value)}
+                            className={inlineInputCls}
+                            placeholder="Job title"
+                        />
+                        {renderInlineControls(job, 'client_job_designation')}
+                    </div>
+                ) : showCompanyNameInTitleColumn ? (
+                    <div className="space-y-0.5">
+                        <span className="text-sm font-medium text-gray-900 block">{job.lead?.company_name ?? '—'}</span>
+                        <span className="text-xs text-gray-500 block">
+                            {job.client_job_designation ?? job.industry_designation ?? '—'}
+                        </span>
+                    </div>
+                ) : (
+                    <span className="text-sm text-gray-700">
+                        {job.client_job_designation ?? job.industry_designation ?? '—'}
+                    </span>
+                )}
+            </td>
+            <td className="px-4 py-2 text-sm text-gray-500">—</td>
+            <td
+                className="px-4 py-2 text-sm text-gray-500"
+                onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    startInlineEdit(job, 'job_location');
+                }}
+                title="Double-click to edit"
+            >
+                {isEditingCell(job, 'job_location') && inlineDraft ? (
+                    <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                        <input
+                            type="text"
+                            value={inlineDraft.job_location}
+                            onChange={(e) => updateInlineDraft('job_location', e.target.value)}
+                            className={inlineInputCls}
+                            placeholder="Location"
+                        />
+                        {renderInlineControls(job, 'job_location')}
+                    </div>
+                ) : (
+                    job.job_location ?? '—'
+                )}
+            </td>
+            <td className="px-4 py-2 text-sm whitespace-nowrap text-gray-700 tabular-nums">
+                {formatSalaryAmount(job.salary_min, job.salary_currency)}
+            </td>
+            <td className="px-4 py-2 text-sm whitespace-nowrap text-gray-700 tabular-nums">
+                {formatSalaryAmount(job.salary_max, job.salary_currency)}
+            </td>
+            <td className="px-4 py-2 text-sm whitespace-nowrap text-gray-700 tabular-nums">
+                {formatJobExperienceYears(job)}
+            </td>
+            <td
+                className="px-4 py-2 text-sm text-gray-500"
+                onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    startInlineEdit(job, 'job_type');
+                }}
+                title="Double-click to edit"
+            >
+                {isEditingCell(job, 'job_type') && inlineDraft ? (
+                    <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                        <select
+                            value={inlineDraft.job_type}
+                            onChange={(e) => updateInlineDraft('job_type', e.target.value)}
+                            className={inlineInputCls}
+                        >
+                            {JOB_TYPE_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                </option>
+                            ))}
+                        </select>
+                        {renderInlineControls(job, 'job_type')}
+                    </div>
+                ) : (
+                    formatJobType(job.job_type)
+                )}
+            </td>
+            <td
+                className="px-4 py-2 text-sm text-gray-500"
+                onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    startInlineEdit(job, 'status');
+                }}
+                title="Double-click to edit"
+            >
+                {isEditingCell(job, 'status') && inlineDraft ? (
+                    <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                        <select
+                            value={inlineDraft.status}
+                            onChange={(e) => updateInlineDraft('status', e.target.value)}
+                            className={inlineInputCls}
+                        >
+                            {JOB_STATUS_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                </option>
+                            ))}
+                        </select>
+                        {renderInlineControls(job, 'status')}
+                    </div>
+                ) : (
+                    formatJobStatus(job.status)
+                )}
+            </td>
+            <td className="px-4 py-2 text-sm text-gray-500">{formatDate(job.created_at)}</td>
+            <td className="px-4 py-2 text-sm text-gray-500">{formatHiringManager(job)}</td>
+            <td className="px-4 py-2">
+                <Button variant="secondary" size="sm" onClick={() => router.push(`/jobs/${job.id}`)}>
+                    View
+                </Button>
+            </td>
+            <td className="px-4 py-2 text-right">
+                <button
+                    type="button"
+                    onClick={() => openJobEditor(job)}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-700 transition"
+                    title="Edit job"
+                >
+                    <FileEdit className="h-4 w-4" />
+                </button>
+            </td>
+        </tr>
+    );
+
     return (
         <div className="space-y-6">
             {/* Header */}
@@ -747,7 +1001,38 @@ export default function JobsPage() {
 
             {/* Actions + Search */}
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                <div className="flex flex-col sm:flex-row gap-3 sm:flex-1 sm:max-w-2xl">
+                    <div className="flex flex-col sm:flex-row gap-3 sm:flex-1 sm:max-w-2xl">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                        <div
+                            className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5"
+                            role="group"
+                            aria-label="Group jobs table by"
+                        >
+                            <button
+                                type="button"
+                                onClick={() => setTableGroupBy('company')}
+                                className={cn(
+                                    'rounded-md px-3 py-1.5 text-xs font-semibold transition-colors',
+                                    tableGroupBy === 'company'
+                                        ? 'bg-white text-purple-700 shadow-sm'
+                                        : 'text-gray-600 hover:text-gray-900',
+                                )}
+                            >
+                                By company
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setTableGroupBy('job_title')}
+                                className={cn(
+                                    'rounded-md px-3 py-1.5 text-xs font-semibold transition-colors',
+                                    tableGroupBy === 'job_title'
+                                        ? 'bg-white text-purple-700 shadow-sm'
+                                        : 'text-gray-600 hover:text-gray-900',
+                                )}
+                            >
+                                By job title
+                            </button>
+                        </div>
                     <div className="relative flex-1">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" aria-hidden="true" />
                         <input
@@ -782,6 +1067,7 @@ export default function JobsPage() {
                                 ))}
                             </ul>
                         )}
+                    </div>
                     </div>
                     <div className="flex gap-2">
                         <select
@@ -838,6 +1124,7 @@ export default function JobsPage() {
                         <thead className="sticky top-0 z-10 bg-gray-50/95 backdrop-blur-sm">
                             <tr className="border-b border-gray-100">
                                 <th className="w-10 px-4 py-3" />
+                                <th className={cn('text-left', JOB_TH)}>Best matches</th>
                                 <th className={cn('text-left', JOB_TH)}>Company / Job Title</th>
                                 <th className={cn('text-left', JOB_TH)}>Department</th>
                                 <th className={cn('text-left', JOB_TH)}>Location</th>
@@ -849,7 +1136,6 @@ export default function JobsPage() {
                                 <th className={cn('text-left', JOB_TH)}>Date Posted</th>
                                 <th className={cn('text-left', JOB_TH)}>Hiring Manager</th>
                                 <th className={cn('text-left', JOB_TH)}>Applicants</th>
-                                <th className={cn('text-left', JOB_TH)}>Best matches</th>
                                 <th className={cn('text-right', JOB_TH)}>Actions</th>
                             </tr>
                         </thead>
@@ -860,24 +1146,152 @@ export default function JobsPage() {
                                         Loading jobs...
                                     </td>
                                 </tr>
-                            ) : Object.keys(groupedByCompany).length === 0 ? (
+                            ) : tableGroupEntries.length === 0 ? (
                                 <tr>
                                     <td colSpan={14} className="px-4 py-12 text-center text-sm text-gray-500">
                                         No jobs found.
                                     </td>
                                 </tr>
-                            ) : (
-                                Object.entries(groupedByCompany).map(([companyName, companyJobs]) => {
+                            ) : tableGroupBy === 'company' ? (
+                                tableGroupEntries.map(([companyName, companyJobs]) => {
                                     const firstJob = companyJobs[0];
-                                    const jobId = firstJob.id;
-                                    const isExpanded = expandedRows.has(jobId);
+                                    const isCompanyExpanded = expandedCompanies.has(companyName);
                                     const openingsCount = companyJobs.length;
+                                    const titleEntries = Object.entries(
+                                        groupedByCompanyAndTitle[companyName] ?? {},
+                                    ).sort(([a], [b]) => a.localeCompare(b));
 
                                     return (
-                                        <React.Fragment key={jobId}>
-                                            <tr
-                                                className="border-b border-gray-100 hover:bg-gray-50/50 transition-colors"
-                                            >
+                                        <React.Fragment key={`company-${companyName}`}>
+                                            <tr className="border-b border-gray-100 hover:bg-gray-50/50 transition-colors">
+                                                <td className="px-4 py-3">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => toggleCompany(companyName)}
+                                                        className="p-1 rounded text-gray-400 hover:text-gray-600 hover:bg-gray-100"
+                                                        aria-label={isCompanyExpanded ? 'Collapse' : 'Expand'}
+                                                    >
+                                                        {isCompanyExpanded ? (
+                                                            <ChevronDown className="h-4 w-4" />
+                                                        ) : (
+                                                            <ChevronRight className="h-4 w-4" />
+                                                        )}
+                                                    </button>
+                                                </td>
+                                                <td className="px-4 py-3 text-sm text-gray-400">—</td>
+                                                <td className="px-4 py-3">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => toggleCompany(companyName)}
+                                                        className="flex items-center gap-3 w-full text-left hover:opacity-80 transition-opacity cursor-pointer"
+                                                    >
+                                                        <div className="h-9 w-9 rounded-full bg-purple-100 flex items-center justify-center text-purple-700 font-bold text-sm shrink-0">
+                                                            {getInitials(companyName)}
+                                                        </div>
+                                                        <div>
+                                                            <span className="font-medium text-gray-900 block">{companyName}</span>
+                                                            <span className="text-xs text-gray-500">
+                                                                {openingsCount} opening{openingsCount !== 1 ? 's' : ''}
+                                                            </span>
+                                                        </div>
+                                                    </button>
+                                                </td>
+                                                <td className="px-4 py-3 text-sm text-gray-500">—</td>
+                                                <td className="px-4 py-3 text-sm text-gray-500">{firstJob.job_location ?? '—'}</td>
+                                                <td className="px-4 py-3 text-sm text-gray-400">—</td>
+                                                <td className="px-4 py-3 text-sm text-gray-400">—</td>
+                                                <td className="px-4 py-3 text-sm text-gray-400">—</td>
+                                                <td className="px-4 py-3 text-sm text-gray-500">{formatJobType(firstJob.job_type)}</td>
+                                                <td className="px-4 py-3 text-sm text-gray-500">{formatJobStatus(firstJob.status)}</td>
+                                                <td className="px-4 py-3 text-sm text-gray-500">{formatDate(firstJob.created_at)}</td>
+                                                <td className="px-4 py-3 text-sm text-gray-500">{formatHiringManager(firstJob)}</td>
+                                                <td className="px-4 py-3">
+                                                    <Button
+                                                        variant="secondary"
+                                                        size="sm"
+                                                        onClick={() => toggleCompany(companyName)}
+                                                    >
+                                                        {openingsCount} Openings
+                                                    </Button>
+                                                </td>
+                                                <td className="px-4 py-3 text-right text-sm text-gray-400">—</td>
+                                            </tr>
+                                            {isCompanyExpanded &&
+                                                titleEntries.map(([title, titleJobs]) => {
+                                                    const ctKey = jobTitleCompositeKey(companyName, title);
+                                                    const isTitleExpanded = expandedJobTitles.has(ctKey);
+                                                    const tf = titleJobs[0];
+                                                    const tc = titleJobs.length;
+                                                    return (
+                                                        <React.Fragment key={ctKey}>
+                                                            <tr className="border-b border-gray-100 bg-gray-50/40 hover:bg-gray-50/60 transition-colors">
+                                                                <td className="px-4 py-2.5 pl-6">
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => toggleJobTitleGroup(companyName, title)}
+                                                                        className="p-1 rounded text-gray-400 hover:text-gray-600 hover:bg-gray-100"
+                                                                        aria-label={isTitleExpanded ? 'Collapse' : 'Expand'}
+                                                                    >
+                                                                        {isTitleExpanded ? (
+                                                                            <ChevronDown className="h-4 w-4" />
+                                                                        ) : (
+                                                                            <ChevronRight className="h-4 w-4" />
+                                                                        )}
+                                                                    </button>
+                                                                </td>
+                                                                <td className="px-4 py-2.5 text-sm text-gray-400">—</td>
+                                                                <td className="px-4 py-2.5 pl-6">
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => toggleJobTitleGroup(companyName, title)}
+                                                                        className="text-left w-full hover:opacity-80 transition-opacity"
+                                                                    >
+                                                                        <span className="text-sm font-medium text-gray-800">
+                                                                            {title}{' '}
+                                                                            <span className="font-normal text-gray-500">
+                                                                                ({tc} opening{tc !== 1 ? 's' : ''})
+                                                                            </span>
+                                                                        </span>
+                                                                    </button>
+                                                                </td>
+                                                                <td className="px-4 py-2.5 text-sm text-gray-500">—</td>
+                                                                <td className="px-4 py-2.5 text-sm text-gray-500">{tf.job_location ?? '—'}</td>
+                                                                <td className="px-4 py-2.5 text-sm whitespace-nowrap text-gray-700 tabular-nums">
+                                                                    {formatSalaryAmount(tf.salary_min, tf.salary_currency)}
+                                                                </td>
+                                                                <td className="px-4 py-2.5 text-sm whitespace-nowrap text-gray-700 tabular-nums">
+                                                                    {formatSalaryAmount(tf.salary_max, tf.salary_currency)}
+                                                                </td>
+                                                                <td className="px-4 py-2.5 text-sm whitespace-nowrap text-gray-700 tabular-nums">
+                                                                    {formatJobExperienceYears(tf)}
+                                                                </td>
+                                                                <td className="px-4 py-2.5 text-sm text-gray-500">{formatJobType(tf.job_type)}</td>
+                                                                <td className="px-4 py-2.5 text-sm text-gray-500">{formatJobStatus(tf.status)}</td>
+                                                                <td className="px-4 py-2.5 text-sm text-gray-500">{formatDate(tf.created_at)}</td>
+                                                                <td className="px-4 py-2.5 text-sm text-gray-500">{formatHiringManager(tf)}</td>
+                                                                <td className="px-4 py-2.5 text-sm text-gray-400">—</td>
+                                                                <td className="px-4 py-2.5 text-right text-sm text-gray-400">—</td>
+                                                            </tr>
+                                                            {isTitleExpanded &&
+                                                                titleJobs.map((job) =>
+                                                                    renderJobDataRow(job, 'px-4 py-2 pl-10', false),
+                                                                )}
+                                                        </React.Fragment>
+                                                    );
+                                                })}
+                                        </React.Fragment>
+                                    );
+                                })
+                            ) : (
+                                tableGroupEntries.map(([groupKey, groupJobs]) => {
+                                    const firstJob = groupJobs[0];
+                                    const jobId = firstJob.id;
+                                    const isExpanded = expandedRows.has(jobId);
+                                    const openingsCount = groupJobs.length;
+
+                                    return (
+                                        <React.Fragment key={`job_title-${groupKey}`}>
+                                            <tr className="border-b border-gray-100 hover:bg-gray-50/50 transition-colors">
                                                 <td className="px-4 py-3">
                                                     <button
                                                         type="button"
@@ -892,6 +1306,7 @@ export default function JobsPage() {
                                                         )}
                                                     </button>
                                                 </td>
+                                                <td className="px-4 py-3 text-sm text-gray-400">—</td>
                                                 <td className="px-4 py-3">
                                                     <button
                                                         type="button"
@@ -899,15 +1314,13 @@ export default function JobsPage() {
                                                         className="flex items-center gap-3 w-full text-left hover:opacity-80 transition-opacity cursor-pointer"
                                                     >
                                                         <div className="h-9 w-9 rounded-full bg-purple-100 flex items-center justify-center text-purple-700 font-bold text-sm shrink-0">
-                                                            {getInitials(companyName)}
+                                                            {getInitials(groupKey)}
                                                         </div>
                                                         <div>
-                                                            <span className="font-medium text-gray-900 block">{companyName}</span>
-                                                            {firstJob.client_job_designation || firstJob.industry_designation ? (
-                                                                <span className="text-xs text-gray-500">
-                                                                    {firstJob.client_job_designation ?? firstJob.industry_designation}
-                                                                </span>
-                                                            ) : null}
+                                                            <span className="font-medium text-gray-900 block">{groupKey}</span>
+                                                            <span className="text-xs text-gray-500">
+                                                                {openingsCount} opening{openingsCount !== 1 ? 's' : ''}
+                                                            </span>
                                                         </div>
                                                     </button>
                                                 </td>
@@ -929,168 +1342,12 @@ export default function JobsPage() {
                                                         {openingsCount} Openings
                                                     </Button>
                                                 </td>
-                                                <td className="px-4 py-3 text-sm text-gray-400">—</td>
                                                 <td className="px-4 py-3 text-right text-sm text-gray-400">—</td>
                                             </tr>
                                             {isExpanded &&
-                                                companyJobs.map((job) => (
-                                                    <tr
-                                                        key={job.id}
-                                                        className="border-b border-gray-100 bg-gray-50/30 hover:bg-gray-50/50"
-                                                    >
-                                                        <td className="px-4 py-2" />
-                                                        <td
-                                                            className="px-4 py-2 pl-12"
-                                                            onDoubleClick={(e) => {
-                                                                e.stopPropagation();
-                                                                startInlineEdit(job, 'client_job_designation');
-                                                            }}
-                                                            title="Double-click to edit"
-                                                        >
-                                                            {isEditingCell(job, 'client_job_designation') && inlineDraft ? (
-                                                                <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                                                                    <input
-                                                                        type="text"
-                                                                        value={inlineDraft.client_job_designation}
-                                                                        onChange={(e) => updateInlineDraft('client_job_designation', e.target.value)}
-                                                                        className={inlineInputCls}
-                                                                        placeholder="Job title"
-                                                                    />
-                                                                    {renderInlineControls(job, 'client_job_designation')}
-                                                                </div>
-                                                            ) : (
-                                                                <span className="text-sm text-gray-700">
-                                                                    {job.client_job_designation ?? job.industry_designation ?? '—'}
-                                                                </span>
-                                                            )}
-                                                        </td>
-                                                        <td className="px-4 py-2 text-sm text-gray-500">—</td>
-                                                        <td
-                                                            className="px-4 py-2 text-sm text-gray-500"
-                                                            onDoubleClick={(e) => {
-                                                                e.stopPropagation();
-                                                                startInlineEdit(job, 'job_location');
-                                                            }}
-                                                            title="Double-click to edit"
-                                                        >
-                                                            {isEditingCell(job, 'job_location') && inlineDraft ? (
-                                                                <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                                                                    <input
-                                                                        type="text"
-                                                                        value={inlineDraft.job_location}
-                                                                        onChange={(e) => updateInlineDraft('job_location', e.target.value)}
-                                                                        className={inlineInputCls}
-                                                                        placeholder="Location"
-                                                                    />
-                                                                    {renderInlineControls(job, 'job_location')}
-                                                                </div>
-                                                            ) : (
-                                                                job.job_location ?? '—'
-                                                            )}
-                                                        </td>
-                                                        <td className="px-4 py-2 text-sm whitespace-nowrap text-gray-700 tabular-nums">
-                                                            {formatSalaryAmount(job.salary_min, job.salary_currency)}
-                                                        </td>
-                                                        <td className="px-4 py-2 text-sm whitespace-nowrap text-gray-700 tabular-nums">
-                                                            {formatSalaryAmount(job.salary_max, job.salary_currency)}
-                                                        </td>
-                                                        <td className="px-4 py-2 text-sm whitespace-nowrap text-gray-700 tabular-nums">
-                                                            {formatJobExperienceYears(job)}
-                                                        </td>
-                                                        <td
-                                                            className="px-4 py-2 text-sm text-gray-500"
-                                                            onDoubleClick={(e) => {
-                                                                e.stopPropagation();
-                                                                startInlineEdit(job, 'job_type');
-                                                            }}
-                                                            title="Double-click to edit"
-                                                        >
-                                                            {isEditingCell(job, 'job_type') && inlineDraft ? (
-                                                                <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                                                                    <select
-                                                                        value={inlineDraft.job_type}
-                                                                        onChange={(e) => updateInlineDraft('job_type', e.target.value)}
-                                                                        className={inlineInputCls}
-                                                                    >
-                                                                        {JOB_TYPE_OPTIONS.map((opt) => (
-                                                                            <option key={opt.value} value={opt.value}>
-                                                                                {opt.label}
-                                                                            </option>
-                                                                        ))}
-                                                                    </select>
-                                                                    {renderInlineControls(job, 'job_type')}
-                                                                </div>
-                                                            ) : (
-                                                                formatJobType(job.job_type)
-                                                            )}
-                                                        </td>
-                                                        <td
-                                                            className="px-4 py-2 text-sm text-gray-500"
-                                                            onDoubleClick={(e) => {
-                                                                e.stopPropagation();
-                                                                startInlineEdit(job, 'status');
-                                                            }}
-                                                            title="Double-click to edit"
-                                                        >
-                                                            {isEditingCell(job, 'status') && inlineDraft ? (
-                                                                <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                                                                    <select
-                                                                        value={inlineDraft.status}
-                                                                        onChange={(e) => updateInlineDraft('status', e.target.value)}
-                                                                        className={inlineInputCls}
-                                                                    >
-                                                                        {JOB_STATUS_OPTIONS.map((opt) => (
-                                                                            <option key={opt.value} value={opt.value}>
-                                                                                {opt.label}
-                                                                            </option>
-                                                                        ))}
-                                                                    </select>
-                                                                    {renderInlineControls(job, 'status')}
-                                                                </div>
-                                                            ) : (
-                                                                formatJobStatus(job.status)
-                                                            )}
-                                                        </td>
-                                                        <td className="px-4 py-2 text-sm text-gray-500">{formatDate(job.created_at)}</td>
-                                                        <td className="px-4 py-2 text-sm text-gray-500">{formatHiringManager(job)}</td>
-                                                        <td className="px-4 py-2">
-                                                            <Button
-                                                                variant="secondary"
-                                                                size="sm"
-                                                                onClick={() => router.push(`/jobs/${job.id}`)}
-                                                            >
-                                                                View
-                                                            </Button>
-                                                        </td>
-                                                        <td className="px-4 py-2">
-                                                            {bestMatchCountsLoading ? (
-                                                                <Loader2
-                                                                    className="h-4 w-4 animate-spin text-purple-600"
-                                                                    aria-label="Loading best match count"
-                                                                />
-                                                            ) : (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => setBestMatchesModalJob(job)}
-                                                                    className="rounded-md px-1.5 py-0.5 text-sm font-semibold tabular-nums text-purple-700 hover:bg-purple-50 hover:underline focus:outline-none focus:ring-2 focus:ring-purple-400"
-                                                                    title="Candidates in your pool matching this job (best match)"
-                                                                >
-                                                                    {bestMatchCounts[job.id] ?? 0}
-                                                                </button>
-                                                            )}
-                                                        </td>
-                                                        <td className="px-4 py-2 text-right">
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => openJobEditor(job)}
-                                                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-700 transition"
-                                                                title="Edit job"
-                                                            >
-                                                                <FileEdit className="h-4 w-4" />
-                                                            </button>
-                                                        </td>
-                                                    </tr>
-                                                ))}
+                                                groupJobs.map((job) =>
+                                                    renderJobDataRow(job, 'px-4 py-2 pl-12', true),
+                                                )}
                                         </React.Fragment>
                                     );
                                 })

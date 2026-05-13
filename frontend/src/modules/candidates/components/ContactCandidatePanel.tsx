@@ -25,6 +25,7 @@ import { extractValidationFieldErrors, getApiError, unwrapApiResponse } from '@/
 import { candidateService, type Candidate } from '@/modules/candidates/services/candidateService';
 import { C } from '@/modules/candidates/validation/candidateValidation';
 import { WhatsAppBrandIcon } from '@/brand';
+import { CandidateStatusBadge } from '@/modules/candidates/components/CandidateStatusBadge';
 
 export type ContactPanelTab = 'email' | 'whatsapp' | 'notes' | 'calls' | 'calendar';
 
@@ -46,31 +47,6 @@ const getInitials = (name: string) => {
     const parts = name.trim().split(' ');
     if (parts.length >= 2) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
     return (parts[0] || '?').slice(0, 2).toUpperCase();
-};
-
-const STATUS_CONFIG: Record<string, { label: string; dot: string; bg: string; text: string }> = {
-    new: { label: 'New', dot: 'bg-slate-400', bg: 'bg-slate-100', text: 'text-slate-600' },
-    contacted: { label: 'Contacted', dot: 'bg-sky-500', bg: 'bg-sky-100', text: 'text-sky-700' },
-    responded: { label: 'Responded', dot: 'bg-teal-500', bg: 'bg-teal-100', text: 'text-teal-700' },
-    screening: { label: 'Screening', dot: 'bg-amber-500', bg: 'bg-amber-100', text: 'text-amber-700' },
-    submitted: { label: 'Submitted', dot: 'bg-blue-500', bg: 'bg-blue-100', text: 'text-blue-700' },
-    shortlisted: { label: 'Shortlisted', dot: 'bg-violet-500', bg: 'bg-violet-100', text: 'text-violet-700' },
-    interviewing: { label: 'Interview', dot: 'bg-purple-600', bg: 'bg-purple-100', text: 'text-purple-700' },
-    offer: { label: 'Offer', dot: 'bg-green-500', bg: 'bg-green-100', text: 'text-green-700' },
-    hired: { label: 'Hired', dot: 'bg-emerald-600', bg: 'bg-emerald-100', text: 'text-emerald-700' },
-    rejected: { label: 'Rejected', dot: 'bg-red-500', bg: 'bg-red-100', text: 'text-red-600' },
-    archived: { label: 'Archived', dot: 'bg-stone-400', bg: 'bg-stone-100', text: 'text-stone-500' },
-};
-
-const StatusBadge = ({ status }: { status: string }) => {
-    const key = (status || '').toLowerCase();
-    const cfg = STATUS_CONFIG[key] ?? { label: status || 'Unknown', dot: 'bg-gray-400', bg: 'bg-gray-100', text: 'text-gray-600' };
-    return (
-        <span className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold ${cfg.bg} ${cfg.text}`}>
-            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${cfg.dot}`} />
-            {cfg.label}
-        </span>
-    );
 };
 
 type InboxMessage = {
@@ -465,7 +441,7 @@ export function ContactCandidatePanel({
                         <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2 gap-y-1">
                                 <p className="text-[16px] font-bold leading-tight text-gray-900">{hydrated.full_name}</p>
-                                <StatusBadge status={hydrated.status} />
+                                <CandidateStatusBadge status={hydrated.status} />
                             </div>
                             <p className="mt-1 text-[12px] text-gray-500">
                                 {hydrated.current_title || hydrated.job_applied_for || 'No role specified'}

@@ -97,8 +97,10 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
         tags=["Job Descriptions"],
         summary="Best candidate match counts",
         description=(
-            "For each authorized job ID, counts candidates matching job title/designation "
-            "and experience range (same filters as candidate list)."
+            "For each authorized job ID, counts candidates suggested by rule-based "
+            "(title/designation + experience floor) scoring plus candidates explicitly linked "
+            "via Candidate ↔ Job postings (manual / bulk import attribution). Matches the "
+            "`best_match_job` dimension on GET /candidates/candidates/?best_match_job=…."
         ),
         request=BestMatchCountsSerializer,
         responses={200: {"type": "object"}},

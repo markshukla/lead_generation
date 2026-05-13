@@ -4,6 +4,7 @@ JobDescription Model
 A Job Description linked to a Lead (client).
 """
 
+from django.contrib.postgres.fields import ArrayField
 from django.db import models
 
 from core import enums
@@ -23,6 +24,7 @@ class JobDescription(BaseModel):
       - job_location      : location string
       - job_type          : full-time / part-time / contract etc. (from enums)
       - jd_description    : optional uploaded JD file
+      - tags              : internal labels (e.g. priority, campaign)
     """
 
     lead = models.ForeignKey(
@@ -70,6 +72,13 @@ class JobDescription(BaseModel):
         null=True,
         blank=True,
         help_text="Original Job Description file upload.",
+    )
+
+    tags = ArrayField(
+        base_field=models.CharField(max_length=100),
+        default=list,
+        blank=True,
+        help_text="Internal tracking tags for this posting (e.g. Urgent, Priority).",
     )
 
     class Meta:

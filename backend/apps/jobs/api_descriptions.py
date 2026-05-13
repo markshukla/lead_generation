@@ -56,6 +56,11 @@ JobDescriptionViewSet_POST = {
                     "format": "binary",
                     "description": "JD file upload (optional).",
                 },
+                "tags": {
+                    "type": "array",
+                    "items": {"type": "string", "maxLength": 100},
+                    "description": "Internal tags for this posting (optional).",
+                },
             },
             "required": ["lead"],
         }

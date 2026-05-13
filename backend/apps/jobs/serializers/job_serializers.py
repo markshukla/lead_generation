@@ -36,7 +36,7 @@ class JobDescriptionListSerializer(serializers.ModelSerializer):
             "client_job_id", "client_job_designation", "industry_designation",
             "salary_min", "salary_max", "salary_currency",
             "experience_min", "experience_max",
-            "job_location", "job_type", "status", "jd_description",
+            "job_location", "job_type", "status", "jd_description", "tags",
             "created_at", "updated_at",
         ]
         read_only_fields = ["id", "lead", "lead_id", "created_at", "updated_at"]
@@ -73,6 +73,11 @@ class JobDescriptionCreateUpdateSerializer(serializers.ModelSerializer):
         default=enums.JobStatusChoice.OPEN,
     )
     jd_description = serializers.FileField(required=False, allow_null=True)
+    tags = serializers.ListField(
+        child=serializers.CharField(max_length=100),
+        required=False,
+        allow_empty=True,
+    )
 
     class Meta:
         model = JobDescription
@@ -81,7 +86,7 @@ class JobDescriptionCreateUpdateSerializer(serializers.ModelSerializer):
             "client_job_id", "client_job_designation", "industry_designation",
             "salary_min", "salary_max", "salary_currency",
             "experience_min", "experience_max",
-            "job_location", "job_type", "status", "jd_description",
+            "job_location", "job_type", "status", "jd_description", "tags",
         ]
 
     def validate(self, attrs: dict) -> dict:

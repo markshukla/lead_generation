@@ -26,6 +26,7 @@ export interface Job {
     job_type?: string;
     status?: string;
     jd_description?: string | null;
+    tags?: string[];
     created_at?: string;
     updated_at?: string;
 }

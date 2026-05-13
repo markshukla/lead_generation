@@ -14,11 +14,12 @@ from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.filters import OrderingFilter
 from rest_framework.response import Response
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from drf_spectacular.utils import extend_schema, extend_schema_view
 
 from apps.candidates import selectors
 from apps.candidates import services
-from apps.candidates.best_job_match import build_match_params, match_params_nonempty
+from apps.candidates.best_job_match_union import combined_best_match_queryset
 from apps.jobs import selectors as job_selectors
 from apps.candidates.api_descriptions import (
     CandidateAPIView_GET,
@@ -99,17 +100,12 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
             if not job:
                 return queryset.none()
 
-            extra = build_match_params(job)
-            if not match_params_nonempty(extra):
-                return queryset.none()
-
-            merged = qp.copy()
-            if "best_match_job" in merged:
-                merged.pop("best_match_job")
-            for key, val in extra.items():
-                merged[key] = str(val)
-            merged.pop("years_exp_max", None)
-            return selectors.apply_candidate_filters(qs, merged)
+            merged_qp = qp.copy()
+            return combined_best_match_queryset(
+                qs,
+                job,
+                query_params_after_ordering=merged_qp,
+            )
 
         qp_list = qp.copy()
         qp_list.pop("designation_fuzzy", None)
@@ -131,16 +127,52 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
     # ------------------------------------------------------------------
 
     def perform_create(self, serializer):
+        payload = dict(serializer.validated_data)
+        jd_id = payload.pop("job_description_id", None)
+        link_src = services.infer_job_link_source_for_write(
+            bulk_import_state=payload.get("bulk_import_state"),
+        )
         serializer.instance = services.create_candidate(
-            validated_data=serializer.validated_data,
+            validated_data=payload,
             owner=self.request.user,
         )
+        if jd_id is not None:
+            link = services.link_candidate_to_job_description(
+                user=self.request.user,
+                candidate=serializer.instance,
+                job_description_id=jd_id,
+                company_id=self.request.headers.get("X-Company-Id"),
+                link_source=link_src,
+            )
+            if not link:
+                raise DRFValidationError(
+                    {"job_description_id": "Unable to link job (not found or not accessible)."}
+                )
 
     def perform_update(self, serializer):
+        payload = dict(serializer.validated_data)
+        jd_id = payload.pop("job_description_id", None)
+        inst = serializer.instance
+        bulk_state = payload.get("bulk_import_state")
+        if bulk_state is None:
+            bulk_state = getattr(inst, "bulk_import_state", None)
+        link_src = services.infer_job_link_source_for_write(bulk_import_state=bulk_state)
         serializer.instance = services.update_candidate(
-            instance=serializer.instance,
-            validated_data=serializer.validated_data,
+            instance=inst,
+            validated_data=payload,
         )
+        if jd_id is not None:
+            link = services.link_candidate_to_job_description(
+                user=self.request.user,
+                candidate=serializer.instance,
+                job_description_id=jd_id,
+                company_id=self.request.headers.get("X-Company-Id"),
+                link_source=link_src,
+            )
+            if not link:
+                raise DRFValidationError(
+                    {"job_description_id": "Unable to link job (not found or not accessible)."}
+                )
 
     # ------------------------------------------------------------------
     # Extra actions

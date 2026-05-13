@@ -2,11 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useQuery } from '@tanstack/react-query';
 import { X, Loader2, ChevronLeft, ChevronRight, Share2 } from 'lucide-react';
 import { candidateService, type Candidate } from '@/modules/candidates/services/candidateService';
 import type { Job } from '@/modules/jobs/services/jobsService';
 import { getApiError } from '@/lib/apiUtils';
 import { Button } from '@/components/ui/Button';
+import { CandidateStatusSelect } from '@/modules/candidates/components/CandidateStatusSelect';
+import { candidateKeys } from '@/modules/candidates/queryKeys';
 
 const PAGE_SIZE = 10;
 
@@ -45,40 +48,32 @@ function rememberCandidateShareLabel(labelMap: Map<number, string>, c: Candidate
 
 export function JobBestMatchesModal({ job, open, onClose }: Props) {
     const [page, setPage] = useState(1);
-    const [candidates, setCandidates] = useState<Candidate[]>([]);
-    const [totalCount, setTotalCount] = useState(0);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState('');
+    const [selectAllError, setSelectAllError] = useState('');
     const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
     const [selectingAllMatches, setSelectingAllMatches] = useState(false);
     const [shareFeedback, setShareFeedback] = useState<string | null>(null);
     const headerCheckboxRef = useRef<HTMLInputElement>(null);
     const selectedCandidateLabelsRef = useRef<Map<number, string>>(new Map());
 
-    const load = useCallback(async (pageNum: number, jobId: number) => {
-        setLoading(true);
-        setError('');
-        try {
-            const res = await candidateService.getCandidates({
-                best_match_job: jobId,
-                page: pageNum,
-            });
-            const { rows, count } = parseListResponse(res);
-            setCandidates(rows);
-            setTotalCount(count);
-        } catch (e) {
-            setError(getApiError(e) || 'Failed to load candidates.');
-            setCandidates([]);
-            setTotalCount(0);
-        } finally {
-            setLoading(false);
-        }
-    }, []);
+    const jobIdNum = job?.id != null ? Number(job.id) : 0;
+    const listQuery = useQuery({
+        queryKey: candidateKeys.bestMatch(jobIdNum, page, PAGE_SIZE),
+        enabled: open && Number.isFinite(jobIdNum) && jobIdNum > 0,
+        queryFn: async ({ signal }) => {
+            const res = await candidateService.getCandidates(
+                { best_match_job: jobIdNum, page },
+                { signal },
+            );
+            return parseListResponse(res);
+        },
+    });
 
-    useEffect(() => {
-        if (!open || !job?.id) return;
-        void load(page, job.id);
-    }, [open, job?.id, page, load]);
+    const candidates = listQuery.data?.rows ?? [];
+    const totalCount = listQuery.data?.count ?? 0;
+    const loading = listQuery.isLoading || listQuery.isFetching;
+    const listFetchError =
+        listQuery.isError && listQuery.error ? getApiError(listQuery.error) || 'Failed to load candidates.' : '';
+    const error = listFetchError || selectAllError;
 
     useEffect(() => {
         if (!open) {
@@ -86,12 +81,14 @@ export function JobBestMatchesModal({ job, open, onClose }: Props) {
             setPage(1);
             setSelectingAllMatches(false);
             setShareFeedback(null);
+            setSelectAllError('');
             selectedCandidateLabelsRef.current.clear();
             return;
         }
         setSelectedIds(new Set());
         setPage(1);
         setShareFeedback(null);
+        setSelectAllError('');
         selectedCandidateLabelsRef.current.clear();
     }, [open, job?.id]);
 
@@ -142,15 +139,15 @@ export function JobBestMatchesModal({ job, open, onClose }: Props) {
 
     const selectAllMatchingCandidates = useCallback(async () => {
         if (!job?.id || totalCount === 0) return;
-        const jobId = job.id;
+        const jid = Number(job.id);
         const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
         setSelectingAllMatches(true);
-        setError('');
+        setSelectAllError('');
         try {
             const merged = new Set(selectedIds);
             for (let p = 1; p <= totalPages; p++) {
                 const res = await candidateService.getCandidates({
-                    best_match_job: jobId,
+                    best_match_job: jid,
                     page: p,
                 });
                 const { rows } = parseListResponse(res);
@@ -164,7 +161,7 @@ export function JobBestMatchesModal({ job, open, onClose }: Props) {
             }
             setSelectedIds(merged);
         } catch (e) {
-            setError(getApiError(e) || 'Failed to select all matches.');
+            setSelectAllError(getApiError(e) || 'Failed to select all matches.');
         } finally {
             setSelectingAllMatches(false);
         }
@@ -221,7 +218,7 @@ export function JobBestMatchesModal({ job, open, onClose }: Props) {
     return (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
             <div
-                className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
+                className="flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
                 onClick={(e) => e.stopPropagation()}
                 role="dialog"
                 aria-modal="true"
@@ -238,9 +235,9 @@ export function JobBestMatchesModal({ job, open, onClose }: Props) {
                             {title}
                         </p>
                         <p className="mt-2 text-[11px] text-gray-400">
-                            Role/title must overlap (substring on designation and title fields). If the posting has a
-                            minimum experience, candidates must meet that floor only—the job’s maximum experience is
-                            not applied.
+                            Includes anyone linked to this posting from a candidate profile (Edit / Add) plus role/title
+                            matches (substring on designation and title fields). If the posting has a minimum experience,
+                            matched candidates must meet that floor only—the job’s maximum experience is not applied.
                         </p>
                     </div>
                     <button
@@ -331,11 +328,11 @@ export function JobBestMatchesModal({ job, open, onClose }: Props) {
                             )}
                         </div>
                     )}
-                    {loading && candidates.length === 0 ? (
+                    {listQuery.isLoading && candidates.length === 0 ? (
                         <div className="flex justify-center py-12 text-gray-500">
                             <Loader2 className="h-8 w-8 animate-spin" />
                         </div>
-                    ) : candidates.length === 0 ? (
+                    ) : !listQuery.isError && candidates.length === 0 ? (
                         <p className="py-8 text-center text-sm text-gray-500">No matching candidates in your pool.</p>
                     ) : (
                         <table className="w-full text-left text-sm">
@@ -354,6 +351,7 @@ export function JobBestMatchesModal({ job, open, onClose }: Props) {
                                     </th>
                                     <th className="py-2 pr-3">Name</th>
                                     <th className="py-2 pr-3">Email</th>
+                                    <th className="min-w-[8.5rem] py-2 pr-3">Status</th>
                                     <th className="py-2 pr-3">Current title</th>
                                     <th className="py-2 text-right">Yrs exp</th>
                                 </tr>
@@ -389,6 +387,9 @@ export function JobBestMatchesModal({ job, open, onClose }: Props) {
                                             </td>
                                             <td className="max-w-[10rem] truncate py-2.5 pr-3 text-gray-600" title={c.primary_email}>
                                                 {c.primary_email || '—'}
+                                            </td>
+                                            <td className="py-2.5 pr-3 align-middle" onClick={(e) => e.stopPropagation()}>
+                                                <CandidateStatusSelect candidateId={c.id} status={c.status || 'new'} />
                                             </td>
                                             <td className="max-w-[10rem] truncate py-2.5 pr-3 text-gray-600" title={c.current_title}>
                                                 {c.current_title || '—'}

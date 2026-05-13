@@ -22,21 +22,11 @@ import {
     resolveMediaUrl,
 } from '@/modules/candidates/utils/documentPreview';
 import { cn } from '@/lib/utils';
+import { CANDIDATE_STATUS_OPTIONS } from '@/modules/candidates/candidateStatus';
+import { jobsService, type Job } from '@/modules/jobs/services/jobsService';
+import { BulkJobLinkSelectors } from '@/modules/candidates/bulk/BulkJobLinkSelectors';
 
 // ─── Add Candidate Modal ─────────────────────────────────────────────────────
-const STATUS_OPTIONS = [
-    { value: 'new', label: 'New' },
-    { value: 'contacted', label: 'Contacted' },
-    { value: 'responded', label: 'Responded' },
-    { value: 'screening', label: 'Screening' },
-    { value: 'submitted', label: 'Submitted to Client' },
-    { value: 'shortlisted', label: 'Shortlisted' },
-    { value: 'interviewing', label: 'Interviewing' },
-    { value: 'offer', label: 'Offer' },
-    { value: 'hired', label: 'Hired' },
-    { value: 'rejected', label: 'Rejected' },
-    { value: 'archived', label: 'Archived' },
-];
 
 const SOURCE_OPTIONS = [
     { value: 'manual', label: 'Manual Entry' },
@@ -453,10 +443,24 @@ export type AddCandidateBulkContext = {
     priorVerifiedLowerEmails: string[];
     /** When set, the next save updates this draft instead of creating a new row. */
     savedCandidateId?: number | null;
+    /**
+     * Session defaults + job catalog for linking after each verified save (not applied during parsing).
+     * Per-step selections reset from sessionDefaults when stepKey changes.
+     */
+    bulkJobLink?: {
+        availableJobs: Job[];
+        sessionDefaults: { leadId: number | null; jobDescriptionId: number | null };
+    };
     onCancel: () => void;
     onBack: () => void;
     onSkip: () => void;
-    onSaveAndNext: (p: { form: CreateCandidatePayload; resumeFile: File; offerLetterFile: File | null }) => Promise<void>;
+    onSaveAndNext: (p: {
+        form: CreateCandidatePayload;
+        resumeFile: File;
+        offerLetterFile: File | null;
+        /** Create CandidateJobDescription after candidate write when provided */
+        jobDescriptionId?: number;
+    }) => Promise<void>;
 };
 
 export function AddCandidateModal({
@@ -495,6 +499,17 @@ export function AddCandidateModal({
     const resumePreviewRevokeRef = useRef<(() => void) | null>(null);
     const [resumePreviewUrl, setResumePreviewUrl] = useState<string | null>(null);
     const [resumePreviewLoading, setResumePreviewLoading] = useState(false);
+
+    /** Per-row job link (bulk import); re-seeded when advancing to another candidate step */
+    const [bulkLinkLeadId, setBulkLinkLeadId] = useState<number | ''>('');
+    const [bulkLinkJobId, setBulkLinkJobId] = useState<number | ''>('');
+
+    /** Manual add/edit: optional link to a job posting */
+    const [manualJobs, setManualJobs] = useState<Job[]>([]);
+    const [manualJobsLoading, setManualJobsLoading] = useState(false);
+    const [manualJobsError, setManualJobsError] = useState<string | null>(null);
+    const [manualLeadId, setManualLeadId] = useState<number | ''>('');
+    const [manualJobId, setManualJobId] = useState<number | ''>('');
 
     const dismissResumePreview = useCallback(() => {
         resumePreviewRevokeRef.current?.();
@@ -592,6 +607,8 @@ export function AddCandidateModal({
         resumeAutofilledFieldsRef.current = {};
         resumeUserEditedFieldsRef.current = new Set();
         setErrors({});
+        setManualLeadId('');
+        setManualJobId('');
 
         if (!initialData?.id) {
             setLoadingDetail(false);
@@ -616,10 +633,44 @@ export function AddCandidateModal({
             }
         })();
 
+        // Depend on candidate id only: `initialData` is often a new object reference each parent
+        // render; re-running would clear company/job link state after the user selects a posting.
         return () => {
             cancelled = true;
         };
-    }, [initialData, bulkContext]);
+    }, [initialData?.id, bulkContext]);
+
+    useEffect(() => {
+        if (bulkContext) return;
+        let cancelled = false;
+        setManualJobsLoading(true);
+        setManualJobsError(null);
+        void (async () => {
+            try {
+                const aggregated: Job[] = [];
+                for (let page = 1; page <= 50; page += 1) {
+                    const res = await jobsService.getJobs({ page, size: 100 });
+                    if (cancelled) return;
+                    aggregated.push(...(res.results ?? []));
+                    if (!res.next) break;
+                }
+                if (!cancelled) {
+                    setManualJobs(aggregated);
+                    setManualJobsError(null);
+                }
+            } catch (e) {
+                if (!cancelled) {
+                    setManualJobs([]);
+                    setManualJobsError(getApiError(e));
+                }
+            } finally {
+                if (!cancelled) setManualJobsLoading(false);
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [bulkContext]);
 
     useEffect(() => {
         if (!bulkContext) return;
@@ -661,6 +712,45 @@ export function AddCandidateModal({
         // and we must not re-run when `resumePreviewUrl` toggles (would reset the whole form mid-preview).
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [bulkContext?.stepKey, dismissResumePreview]);
+
+    const bulkPrevStepKeyRef = useRef<string | undefined>(undefined);
+
+    useEffect(() => {
+        const bjl = bulkContext?.bulkJobLink;
+        const sk = bulkContext?.stepKey;
+        if (!bulkContext || !bjl || !sk) {
+            bulkPrevStepKeyRef.current = undefined;
+            setBulkLinkLeadId('');
+            setBulkLinkJobId('');
+            return;
+        }
+        const sd = bjl.sessionDefaults;
+        const nextL = sd.leadId != null ? sd.leadId : '';
+        const nextJ = sd.jobDescriptionId != null ? sd.jobDescriptionId : '';
+        const prevSk = bulkPrevStepKeyRef.current;
+        bulkPrevStepKeyRef.current = sk;
+
+        const advancedToNewRow = prevSk !== undefined && prevSk !== sk;
+
+        if (advancedToNewRow) {
+            setBulkLinkLeadId(nextL);
+            setBulkLinkJobId(nextJ);
+            return;
+        }
+
+        if (prevSk === undefined && (nextL !== '' || nextJ !== '')) {
+            setBulkLinkLeadId(nextL);
+            setBulkLinkJobId(nextJ);
+            return;
+        }
+
+        setBulkLinkLeadId((p) => (p === '' && nextL !== '' ? nextL : p));
+        setBulkLinkJobId((p) => (p === '' && nextJ !== '' ? nextJ : p));
+    }, [
+        bulkContext?.bulkJobLink?.sessionDefaults.jobDescriptionId,
+        bulkContext?.bulkJobLink?.sessionDefaults.leadId,
+        bulkContext?.stepKey,
+    ]);
 
     useEffect(() => {
         if (bulkContext) {
@@ -864,6 +954,9 @@ export function AddCandidateModal({
                     form,
                     resumeFile: bulkContext.fixedResumeFile,
                     offerLetterFile,
+                    ...(bulkContext.bulkJobLink && bulkLinkJobId !== ''
+                        ? { jobDescriptionId: Number(bulkLinkJobId) }
+                        : {}),
                 });
             } catch (err) {
                 const data = (err as { response?: { data?: unknown } })?.response?.data;
@@ -891,16 +984,20 @@ export function AddCandidateModal({
                           clearOfferLetter: stripExistingOfferLetter && !offerLetterFile,
                       }
                     : undefined;
+            const manualJobLink =
+                manualJobId !== '' && !Number.isNaN(Number(manualJobId))
+                    ? { job_description_id: Number(manualJobId) }
+                    : {};
             if (initialData && initialData.id) {
                 const updated = await candidateService.updateCandidate(
                     initialData.id,
-                    form,
+                    { ...form, ...manualJobLink },
                     files,
                     documentClears,
                 );
                 onSuccess(updated as Candidate, true);
             } else {
-                const created = await candidateService.createCandidate(form, files);
+                const created = await candidateService.createCandidate({ ...form, ...manualJobLink }, files);
                 onSuccess(created as Candidate, false);
             }
             onClose();
@@ -922,7 +1019,8 @@ export function AddCandidateModal({
         <div
             className={cn(
                 'fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm',
-                showResumePreview ? 'p-1.5 sm:p-2 md:p-3' : 'p-4'
+                showResumePreview ? 'p-1.5 sm:p-2 md:p-3' : 'p-4',
+                bulkContext?.bulkJobLink && !showResumePreview && 'pt-[4.75rem]'
             )}
             onClick={closeOrCancel}
         >
@@ -973,6 +1071,33 @@ export function AddCandidateModal({
                                       ? 'Update the candidate profile details'
                                       : 'Fill in the details to create a candidate profile'}
                             </p>
+                            {!bulkContext && (
+                                <div className="mt-4 space-y-2 border-t border-gray-100 pt-4">
+                                    <p className="text-xs font-semibold text-gray-800">Company and job (optional)</p>
+                                    <p className="text-xs text-gray-500">
+                                        Link this candidate to a job posting when you save.
+                                    </p>
+                                    <BulkJobLinkSelectors
+                                        jobs={manualJobs}
+                                        leadId={manualLeadId}
+                                        jobDescriptionId={manualJobId}
+                                        onLeadChange={setManualLeadId}
+                                        onJobChange={setManualJobId}
+                                        disabled={submitting || parsingResume || manualJobsLoading}
+                                    />
+                                    {manualJobsLoading && (
+                                        <p className="text-xs text-gray-500">Loading job postings…</p>
+                                    )}
+                                    {manualJobsError && (
+                                        <p className="text-xs text-red-600">{manualJobsError}</p>
+                                    )}
+                                    {!manualJobsLoading && manualJobs.length === 0 && !manualJobsError && (
+                                        <p className="text-xs text-amber-700">
+                                            No job postings found — you can still save the candidate without a link.
+                                        </p>
+                                    )}
+                                </div>
+                            )}
                         </div>
                         <AddCandidateModalResumeCard
                             file={resumeFile}
@@ -1017,6 +1142,28 @@ export function AddCandidateModal({
                     {parsingResume && <div className="p-3 bg-purple-50 border border-purple-100 rounded-lg text-sm text-purple-700">Parsing resume and suggesting candidate details...</div>}
                     {!parsingResume && resumeAutofillInfo && <div className="p-3 bg-purple-50 border border-purple-100 rounded-lg text-sm text-purple-700">{resumeAutofillInfo}</div>}
                     {resumeAutofillError && <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-600">{resumeAutofillError}</div>}
+                    {bulkContext?.bulkJobLink && (
+                        <div className="rounded-lg border border-purple-100 bg-purple-50/60 p-4">
+                            <p className="mb-1 text-xs font-semibold text-gray-800">Link to job posting (this candidate)</p>
+                            <p className="mb-3 text-xs text-gray-600">
+                                Session defaults match the bulk import bar at the top. Adjust here before save if needed; no link is saved until you confirm this
+                                candidate.
+                            </p>
+                            <BulkJobLinkSelectors
+                                jobs={bulkContext.bulkJobLink.availableJobs}
+                                leadId={bulkLinkLeadId}
+                                jobDescriptionId={bulkLinkJobId}
+                                onLeadChange={setBulkLinkLeadId}
+                                onJobChange={setBulkLinkJobId}
+                                disabled={submitting || parsingResume}
+                            />
+                            {bulkContext.bulkJobLink.availableJobs.length === 0 && (
+                                <p className="mt-2 text-xs text-amber-700">
+                                    Loading jobs or none available — you can save without linking, or wait for the list to load.
+                                </p>
+                            )}
+                        </div>
+                    )}
 
                     {/* Identity */}
                     <div>
@@ -1230,7 +1377,11 @@ export function AddCandidateModal({
                             <div>
                                 <label className={LC}>Status</label>
                                 <select value={form.status} onChange={e => upd('status', e.target.value)} className={errors.status ? IC_ERR : IC}>
-                                    {STATUS_OPTIONS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+                                    {CANDIDATE_STATUS_OPTIONS.map((s) => (
+                                    <option key={s.value} value={s.value}>
+                                        {s.label}
+                                    </option>
+                                ))}
                                 </select>
                                 {errors.status && <p className="text-xs text-red-500 mt-0.5">{errors.status}</p>}
                             </div>

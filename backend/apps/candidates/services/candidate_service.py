@@ -8,14 +8,21 @@ All database mutations go through this layer — views and serializers
 should stay thin.
 """
 
+from typing import Optional
+
 import csv
 import logging
 
-from django.db import transaction
+from django.db import transaction, IntegrityError
 from django.http import HttpResponse
 
-from apps.candidates.choices import BulkImportState, CandidateStatus
+from apps.candidates.choices import (
+    BulkImportState,
+    CandidateJobLinkSource,
+    CandidateJobStage,
+)
 from apps.candidates.models import Candidate
+from apps.candidates.models.candidate_job_description_model import CandidateJobDescription
 from core.utils import update_instance
 
 logger = logging.getLogger(__name__)
@@ -43,6 +50,79 @@ def create_candidate(validated_data: dict, owner=None) -> Candidate:
 def update_candidate(instance: Candidate, validated_data: dict) -> Candidate:
     """Full or partial update of a Candidate record."""
     return update_instance(instance, validated_data)
+
+
+def infer_job_link_source_for_write(*, bulk_import_state) -> CandidateJobLinkSource:
+    """Bulk-import draft saves use IMPORT; everything else stays MANUAL attribution."""
+    if bulk_import_state == BulkImportState.DRAFT:
+        return CandidateJobLinkSource.IMPORT
+    return CandidateJobLinkSource.MANUAL
+
+
+_REPLACE_RECRUITER_SELECTION_SOURCES = (
+    CandidateJobLinkSource.MANUAL,
+    CandidateJobLinkSource.IMPORT,
+)
+
+
+def link_candidate_to_job_description(
+    *,
+    user,
+    candidate: Candidate,
+    job_description_id: int,
+    company_id: Optional[str] = None,
+    link_source: CandidateJobLinkSource = CandidateJobLinkSource.MANUAL,
+) -> CandidateJobDescription | None:
+    """
+    Create an active CandidateJobDescription row when the user may see the job.
+
+    Idempotent per (candidate, job) for active rows (unique constraint safe).
+
+    When attaching a recruiter-selected job from Add/Edit or bulk review, replaces any
+    *other* active MANUAL / IMPORT links so the dropdown reflects a single posting.
+    Automated links (best_match / referral / other) remain for history/reporting.
+    """
+    from apps.jobs import selectors as job_selectors
+
+    job = (
+        job_selectors.get_job_queryset_for_user(user=user, company_id=company_id)
+        .filter(pk=job_description_id)
+        .first()
+    )
+    if not job:
+        return None
+
+    if link_source in _REPLACE_RECRUITER_SELECTION_SOURCES:
+        CandidateJobDescription.objects.filter(
+            candidate_id=candidate.pk,
+            source__in=_REPLACE_RECRUITER_SELECTION_SOURCES,
+        ).exclude(job_description_id=job.pk).delete()
+
+    existing = CandidateJobDescription.objects.filter(
+        candidate_id=candidate.pk,
+        job_description_id=job.pk,
+    ).first()
+    if existing:
+        return existing
+
+    try:
+        return CandidateJobDescription.objects.create(
+            candidate=candidate,
+            job_description=job,
+            lead_id=job.lead_id,
+            stage=CandidateJobStage.MATCHED,
+            source=link_source,
+        )
+    except IntegrityError:
+        logger.debug(
+            "CandidateJobDescription create race for candidate=%s job=%s",
+            candidate.pk,
+            job.pk,
+        )
+        return CandidateJobDescription.objects.filter(
+            candidate_id=candidate.pk,
+            job_description_id=job.pk,
+        ).first()
 
 
 # ---------------------------------------------------------------------------

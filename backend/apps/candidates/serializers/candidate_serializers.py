@@ -177,6 +177,12 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
     )
     resume       = LenientUploadedFileField(required=False, allow_null=True)
     offer_letter = LenientUploadedFileField(required=False, allow_null=True)
+    job_description_id = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        write_only=True,
+        help_text="Optional: link this candidate to a visible job after save (create/update).",
+    )
 
     class Meta:
         model  = Candidate
@@ -196,6 +202,7 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
             "expected_joining",
             "years_of_experience",
             "bulk_import_state",
+            "job_description_id",
         ]
         extra_kwargs = {
             "id": {"read_only": True},
@@ -283,6 +290,27 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
         if value not in allowed:
             raise serializers.ValidationError(f"Must be one of: {sorted(allowed)}")
         return value
+
+    def validate_job_description_id(self, value):
+        if value in (None, ""):
+            return None
+        try:
+            jid = int(value)
+        except (TypeError, ValueError) as exc:
+            raise serializers.ValidationError("Must be a valid integer job id.") from exc
+        request = self.context.get("request")
+        if not request or not getattr(request, "user", None) or not request.user.is_authenticated:
+            raise serializers.ValidationError("Authentication required.")
+        from apps.jobs import selectors as job_selectors
+
+        company_id = request.headers.get("X-Company-Id")
+        visible = job_selectors.get_job_queryset_for_user(
+            user=request.user,
+            company_id=company_id,
+        ).filter(pk=jid)
+        if not visible.exists():
+            raise serializers.ValidationError("Invalid or inaccessible job description.")
+        return jid
 
     def validate_expected_ctc(self, value):
         try:

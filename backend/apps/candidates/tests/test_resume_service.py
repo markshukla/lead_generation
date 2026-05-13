@@ -10,6 +10,7 @@ from rest_framework.test import APITestCase
 
 from docx import Document
 
+from apps.candidates.models import Candidate
 from apps.candidates.services import ai_parser, resume_pipeline, resume_service
 from apps.candidates.services.resume_service import parse_resume_upload
 
@@ -324,6 +325,45 @@ class CandidateCreateApiTests(APITestCase):
         self.assertTrue(response.data["success"])
         self.assertTrue(response.data["data"]["id"])
         self.assertEqual(response.data["data"]["full_name"], "Created Candidate")
+
+    def test_create_then_patch_resume_attaches_file(self):
+        """Mirrors frontend: JSON POST create, then multipart PATCH with resume (two-step save)."""
+        user = get_user_model().objects.create_user(
+            email="attach@example.com",
+            password="testpass123",
+        )
+        self.client.force_authenticate(user=user)
+
+        create = self.client.post(
+            "/candidates/candidates/",
+            {
+                "full_name": "Resume Attach Test",
+                "primary_email": "resume.attach@example.com",
+                "source": "manual",
+                "status": "new",
+            },
+            format="json",
+        )
+        self.assertEqual(create.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(create.data["success"])
+        cid = create.data["data"]["id"]
+
+        uploaded = SimpleUploadedFile(
+            "attachment.pdf",
+            b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF",
+            content_type="application/pdf",
+        )
+        patch = self.client.patch(
+            f"/candidates/candidates/{cid}/",
+            {"resume": uploaded},
+            format="multipart",
+        )
+        self.assertEqual(patch.status_code, status.HTTP_200_OK)
+        self.assertTrue(patch.data["success"])
+
+        candidate = Candidate.objects.get(pk=cid)
+        self.assertTrue(candidate.resume)
+        self.assertIn("attachment", candidate.resume.name)
 
 
 class ResumePipelineTests(APITestCase):

@@ -15,7 +15,7 @@ from django.http import HttpResponse
 from django.utils.html import format_html
 
 from apps.candidates.choices import CandidateSource, CandidateStatus
-from apps.candidates.models import Candidate
+from apps.candidates.models import Candidate, CandidateJobDescription
 
 
 @admin.register(Candidate)
