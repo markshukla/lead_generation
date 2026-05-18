@@ -1,0 +1,145 @@
+"""
+Interview Services
+==================
+Write/business logic for screening QnA.
+"""
+
+from typing import Optional
+
+from django.db import IntegrityError, transaction
+from rest_framework.exceptions import ValidationError
+
+from apps.candidates.services.pipeline_status_service import apply_candidate_status_from_interview_qna
+from apps.interviews import selectors
+from apps.interviews.models import InterviewQnA
+from core.utils import update_instance
+
+
+def _company_id_from_request(request) -> Optional[str]:
+    return request.headers.get("X-Company-Id") if request else None
+
+
+def _validate_qna_scope(*, user, company_id: Optional[str], data: dict, instance: InterviewQnA | None = None) -> dict:
+    """Ensure candidate/job/lead are visible and lead matches job."""
+    candidate = data.get("candidate") or (instance.candidate if instance else None)
+    job = data.get("job") or (instance.job if instance else None)
+    lead = data.get("lead") or (instance.lead if instance else None)
+
+    if not candidate:
+        raise ValidationError({"candidate": "Candidate is required."})
+    if not job:
+        raise ValidationError({"job": "Job is required."})
+
+    visible_job = selectors.get_visible_job_or_404(
+        user=user,
+        job_id=job.pk,
+        company_id=company_id,
+    )
+    if visible_job.pk != job.pk:
+        raise ValidationError({"job": "Job is not accessible."})
+
+    if not selectors.get_visible_candidate_queryset(user=user).filter(pk=candidate.pk).exists():
+        raise ValidationError({"candidate": "Candidate is not accessible."})
+
+    if lead is not None and lead.pk != visible_job.lead_id:
+        raise ValidationError({"lead": "Lead must match the selected job."})
+
+    data["lead"] = visible_job.lead
+    return data
+
+
+@transaction.atomic
+def create_interview_qna(*, validated_data: dict, user, company_id: Optional[str] = None) -> InterviewQnA:
+    payload = _validate_qna_scope(user=user, company_id=company_id, data=dict(validated_data))
+    try:
+        instance = InterviewQnA.objects.create(**payload)
+    except IntegrityError as exc:
+        raise ValidationError(
+            {
+                "interview_round": (
+                    "An interview QnA already exists for this candidate, job, and round."
+                )
+            }
+        ) from exc
+    apply_candidate_status_from_interview_qna(instance)
+    return instance
+
+
+@transaction.atomic
+def update_interview_qna(
+    *,
+    instance: InterviewQnA,
+    validated_data: dict,
+    user,
+    company_id: Optional[str] = None,
+) -> InterviewQnA:
+    payload = _validate_qna_scope(
+        user=user,
+        company_id=company_id,
+        data=dict(validated_data),
+        instance=instance,
+    )
+    try:
+        updated = update_instance(instance, payload)
+    except IntegrityError as exc:
+        raise ValidationError(
+            {
+                "interview_round": (
+                    "An interview QnA already exists for this candidate, job, and round."
+                )
+            }
+        ) from exc
+    apply_candidate_status_from_interview_qna(updated)
+    return updated
+
+
+@transaction.atomic
+def delete_interview_qna(instance: InterviewQnA) -> None:
+    instance.delete()
+
+
+def build_screening_overview(*, user, company_id: Optional[str], job_id: int) -> dict:
+    """
+    Return combined candidate + InterviewQnA rows for a job.
+
+    This powers the Jobs QnA modal while keeping the interview domain in this app.
+    """
+    job = selectors.get_visible_job_or_404(user=user, job_id=job_id, company_id=company_id)
+    candidates = list(selectors.get_best_match_candidates_for_job(user=user, job=job))
+    candidate_ids = [c.pk for c in candidates]
+
+    qna_by_candidate: dict[int, InterviewQnA] = {}
+    if candidate_ids:
+        qnas = (
+            selectors.get_interview_qna_queryset(user=user, company_id=company_id, job_id=str(job.pk))
+            .filter(candidate_id__in=candidate_ids)
+        )
+        for qna in qnas:
+            # Queryset ordering is newest first; keep the newest round per candidate for the overview.
+            qna_by_candidate.setdefault(qna.candidate_id, qna)
+
+    rows = []
+    for candidate in candidates:
+        qna = qna_by_candidate.get(candidate.pk)
+        rows.append(
+            {
+                "candidate_id": candidate.pk,
+                "candidate_name": candidate.full_name,
+                "candidate_email": candidate.primary_email,
+                "candidate_status": candidate.status,
+                "candidate_answer": qna.candidate_answer if qna else [],
+                "interview_detail": (
+                    {
+                        "id": qna.pk,
+                        "interview_round": qna.interview_round,
+                        "interview_status": qna.interview_status,
+                        "candidate_answer": qna.candidate_answer or [],
+                    }
+                    if qna
+                    else None
+                ),
+                "questions": qna.candidate_answer if qna else [],
+            }
+        )
+
+    return {"job_id": job.pk, "lead_id": job.lead_id, "rows": rows}

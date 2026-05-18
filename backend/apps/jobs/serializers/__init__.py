@@ -4,6 +4,8 @@ from apps.jobs.serializers.job_serializers import (
     JobDescriptionDetailSerializer,
     JobDescriptionCreateUpdateSerializer,
     BestMatchCountsSerializer,
+    JobDescriptionParseUploadSerializer,
+    JobDescriptionParseTextSerializer,
 )
 
 __all__ = [
@@ -12,4 +14,6 @@ __all__ = [
     "JobDescriptionDetailSerializer",
     "JobDescriptionCreateUpdateSerializer",
     "BestMatchCountsSerializer",
+    "JobDescriptionParseUploadSerializer",
+    "JobDescriptionParseTextSerializer",
 ]

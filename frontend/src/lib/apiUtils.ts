@@ -109,6 +109,35 @@ export function getApiError(err: unknown): string {
   return 'An unexpected error occurred. Please try again.';
 }
 
+/**
+ * Map an API validation error to form `errors` state: per-field strings plus optional `general` banner.
+ * Avoids duplicating a single field's message in both the banner and the field row.
+ */
+export function buildFormErrorsFromApiError(err: unknown, fallbackMessage: string): Record<string, string> {
+  const data = (err as LooseHttpError)?.response?.data;
+  const fieldErrs = extractValidationFieldErrors(data);
+  const summary = getApiError(err) || fallbackMessage;
+
+  if (Object.keys(fieldErrs).length === 0) {
+    return { general: summary };
+  }
+
+  const generalField = fieldErrs.general;
+  const specific = { ...fieldErrs };
+  delete specific.general;
+  const specificKeys = Object.keys(specific);
+
+  const out: Record<string, string> = { ...fieldErrs };
+
+  if (generalField) {
+    out.general = generalField;
+  } else if (specificKeys.length > 1) {
+    out.general = summary;
+  }
+
+  return out;
+}
+
 export function unwrapData<T>(response: { success?: boolean; data?: T } | T): T | null {
   if (response && typeof response === 'object' && 'success' in response && 'data' in response) {
     return (response as { success: boolean; data: T }).data ?? null;

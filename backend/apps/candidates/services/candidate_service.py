@@ -22,10 +22,12 @@ from apps.candidates.choices import (
     CandidateJobStage,
 )
 from apps.candidates.models import Candidate
-from apps.candidates.models.candidate_job_description_model import CandidateJobDescription
+from apps.candidates.models.candidate_job_corelation_model import CandidateJobCorelation
 from core.utils import update_instance
 
 logger = logging.getLogger(__name__)
+
+_STATUS_NOT_IN_PAYLOAD = object()
 
 
 # ---------------------------------------------------------------------------
@@ -49,7 +51,18 @@ def create_candidate(validated_data: dict, owner=None) -> Candidate:
 @transaction.atomic
 def update_candidate(instance: Candidate, validated_data: dict) -> Candidate:
     """Full or partial update of a Candidate record."""
-    return update_instance(instance, validated_data)
+    validated_data = dict(validated_data)
+    new_status = validated_data.pop("status", _STATUS_NOT_IN_PAYLOAD)
+    instance = update_instance(instance, validated_data)
+    if new_status is not _STATUS_NOT_IN_PAYLOAD:
+        from apps.candidates.services.pipeline_status_service import sync_candidate_pipeline_status
+
+        sync_candidate_pipeline_status(
+            candidate=instance,
+            target_status=new_status,
+            source="candidate_profile",
+        )
+    return instance
 
 
 def infer_job_link_source_for_write(*, bulk_import_state) -> CandidateJobLinkSource:
@@ -72,9 +85,9 @@ def link_candidate_to_job_description(
     job_description_id: int,
     company_id: Optional[str] = None,
     link_source: CandidateJobLinkSource = CandidateJobLinkSource.MANUAL,
-) -> CandidateJobDescription | None:
+) -> CandidateJobCorelation | None:
     """
-    Create an active CandidateJobDescription row when the user may see the job.
+    Create an active CandidateJobCorelation row when the user may see the job.
 
     Idempotent per (candidate, job) for active rows (unique constraint safe).
 
@@ -93,12 +106,12 @@ def link_candidate_to_job_description(
         return None
 
     if link_source in _REPLACE_RECRUITER_SELECTION_SOURCES:
-        CandidateJobDescription.objects.filter(
+        CandidateJobCorelation.objects.filter(
             candidate_id=candidate.pk,
             source__in=_REPLACE_RECRUITER_SELECTION_SOURCES,
         ).exclude(job_description_id=job.pk).delete()
 
-    existing = CandidateJobDescription.objects.filter(
+    existing = CandidateJobCorelation.objects.filter(
         candidate_id=candidate.pk,
         job_description_id=job.pk,
     ).first()
@@ -106,7 +119,7 @@ def link_candidate_to_job_description(
         return existing
 
     try:
-        return CandidateJobDescription.objects.create(
+        return CandidateJobCorelation.objects.create(
             candidate=candidate,
             job_description=job,
             lead_id=job.lead_id,
@@ -115,11 +128,11 @@ def link_candidate_to_job_description(
         )
     except IntegrityError:
         logger.debug(
-            "CandidateJobDescription create race for candidate=%s job=%s",
+            "CandidateJobCorelation create race for candidate=%s job=%s",
             candidate.pk,
             job.pk,
         )
-        return CandidateJobDescription.objects.filter(
+        return CandidateJobCorelation.objects.filter(
             candidate_id=candidate.pk,
             job_description_id=job.pk,
         ).first()
@@ -136,10 +149,14 @@ def bulk_update_status(queryset, new_status: str) -> int:
 
 @transaction.atomic
 def update_candidate_status(*, instance: Candidate, new_status: str) -> Candidate:
-    """Update a single candidate status."""
-    instance.status = new_status
-    instance.save(update_fields=["status"])
-    return instance
+    """Update a single candidate status (canonical pipeline field)."""
+    from apps.candidates.services.pipeline_status_service import sync_candidate_pipeline_status
+
+    return sync_candidate_pipeline_status(
+        candidate=instance,
+        target_status=new_status,
+        source="candidate_update_status",
+    )
 
 
 @transaction.atomic

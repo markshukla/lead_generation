@@ -10,9 +10,24 @@ Three-tier strategy:
 from rest_framework import serializers
 
 from core import enums
+from apps.candidates.services import resume_service
 from apps.leads import selectors as lead_selectors
+from apps.jobs import selectors as job_selectors
 from apps.jobs.models import JobDescription
 from apps.leads.models import Lead
+from core.s3_helper import build_private_file_url
+
+
+class ClientJobRefField(serializers.IntegerField):
+    """
+    Optional client requisition number. Multipart may send '' for cleared numeric fields;
+    coerce to null so the service can allocate an internal ref.
+    """
+
+    def to_internal_value(self, data):
+        if data in ("", None):
+            return None
+        return super().to_internal_value(data)
 
 
 class JobLeadMiniSerializer(serializers.ModelSerializer):
@@ -28,6 +43,7 @@ class JobDescriptionListSerializer(serializers.ModelSerializer):
 
     lead = JobLeadMiniSerializer(read_only=True)
     lead_id = serializers.IntegerField(source="lead.id", read_only=True)
+    jd_description = serializers.SerializerMethodField()
 
     class Meta:
         model = JobDescription
@@ -41,17 +57,24 @@ class JobDescriptionListSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["id", "lead", "lead_id", "created_at", "updated_at"]
 
+    def get_jd_description(self, obj):
+        return build_private_file_url(obj.jd_description, request=self.context.get("request"))
+
 
 class JobDescriptionDetailSerializer(serializers.ModelSerializer):
     """Full read-only representation for retrieve."""
 
     lead = JobLeadMiniSerializer(read_only=True)
     lead_id = serializers.IntegerField(source="lead.id", read_only=True)
+    jd_description = serializers.SerializerMethodField()
 
     class Meta:
         model = JobDescription
         fields = "__all__"
         read_only_fields = ["id", "lead", "lead_id", "created_at", "updated_at"]
+
+    def get_jd_description(self, obj):
+        return build_private_file_url(obj.jd_description, request=self.context.get("request"))
 
 
 class JobDescriptionCreateUpdateSerializer(serializers.ModelSerializer):
@@ -61,7 +84,7 @@ class JobDescriptionCreateUpdateSerializer(serializers.ModelSerializer):
         queryset=lead_selectors.get_lead_write_queryset(),
         required=True,
     )
-    client_job_id = serializers.IntegerField(required=False, allow_null=True)
+    client_job_id = ClientJobRefField(required=False, allow_null=True, default=None)
     job_type = serializers.ChoiceField(
         choices=enums.JobTypeChoice.choices,
         required=False,
@@ -98,7 +121,38 @@ class JobDescriptionCreateUpdateSerializer(serializers.ModelSerializer):
         if emin is not None and emax is not None and emin > emax:
             raise serializers.ValidationError({"experience_max": "experience_max must be >= experience_min."})
 
+        instance = getattr(self, "instance", None)
+        lead = attrs.get("lead")
+        if lead is None and instance is not None:
+            lead = instance.lead
+
+        if "client_job_id" in attrs:
+            candidate_cid = attrs["client_job_id"]
+        elif instance is not None:
+            candidate_cid = instance.client_job_id
+        else:
+            candidate_cid = None
+
+        if lead is not None and candidate_cid is not None:
+            qs = job_selectors.job_qs_same_client_company(lead=lead).filter(client_job_id=candidate_cid)
+            if instance is not None:
+                qs = qs.exclude(pk=instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError(
+                    {
+                        "client_job_id": "This job reference is already in use for this company.",
+                    }
+                )
+
         return attrs
+
+    def to_representation(self, instance):
+        """Expose the same signed/absolute JD URL strategy as list/detail serializers."""
+        ret = super().to_representation(instance)
+        ret["jd_description"] = build_private_file_url(
+            instance.jd_description, request=self.context.get("request")
+        )
+        return ret
 
 
 class BestMatchCountsSerializer(serializers.Serializer):
@@ -109,3 +163,25 @@ class BestMatchCountsSerializer(serializers.Serializer):
         allow_empty=False,
         max_length=100,
     )
+
+
+class JobDescriptionParseTextSerializer(serializers.Serializer):
+    """Accept pasted JD plain / rich text for the same autofill rules as file upload."""
+
+    jd_text = serializers.CharField(required=True, allow_blank=True, max_length=500_000)
+
+
+class JobDescriptionParseUploadSerializer(serializers.Serializer):
+    """Accept a temporary JD upload for job autofill parsing only."""
+
+    jd_description = serializers.FileField(required=True, allow_null=False)
+
+    def validate_jd_description(self, value):
+        name = getattr(value, "name", "") or ""
+        try:
+            resume_service.validate_supported_extension(name)
+        except resume_service.ResumeParseError as exc:
+            raise serializers.ValidationError(
+                str(exc).replace("resume", "job description")
+            ) from exc
+        return value

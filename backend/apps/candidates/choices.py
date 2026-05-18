@@ -8,7 +8,7 @@ def _pair(member: models.TextChoices) -> tuple[str, str]:
 
 class RecruitmentPipelineStage(models.TextChoices):
     """
-    Stages shared by Candidate.status and CandidateJobDescription.stage.
+    Stages shared by Candidate.status and CandidateJobCorelation.stage.
     Keeps DB strings aligned for person-level vs job-scoped pipeline semantics.
     """
 

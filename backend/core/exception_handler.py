@@ -71,7 +71,11 @@ def _validation_summary(fields: dict[str, str], fallback: str) -> str:
     if not fields:
         return fallback
     if len(fields) == 1:
-        return next(iter(fields.values()))
+        key, msg = next(iter(fields.items()))
+        if key == "general":
+            return msg
+        label = key.replace("_", " ").strip() or key
+        return f"{label}: {msg}" if msg else fallback
     return "Please fix the highlighted fields."
 
 

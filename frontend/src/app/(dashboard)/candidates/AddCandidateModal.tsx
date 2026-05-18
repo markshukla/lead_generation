@@ -306,8 +306,8 @@ function AddCandidateModalResumeCard({
 }
 
 /**
- * PDF URL fragment (open parameters): hint Chromium/Edge inline PDF to hide the left thumbnail pane.
- * See e.g. PDF open-parameter `navpanes` / `pagemode`. No effect for non-PDF or unsupported viewers.
+ * PDF open-parameters (navpanes) for https URLs. Do not use with blob: URLs (breaks embedding in Chrome).
+ * See jdPreviewIframeSrc on jobs page.
  */
 function resumePreviewIframeSrc(
     objectUrl: string,
@@ -320,6 +320,9 @@ function resumePreviewIframeSrc(
     const path = (savedResumeHref ?? '').split(/[?#]/)[0].toLowerCase();
     const fromSaved = !resumeFile && path.endsWith('.pdf');
     if (!fromFile && !fromSaved) return objectUrl;
+    if (objectUrl.startsWith('blob:')) {
+        return objectUrl;
+    }
     const frag = 'navpanes=0&pagemode=none';
     return objectUrl.includes('#') ? `${objectUrl}&${frag}` : `${objectUrl}#${frag}`;
 }
@@ -458,7 +461,7 @@ export type AddCandidateBulkContext = {
         form: CreateCandidatePayload;
         resumeFile: File;
         offerLetterFile: File | null;
-        /** Create CandidateJobDescription after candidate write when provided */
+        /** Create CandidateJobCorelation after candidate write when provided */
         jobDescriptionId?: number;
     }) => Promise<void>;
 };

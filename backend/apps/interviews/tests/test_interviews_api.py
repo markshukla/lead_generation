@@ -1,0 +1,304 @@
+from django.contrib.auth import get_user_model
+from rest_framework import status
+from rest_framework.test import APITestCase
+
+from apps.candidates.choices import CandidateJobLinkSource, CandidateJobStage, CandidateStatus
+from apps.candidates.models import Candidate
+from apps.candidates.models.candidate_job_corelation_model import CandidateJobCorelation
+from apps.interviews.models import InterviewQnA
+from apps.jobs.models import JobDescription
+from apps.leads.models import Lead
+
+
+class InterviewsApiTests(APITestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            email="interviewer@example.com",
+            password="testpass123",
+        )
+        self.other_user = get_user_model().objects.create_user(
+            email="other-interviewer@example.com",
+            password="testpass123",
+        )
+        self.client.force_authenticate(user=self.user)
+
+        self.lead = Lead.objects.create(
+            owner=self.user,
+            first_name="Hiring",
+            last_name="Manager",
+            email="hiring@example.com",
+            company_name="Acme",
+        )
+        self.other_lead = Lead.objects.create(
+            owner=self.other_user,
+            first_name="Other",
+            last_name="Manager",
+            email="other-hiring@example.com",
+            company_name="Other Co",
+        )
+        self.job = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=1001,
+            client_job_designation="Python Developer",
+            industry_designation="Software Engineer",
+        )
+        self.other_job = JobDescription.objects.create(
+            lead=self.other_lead,
+            client_job_id=1002,
+            client_job_designation="Python Developer",
+        )
+        self.candidate = Candidate.objects.create(
+            user=self.user,
+            full_name="Jane Candidate",
+            primary_email="jane.candidate@example.com",
+            current_title="Python Developer",
+            current_designation="Software Engineer",
+        )
+
+    def _answers(self):
+        return [
+            {
+                "question": "Explain your recent Python project.",
+                "answer": "Built DRF APIs.",
+                "rating": 4,
+            },
+            {
+                "question": "AWS experience?",
+                "answer": "Worked on EC2 and S3.",
+                "rating": 5,
+            },
+        ]
+
+    def test_create_update_and_list_interview_qna(self):
+        create = self.client.post(
+            "/interviews/qna/",
+            {
+                "candidate": self.candidate.pk,
+                "job": self.job.pk,
+                "candidate_answer": self._answers(),
+                "interview_round": "HR",
+                "interview_status": "scheduled",
+            },
+            format="json",
+        )
+
+        self.assertEqual(create.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(create.data["success"])
+        data = create.data["data"]
+        self.assertEqual(data["lead"], self.lead.pk)
+        self.assertEqual(data["candidate"], self.candidate.pk)
+        self.assertEqual(data["job"], self.job.pk)
+
+        self.candidate.refresh_from_db()
+        self.assertEqual(self.candidate.status, CandidateStatus.NEW)
+
+        qna = InterviewQnA.objects.get(pk=data["id"])
+        self.assertEqual(qna.lead_id, self.lead.pk)
+        self.assertEqual(qna.candidate_answer[0]["question"], "Explain your recent Python project.")
+
+        update = self.client.patch(
+            f"/interviews/qna/{qna.pk}/",
+            {
+                "interview_status": "completed",
+                "candidate_answer": [
+                    {
+                        "question": "Notice period?",
+                        "answer": "30 days.",
+                        "rating": 4,
+                    }
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(update.status_code, status.HTTP_200_OK)
+        self.assertEqual(update.data["data"]["interview_status"], "completed")
+        self.assertEqual(update.data["data"]["candidate_answer"][0]["answer"], "30 days.")
+
+        self.candidate.refresh_from_db()
+        self.assertEqual(self.candidate.status, CandidateStatus.INTERVIEWING)
+
+        listing = self.client.get(f"/interviews/qna/?job={self.job.pk}")
+        self.assertEqual(listing.status_code, status.HTTP_200_OK)
+        self.assertTrue(listing.data["success"])
+        self.assertEqual(listing.data["data"]["count"], 1)
+        self.assertEqual(listing.data["data"]["results"][0]["id"], qna.pk)
+
+    def test_screening_overview_returns_best_match_candidates_and_qna(self):
+        qna = InterviewQnA.objects.create(
+            candidate=self.candidate,
+            job=self.job,
+            lead=self.lead,
+            candidate_answer=self._answers(),
+            interview_round="HR",
+            interview_status="completed",
+        )
+
+        response = self.client.get(f"/interviews/jobs/{self.job.pk}/screening-overview/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["success"])
+        rows = response.data["data"]["rows"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["candidate_id"], self.candidate.pk)
+        self.assertEqual(rows[0]["candidate_status"], self.candidate.status)
+        self.assertEqual(rows[0]["candidate_answer"][0]["question"], "Explain your recent Python project.")
+        self.assertEqual(rows[0]["interview_detail"]["id"], qna.pk)
+        self.assertEqual(rows[0]["questions"][0]["question"], "Explain your recent Python project.")
+        self.assertEqual(rows[0]["questions"][1]["rating"], 5)
+
+    def test_stage_choices_come_from_candidate_job_stage_choices(self):
+        response = self.client.get("/interviews/stage-choices/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["success"])
+        choices = response.data["data"]["choices"]
+        values = {item["value"] for item in choices}
+        self.assertIn("matched", values)
+        self.assertIn("shortlisted", values)
+        self.assertIn("on_hold", values)
+
+    def test_interview_qna_selected_syncs_candidate_to_shortlisted(self):
+        create = self.client.post(
+            "/interviews/qna/",
+            {
+                "candidate": self.candidate.pk,
+                "job": self.job.pk,
+                "interview_round": "HR",
+                "interview_status": "selected",
+                "candidate_answer": [
+                    {"question": "Ok to proceed?", "answer": "Yes", "rating": 5},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(create.status_code, status.HTTP_201_CREATED)
+        self.candidate.refresh_from_db()
+        self.assertEqual(self.candidate.status, CandidateStatus.SHORTLISTED)
+
+    def test_interview_qna_offer_stage_syncs_candidate_status(self):
+        create = self.client.post(
+            "/interviews/qna/",
+            {
+                "candidate": self.candidate.pk,
+                "job": self.job.pk,
+                "interview_round": "Final",
+                "interview_status": "completed",
+                "candidate_answer": [
+                    {
+                        "question": "Offer details?",
+                        "answer": "Accepted verbally",
+                        "rating": 5,
+                        "stage": "offer",
+                    },
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(create.status_code, status.HTTP_201_CREATED)
+        self.candidate.refresh_from_db()
+        self.assertEqual(self.candidate.status, CandidateStatus.OFFER)
+
+    def test_interview_qna_hired_stage_syncs_candidate_status(self):
+        create = self.client.post(
+            "/interviews/qna/",
+            {
+                "candidate": self.candidate.pk,
+                "job": self.job.pk,
+                "interview_round": "Final",
+                "interview_status": "completed",
+                "candidate_answer": [
+                    {
+                        "question": "Start date?",
+                        "answer": "Next month",
+                        "rating": 5,
+                        "stage": "hired",
+                    },
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(create.status_code, status.HTTP_201_CREATED)
+        self.candidate.refresh_from_db()
+        self.assertEqual(self.candidate.status, CandidateStatus.HIRED)
+
+    def test_interview_qna_rejected_overrides_positive_stages(self):
+        create = self.client.post(
+            "/interviews/qna/",
+            {
+                "candidate": self.candidate.pk,
+                "job": self.job.pk,
+                "interview_round": "HR",
+                "interview_status": "rejected",
+                "candidate_answer": [
+                    {
+                        "question": "Skills?",
+                        "answer": "Not a fit",
+                        "stage": "offer",
+                    },
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(create.status_code, status.HTTP_201_CREATED)
+        self.candidate.refresh_from_db()
+        self.assertEqual(self.candidate.status, CandidateStatus.REJECTED)
+
+    def test_qna_patch_syncs_candidate_status_reflected_in_best_match_list(self):
+        """Regression: pipeline changes from QnA must show on GET /candidates/?best_match_job=…."""
+        CandidateJobCorelation.objects.create(
+            candidate=self.candidate,
+            job_description=self.job,
+            lead=self.lead,
+            stage=CandidateJobStage.MATCHED,
+            source=CandidateJobLinkSource.MANUAL,
+        )
+        qna = InterviewQnA.objects.create(
+            candidate=self.candidate,
+            job=self.job,
+            lead=self.lead,
+            interview_round="HR",
+            interview_status="scheduled",
+            candidate_answer=[{"question": "Ok?", "answer": "Yes"}],
+        )
+        self.candidate.refresh_from_db()
+        self.assertEqual(self.candidate.status, CandidateStatus.NEW)
+
+        update = self.client.patch(
+            f"/interviews/qna/{qna.pk}/",
+            {"interview_status": "selected"},
+            format="json",
+        )
+        self.assertEqual(update.status_code, status.HTTP_200_OK)
+        self.assertEqual(update.data["data"]["candidate_status"], CandidateStatus.SHORTLISTED)
+
+        listing = self.client.get(
+            "/candidates/candidates/",
+            {"best_match_job": str(self.job.pk)},
+            format="json",
+        )
+        self.assertEqual(listing.status_code, status.HTTP_200_OK)
+        results = listing.data["data"]["results"]
+        row = next(r for r in results if r["id"] == self.candidate.pk)
+        self.assertEqual(row["status"], CandidateStatus.SHORTLISTED)
+
+    def test_user_cannot_access_other_users_job_or_qna(self):
+        hidden_qna = InterviewQnA.objects.create(
+            candidate=self.candidate,
+            job=self.other_job,
+            lead=self.other_lead,
+            interview_round="HR",
+            interview_status="scheduled",
+        )
+
+        detail = self.client.get(f"/interviews/qna/{hidden_qna.pk}/")
+        self.assertEqual(detail.status_code, status.HTTP_404_NOT_FOUND)
+
+        create = self.client.post(
+            "/interviews/qna/",
+            {
+                "candidate": self.candidate.pk,
+                "job": self.other_job.pk,
+                "interview_round": "L1",
+                "interview_status": "scheduled",
+            },
+            format="json",
+        )
+        self.assertEqual(create.status_code, status.HTTP_404_NOT_FOUND)

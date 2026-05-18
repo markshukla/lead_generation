@@ -1,6 +1,6 @@
 """
-CandidateJobDescription
-=======================
+CandidateJobCorelation
+======================
 Canonical join between a Candidate and a JobDescription (ATS requisition).
 
 Use this for per-job pipeline, shortlists, hire/reject tracking, and reporting.
@@ -14,7 +14,7 @@ from core.models import BaseModel
 from apps.candidates.choices import CandidateJobLinkSource, CandidateJobStage
 
 
-class CandidateJobDescription(BaseModel):
+class CandidateJobCorelation(BaseModel):
     """
     One active row per (candidate, job_description) pair; soft-deleted rows
     may be superseded by a new link after restore semantics.
@@ -57,7 +57,7 @@ class CandidateJobDescription(BaseModel):
     )
 
     class Meta:
-        db_table = "candidate_job_description"
+        db_table = "candidate_job_corelation"
         ordering = ["-created_at"]
         constraints = [
             models.UniqueConstraint(

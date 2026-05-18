@@ -6,6 +6,7 @@ import boto3
 import os
 import uuid
 import logging
+import mimetypes
 from datetime import datetime
 from typing import Optional
 from urllib.parse import urlparse, unquote
@@ -75,6 +76,33 @@ def extract_s3_key(file_or_path) -> Optional[str]:
     return raw.lstrip("/")
 
 
+def inferred_response_content_type(file_or_path) -> Optional[str]:
+    """
+    Best-effort MIME for S3 presigned GET overrides.
+
+    Fixes legacy objects stored as application/octet-stream by forcing a viewer hint
+    from the filename (e.g. .pdf → application/pdf).
+    """
+    name = None
+    if hasattr(file_or_path, "name") and getattr(file_or_path, "name", None):
+        name = str(file_or_path.name)
+    if not name:
+        return None
+    guessed, _ = mimetypes.guess_type(name)
+    if guessed and guessed != "application/octet-stream":
+        return guessed
+    lower = name.lower()
+    if lower.endswith(".pdf"):
+        return "application/pdf"
+    if lower.endswith(".docx"):
+        return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    if lower.endswith(".doc"):
+        return "application/msword"
+    if lower.endswith(".txt"):
+        return "text/plain"
+    return guessed
+
+
 def build_private_file_url(file_or_path, request=None, expires_in: int = 3600) -> Optional[str]:
     """
     Return a URL suitable for client preview/download.
@@ -90,12 +118,18 @@ def build_private_file_url(file_or_path, request=None, expires_in: int = 3600) -
         if not key:
             return None
         try:
+            params = {
+                "Bucket": settings.AWS_STORAGE_BUCKET_NAME,
+                "Key": key,
+                # Prefer inline display in browsers (iframe / new tab) over forced download.
+                "ResponseContentDisposition": "inline",
+            }
+            ctype = inferred_response_content_type(file_or_path)
+            if ctype:
+                params["ResponseContentType"] = ctype
             return get_s3_client().generate_presigned_url(
                 "get_object",
-                Params={
-                    "Bucket": settings.AWS_STORAGE_BUCKET_NAME,
-                    "Key": key,
-                },
+                Params=params,
                 ExpiresIn=expires_in,
             )
         except ClientError as exc:

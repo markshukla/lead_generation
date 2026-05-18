@@ -184,7 +184,7 @@ export interface CreateCandidatePayload {
     bulk_import_state?: 'na' | 'draft' | 'completed';
     skills?: string[];
     tags?: string[];
-    /** When create/update succeeds, server creates CandidateJobDescription (write-only API field). */
+    /** When create/update succeeds, server creates CandidateJobCorelation (write-only API field). */
     job_description_id?: number;
 }
 

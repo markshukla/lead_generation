@@ -1,0 +1,228 @@
+import { apiClient } from '@/services/apiClient';
+import { API_ROUTES } from '@/services/apiRoutes';
+import { unwrapApiResponse } from '@/lib/apiUtils';
+import { candidateService, type Candidate } from '@/modules/candidates/services/candidateService';
+import type { InterviewDetailPayload, JobScreeningQuestion, ScreeningOverviewRow } from '@/modules/jobs/types/jobScreening';
+
+/** Matches DRF default PAGE_SIZE until list endpoint accepts `page_size`. */
+const CANDIDATE_PAGE_SIZE = 10;
+const MAX_PAGES = 50;
+
+function candidateNumericId(c: Candidate): number | null {
+    const n = Number(c.id);
+    return Number.isFinite(n) ? n : null;
+}
+
+function parseListResponse(res: unknown): { rows: Candidate[]; count: number } {
+    let rows: Candidate[] = [];
+    let count = 0;
+    if (Array.isArray(res)) {
+        rows = res;
+        count = res.length;
+    } else if (res && typeof res === 'object' && 'results' in res && Array.isArray((res as { results: unknown }).results)) {
+        const r = res as { results: Candidate[]; count?: number };
+        rows = r.results;
+        count = r.count ?? rows.length;
+    }
+    return { rows, count };
+}
+
+function emptyInterviewDetail(): InterviewDetailPayload {
+    return {
+        id: null,
+        interview_round: '',
+        interview_status: '',
+        candidate_answer: [],
+    };
+}
+
+function normalizeQuestions(raw: unknown): JobScreeningQuestion[] {
+    const questions: JobScreeningQuestion[] = [];
+    if (!Array.isArray(raw)) return questions;
+    for (const q of raw) {
+        if (!q || typeof q !== 'object') continue;
+        const o = q as Record<string, unknown>;
+        questions.push({
+            id: o.id != null ? (typeof o.id === 'number' ? o.id : String(o.id)) : `tmp-${Math.random().toString(36).slice(2)}`,
+            question: typeof o.question === 'string' ? o.question : String(o.question ?? ''),
+            answer: typeof o.answer === 'string' ? o.answer : String(o.answer ?? ''),
+            rating:
+                o.rating != null && o.rating !== ''
+                    ? (() => {
+                          const n = Number(o.rating);
+                          return Number.isFinite(n) ? n : null;
+                      })()
+                    : null,
+            remarks: typeof o.remarks === 'string' ? o.remarks : String(o.remarks ?? ''),
+            stage: typeof o.stage === 'string' ? o.stage : String(o.stage ?? ''),
+        });
+    }
+    return questions;
+}
+
+function normalizeApiRow(raw: Record<string, unknown>): ScreeningOverviewRow | null {
+    const cid = raw.candidate_id ?? raw.candidateId;
+    const n = typeof cid === 'number' ? cid : Number(cid);
+    if (!Number.isFinite(n)) return null;
+    const detailRaw = raw.interview_detail ?? raw.interviewDetail;
+    let interview_detail: InterviewDetailPayload | null = null;
+    if (detailRaw && typeof detailRaw === 'object') {
+        const d = detailRaw as Record<string, unknown>;
+        interview_detail = {
+            id: d.id != null ? Number(d.id) : null,
+            interview_round: typeof d.interview_round === 'string' ? d.interview_round : String(d.interview_round ?? ''),
+            interview_status: typeof d.interview_status === 'string' ? d.interview_status : String(d.interview_status ?? ''),
+            candidate_answer: normalizeQuestions(d.candidate_answer),
+        };
+    }
+    const qList = raw.candidate_answer ?? raw.questions ?? raw.screening_questions;
+    const questions = normalizeQuestions(qList);
+    const name =
+        typeof raw.candidate_name === 'string'
+            ? raw.candidate_name
+            : String(raw.full_name ?? raw.candidate_name ?? '');
+    const email =
+        raw.candidate_email != null && typeof raw.candidate_email === 'string'
+            ? raw.candidate_email
+            : raw.primary_email != null && typeof raw.primary_email === 'string'
+              ? raw.primary_email
+              : null;
+    const candidateStatus =
+        typeof raw.candidate_status === 'string'
+            ? raw.candidate_status
+            : raw.status != null && typeof raw.status === 'string'
+              ? raw.status
+              : undefined;
+    return {
+        candidate_id: n,
+        candidate_name: name || `Candidate ${n}`,
+        candidate_email: email,
+        ...(candidateStatus ? { candidate_status: candidateStatus } : {}),
+        interview_detail,
+        questions,
+    };
+}
+
+async function fetchAllBestMatchCandidates(jobId: number, signal?: AbortSignal): Promise<Candidate[]> {
+    const merged: Candidate[] = [];
+    const seen = new Set<number>();
+    let page = 1;
+    while (page <= MAX_PAGES) {
+        const res = await candidateService.getCandidates(
+            { best_match_job: jobId, page },
+            { signal },
+        );
+        const { rows, count } = parseListResponse(res);
+        if (rows.length === 0) break;
+        for (const c of rows) {
+            const id = candidateNumericId(c);
+            if (id !== null && !seen.has(id)) {
+                seen.add(id);
+                merged.push(c);
+            }
+        }
+        if (merged.length >= count || rows.length < CANDIDATE_PAGE_SIZE) break;
+        page += 1;
+    }
+    return merged;
+}
+
+/**
+ * Load screening overview for a job.
+ * Tries the future REST endpoint; until the backend exists, builds rows from best-match candidates only (empty Q&A).
+ */
+export async function fetchJobScreeningOverview(jobId: number, signal?: AbortSignal): Promise<ScreeningOverviewRow[]> {
+    try {
+        const response = await apiClient.get(API_ROUTES.jobs.screeningOverview(jobId), { signal });
+        const data = unwrapApiResponse<{ rows?: unknown[] }>(response.data);
+        const rows = data.rows;
+        if (Array.isArray(rows)) {
+            const out: ScreeningOverviewRow[] = [];
+            for (const r of rows) {
+                if (r && typeof r === 'object') {
+                    const row = normalizeApiRow(r as Record<string, unknown>);
+                    if (row) out.push(row);
+                }
+            }
+            return out;
+        }
+    } catch {
+        /* 404 / no route yet — use candidate pool */
+    }
+
+    const candidates = await fetchAllBestMatchCandidates(jobId, signal);
+    return candidates.map((c) => {
+        const id = candidateNumericId(c);
+        const cid = id ?? 0;
+        return {
+            candidate_id: cid,
+            candidate_name: c.full_name?.trim() || `Candidate ${cid}`,
+            candidate_email: c.primary_email?.trim() || null,
+            candidate_status: c.status,
+            interview_detail: emptyInterviewDetail(),
+            questions: [],
+        };
+    });
+}
+
+export type SaveInterviewQnaPayload = {
+    id?: number | null;
+    candidate: number;
+    job: number;
+    interview_round: string;
+    interview_status: string;
+    candidate_answer: JobScreeningQuestion[];
+};
+
+export type InterviewStageChoice = {
+    value: string;
+    label: string;
+};
+
+export async function fetchInterviewStageChoices(signal?: AbortSignal): Promise<InterviewStageChoice[]> {
+    const response = await apiClient.get(API_ROUTES.interviews.stageChoices, { signal });
+    const data = unwrapApiResponse<{ choices?: unknown[] }>(response.data);
+    const raw = Array.isArray(data.choices) ? data.choices : [];
+    return raw
+        .map((item) => {
+            if (!item || typeof item !== 'object') return null;
+            const obj = item as Record<string, unknown>;
+            const value = typeof obj.value === 'string' ? obj.value : '';
+            const label = typeof obj.label === 'string' ? obj.label : value;
+            return value ? { value, label } : null;
+        })
+        .filter((item): item is InterviewStageChoice => item !== null);
+}
+
+export async function saveInterviewQna(payload: SaveInterviewQnaPayload): Promise<InterviewDetailPayload> {
+    const body = {
+        candidate: payload.candidate,
+        job: payload.job,
+        interview_round: payload.interview_round,
+        interview_status: payload.interview_status,
+        candidate_answer: payload.candidate_answer.map((q) => ({
+            question: q.question,
+            answer: q.answer,
+            rating: q.rating,
+            remarks: q.remarks,
+            stage: q.stage,
+        })),
+    };
+    const response = payload.id
+        ? await apiClient.patch(API_ROUTES.interviews.qnaDetail(payload.id), body)
+        : await apiClient.post(API_ROUTES.interviews.qna, body);
+    const data = unwrapApiResponse<{
+        id: number;
+        interview_round: string;
+        interview_status: string;
+        candidate_answer: unknown;
+        candidate_status?: string;
+    }>(response.data);
+    return {
+        id: data.id,
+        interview_round: data.interview_round,
+        interview_status: data.interview_status,
+        candidate_answer: normalizeQuestions(data.candidate_answer),
+        ...(typeof data.candidate_status === 'string' ? { candidate_status: data.candidate_status } : {}),
+    };
+}

@@ -23,7 +23,10 @@ export function usePatchCandidate() {
         }) => candidateService.updateCandidate(id, data),
         onSuccess: (updated: Candidate) => {
             queryClient.setQueryData<Candidate>(candidateKeys.detail(updated.id), updated);
-            void queryClient.invalidateQueries({ queryKey: candidateKeys.all });
+            void queryClient.invalidateQueries({
+                queryKey: candidateKeys.all,
+                refetchType: 'all',
+            });
         },
         onError: (err) => {
             toast.error(getApiError(err) || 'Failed to update candidate.');

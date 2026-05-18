@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import {
     Search,
@@ -15,13 +15,25 @@ import {
     FileEdit,
     Check,
     Loader2,
+    MessageSquare,
+    Upload,
+    Eye,
+    Trash2,
+    ExternalLink,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { jobsService, Job, CreateJobPayload } from '@/modules/jobs/services/jobsService';
+import { jobsService, Job, CreateJobPayload, type JobWritablePayload } from '@/modules/jobs/services/jobsService';
 import { JobBestMatchesModal } from '@/modules/jobs/components/JobBestMatchesModal';
 import { leadsService } from '@/modules/leads/services/leadsService';
-import { getApiError } from '@/lib/apiUtils';
+import { buildFormErrorsFromApiError, getApiError } from '@/lib/apiUtils';
 import { cn } from '@/lib/utils';
+import { API_ROUTES } from '@/services/apiRoutes';
+import {
+    fetchDocumentArrayBuffer,
+    openSavedDocumentInNewTab,
+    resolveDocumentPreviewObjectUrl,
+    resolveMediaUrl,
+} from '@/modules/candidates/utils/documentPreview';
 
 /** Table header cells — match candidates list (`text-black`, 11px, uppercase) */
 const JOB_TH = 'px-4 py-3 text-[11px] font-semibold text-blue-600 uppercase tracking-wider whitespace-nowrap';
@@ -39,6 +51,59 @@ const JOB_STATUS_OPTIONS = [
     { value: 'on_hold', label: 'On Hold' },
     { value: 'draft', label: 'Draft' },
 ];
+
+const JOB_TYPE_VALUE_SET = new Set(JOB_TYPE_OPTIONS.map((o) => o.value));
+const JOB_STATUS_VALUE_SET = new Set(JOB_STATUS_OPTIONS.map((o) => o.value));
+
+function coerceJobType(value: string | undefined): string {
+    const v = String(value ?? '').trim();
+    return JOB_TYPE_VALUE_SET.has(v) ? v : 'full_time';
+}
+
+function coerceJobStatus(value: string | undefined): string {
+    const v = String(value ?? '').trim();
+    return JOB_STATUS_VALUE_SET.has(v) ? v : 'open';
+}
+
+const JD_ACCEPT =
+    '.pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain';
+
+/** Debounced paste-JD parsing (Post New Job modal). */
+const JD_PASTE_PARSE_MIN_CHARS = 40;
+const JD_PASTE_DEBOUNCE_MS = 700;
+
+/** Form fields in Post New Job modal that have dedicated inline error UI */
+const POST_JOB_MODAL_INLINE_ERROR_KEYS = new Set([
+    'lead',
+    'client_job_designation',
+    'industry_designation',
+    'job_location',
+    'job_type',
+    'status',
+    'salary_min',
+    'salary_max',
+    'salary_currency',
+    'experience_min',
+    'experience_max',
+    'client_job_id',
+    'jd_description',
+]);
+
+/** Form keys JD parse may suggest; edits to these are preserved on subsequent parses. */
+const JD_AUTOFILL_KEY_SET = new Set<string>([
+    'client_job_designation',
+    'industry_designation',
+    'salary_currency',
+    'job_location',
+    'job_type',
+    'status',
+    'client_job_id',
+    'salary_min',
+    'salary_max',
+    'experience_min',
+    'experience_max',
+    'tags',
+]);
 
 interface LeadOption {
     id: number;
@@ -116,6 +181,105 @@ type InlineJobDraft = {
     status: string;
 };
 
+/** Ensures PDF uploads open in-browser when the browser left `File.type` empty. */
+function jdFileToPreviewBlob(file: File): Blob {
+    const pdfByName = /\.pdf$/i.test(file.name);
+    const weakType = !file.type || file.type === 'application/octet-stream';
+    if (pdfByName && weakType) {
+        return new Blob([file], { type: 'application/pdf' });
+    }
+    return file;
+}
+
+function jdPreviewKind(jdFile: File | null, savedHref: string | null): 'pdf' | 'docx' | 'txt' | 'other' {
+    const extOf = (name: string) => {
+        const base = name.split(/[?#]/)[0].toLowerCase();
+        if (base.endsWith('.docx')) return 'docx' as const;
+        if (base.endsWith('.txt')) return 'txt' as const;
+        if (base.endsWith('.pdf')) return 'pdf' as const;
+        return 'other' as const;
+    };
+    if (jdFile) {
+        const t = jdFile.type;
+        if (t === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return 'docx';
+        if (t === 'text/plain') return 'txt';
+        if (t === 'application/pdf') return 'pdf';
+        return extOf(jdFile.name);
+    }
+    if (savedHref) return extOf(savedHref);
+    return 'other';
+}
+
+function escapeHtml(text: string): string {
+    return text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+/** Full HTML document for iframe / new-tab preview of DOCX (via mammoth) or TXT. */
+function wrapJdPreviewHtmlDocument(innerBody: string): string {
+    return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><style>
+      body{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;line-height:1.55;padding:1rem 1.25rem;color:#111827;max-width:52rem;margin:0 auto}
+      table{border-collapse:collapse;width:100%;margin:1rem 0;font-size:0.925rem}
+      td,th{border:1px solid #e5e7eb;padding:.4rem .55rem;vertical-align:top}
+      img{max-width:100%;height:auto}
+      pre{white-space:pre-wrap;word-break:break-word;margin:0;font-size:0.9rem}
+    </style></head><body>${innerBody}</body></html>`;
+}
+
+async function loadJobJdBytes(options: {
+    jdFile: File | null;
+    savedJdHref: string | null;
+    jobId: number | undefined | null;
+}): Promise<ArrayBuffer> {
+    if (options.jdFile) {
+        return options.jdFile.arrayBuffer();
+    }
+    if (!options.savedJdHref) {
+        throw new Error('No job description file');
+    }
+    const abs =
+        options.jobId != null
+            ? resolveMediaUrl(API_ROUTES.jobs.jdFile(options.jobId))
+            : resolveMediaUrl(options.savedJdHref);
+    return fetchDocumentArrayBuffer(abs);
+}
+
+function pushHtmlPreviewToNewTab(innerBody: string): void {
+    const blob = new Blob([wrapJdPreviewHtmlDocument(innerBody)], { type: 'text/html;charset=utf-8' });
+    const u = URL.createObjectURL(blob);
+    const w = window.open(u, '_blank', 'noopener,noreferrer');
+    if (w) {
+        window.setTimeout(() => URL.revokeObjectURL(u), 120_000);
+    } else {
+        URL.revokeObjectURL(u);
+    }
+}
+
+/**
+ * PDF open-parameters (navpanes) help Chromium hide the thumbnail pane for https PDFs.
+ * Never append `#...` to `blob:` URLs — Chrome then fails to embed the PDF and may show a Save dialog
+ * naming the blob UUID.
+ */
+function jdPreviewIframeSrc(
+    objectUrl: string,
+    jdFile: File | null,
+    savedJdHref: string | null | undefined,
+): string {
+    const fromFile =
+        Boolean(jdFile) && (jdFile!.type === 'application/pdf' || /\.pdf$/i.test(jdFile!.name));
+    const path = (savedJdHref ?? '').split(/[?#]/)[0].toLowerCase();
+    const fromSaved = !jdFile && path.endsWith('.pdf');
+    if (!fromFile && !fromSaved) return objectUrl;
+    if (objectUrl.startsWith('blob:')) {
+        return objectUrl;
+    }
+    const frag = 'navpanes=0&pagemode=none';
+    return objectUrl.includes('#') ? `${objectUrl}&${frag}` : `${objectUrl}#${frag}`;
+}
+
 function buildInlineJobDraft(job: Job): InlineJobDraft {
     return {
         client_job_designation: job.client_job_designation ?? job.industry_designation ?? '',
@@ -150,8 +314,27 @@ function PostNewJobModal({
         job_location: initialData?.job_location ?? '',
         job_type: initialData?.job_type ?? 'full_time',
         status: initialData?.status ?? 'open',
+        tags: initialData?.tags ?? [],
     });
     const [jdFile, setJdFile] = useState<File | null>(null);
+    const [jdInputKey, setJdInputKey] = useState(0);
+    const [clearSavedJd, setClearSavedJd] = useState(false);
+    const [jdParsing, setJdParsing] = useState(false);
+    const [jdParseMessage, setJdParseMessage] = useState('');
+    const jdInputRef = useRef<HTMLInputElement>(null);
+    const jdPreviewRevokeRef = useRef<(() => void) | null>(null);
+    const [jdPreviewUrl, setJdPreviewUrl] = useState<string | null>(null);
+    /** Sandboxed iframe for HTML previews (DOCX/TXT); native PDF viewer needs no sandbox. */
+    const [jdPreviewSandboxed, setJdPreviewSandboxed] = useState(false);
+    const [jdPreviewLoading, setJdPreviewLoading] = useState(false);
+    const [jdInputMode, setJdInputMode] = useState<'upload' | 'paste'>('upload');
+    const [pastedJdText, setPastedJdText] = useState('');
+    const [pasteParsing, setPasteParsing] = useState(false);
+    const pasteParseAbortRef = useRef<AbortController | null>(null);
+    /** Recruiter-edited autofill keys are not overwritten by later JD parses (until new file upload or “Apply suggestions”). */
+    const userJdAutofillLocksRef = useRef<Set<string>>(new Set());
+    const lastJdSuggestedFieldsRef = useRef<Partial<CreateJobPayload>>({});
+    const [jdAutofillSkippedCount, setJdAutofillSkippedCount] = useState(0);
     const [submitting, setSubmitting] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -187,13 +370,351 @@ function PostNewJobModal({
             job_location: initialData?.job_location ?? '',
             job_type: initialData?.job_type ?? 'full_time',
             status: initialData?.status ?? 'open',
+            tags: initialData?.tags ?? [],
         });
+        setJdFile(null);
+        setClearSavedJd(false);
+        setJdParseMessage('');
+        setJdInputKey((key) => key + 1);
         setErrors({});
+        jdPreviewRevokeRef.current?.();
+        jdPreviewRevokeRef.current = null;
+        setJdPreviewUrl(null);
+        setJdPreviewSandboxed(false);
+        setJdPreviewLoading(false);
+        setJdInputMode('upload');
+        setPastedJdText('');
+        setPasteParsing(false);
+        pasteParseAbortRef.current?.abort();
+        userJdAutofillLocksRef.current.clear();
+        lastJdSuggestedFieldsRef.current = {};
+        setJdAutofillSkippedCount(0);
     }, [initialData]);
 
+    const dismissJdPreview = useCallback(() => {
+        jdPreviewRevokeRef.current?.();
+        jdPreviewRevokeRef.current = null;
+        setJdPreviewUrl(null);
+        setJdPreviewSandboxed(false);
+        setJdPreviewLoading(false);
+    }, []);
+
+    useEffect(
+        () => () => {
+            jdPreviewRevokeRef.current?.();
+        },
+        [],
+    );
+
     const upd = (k: keyof typeof form, v: string | number | undefined) => {
+        if (JD_AUTOFILL_KEY_SET.has(String(k))) {
+            userJdAutofillLocksRef.current.add(String(k));
+        }
         setForm((p) => ({ ...p, [k]: v }));
         setErrors((p) => ({ ...p, [k]: '' }));
+    };
+
+    const mergeJdAutofillFields = useCallback((fields: Partial<CreateJobPayload>, opts?: { force?: boolean }): number => {
+        lastJdSuggestedFieldsRef.current = { ...fields };
+        const force = opts?.force ?? false;
+        const locks = userJdAutofillLocksRef.current;
+
+        const textKeys: (keyof CreateJobPayload)[] = [
+            'client_job_designation',
+            'industry_designation',
+            'salary_currency',
+            'job_location',
+            'job_type',
+            'status',
+        ];
+        const numberKeys: (keyof CreateJobPayload)[] = [
+            'client_job_id',
+            'salary_min',
+            'salary_max',
+            'experience_min',
+            'experience_max',
+        ];
+
+        let skipped = 0;
+        if (!force) {
+            for (const key of textKeys) {
+                const value = fields[key];
+                if (typeof value === 'string' && value.trim() && locks.has(String(key))) {
+                    skipped += 1;
+                }
+            }
+            for (const key of numberKeys) {
+                const value = fields[key];
+                if (typeof value === 'number' && Number.isFinite(value) && locks.has(String(key))) {
+                    skipped += 1;
+                }
+            }
+            if (Array.isArray(fields.tags) && fields.tags.length && locks.has('tags')) {
+                skipped += 1;
+            }
+        }
+
+        setJdAutofillSkippedCount(force ? 0 : skipped);
+
+        setForm((prev) => {
+            const next = { ...prev };
+
+            for (const key of textKeys) {
+                const value = fields[key];
+                if (typeof value === 'string' && value.trim()) {
+                    if (force || !locks.has(String(key))) {
+                        let v = value;
+                        if (key === 'job_type') v = coerceJobType(v);
+                        if (key === 'status') v = coerceJobStatus(v);
+                        next[key] = v as never;
+                    }
+                }
+            }
+            for (const key of numberKeys) {
+                const value = fields[key];
+                if (typeof value === 'number' && Number.isFinite(value)) {
+                    if (force || !locks.has(String(key))) {
+                        next[key] = value as never;
+                    }
+                }
+            }
+            if (Array.isArray(fields.tags) && fields.tags.length) {
+                if (force || !locks.has('tags')) {
+                    next.tags = fields.tags;
+                }
+            }
+            return next;
+        });
+
+        return skipped;
+    }, []);
+
+    const applyLatestJdSuggestions = useCallback(() => {
+        const latest = lastJdSuggestedFieldsRef.current;
+        if (!latest || !Object.keys(latest).length) {
+            return;
+        }
+        userJdAutofillLocksRef.current.clear();
+        mergeJdAutofillFields(latest, { force: true });
+        setJdParseMessage('Applied latest parser suggestions to all fields.');
+    }, [mergeJdAutofillFields]);
+
+    const handleJdFileSelected = async (file: File | null) => {
+        if (!file) return;
+        userJdAutofillLocksRef.current.clear();
+        setJdAutofillSkippedCount(0);
+        setJdFile(file);
+        setClearSavedJd(false);
+        setJdParseMessage('');
+        setErrors((p) => ({ ...p, jd_description: '' }));
+        setJdParsing(true);
+        try {
+            const result = await jobsService.parseJobDescription(file);
+            mergeJdAutofillFields(result.fields);
+            const warning = result.warnings[0];
+            setJdParseMessage(
+                warning
+                    ? warning
+                    : Object.keys(result.fields).length
+                      ? 'JD parsed and fields auto-filled.'
+                      : 'JD uploaded, but no fields were detected.',
+            );
+        } catch (err) {
+            setErrors((p) => ({
+                ...p,
+                jd_description: getApiError(err) || 'Failed to parse this job description.',
+            }));
+        } finally {
+            setJdParsing(false);
+        }
+    };
+
+    const savedJdHref = initialData?.jd_description && !clearSavedJd ? initialData.jd_description : null;
+
+    const openJdPreview = useCallback(async () => {
+        const hasSaved = Boolean(savedJdHref);
+        if (!jdFile && !hasSaved) return;
+
+        dismissJdPreview();
+        setJdInputMode('upload');
+        setJdPreviewLoading(true);
+
+        const kind = jdPreviewKind(jdFile, savedJdHref);
+
+        try {
+            if (kind === 'docx') {
+                const ab = await loadJobJdBytes({
+                    jdFile,
+                    savedJdHref,
+                    jobId: initialData?.id,
+                });
+                const mammoth = await import('mammoth');
+                const { value } = await mammoth.convertToHtml({ arrayBuffer: ab });
+                const blob = new Blob([wrapJdPreviewHtmlDocument(value)], { type: 'text/html;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                jdPreviewRevokeRef.current = () => URL.revokeObjectURL(url);
+                setJdPreviewSandboxed(true);
+                setJdPreviewUrl(url);
+                return;
+            }
+            if (kind === 'txt') {
+                const ab = await loadJobJdBytes({
+                    jdFile,
+                    savedJdHref,
+                    jobId: initialData?.id,
+                });
+                const text = new TextDecoder('utf-8', { fatal: false }).decode(ab);
+                const blob = new Blob([wrapJdPreviewHtmlDocument(`<pre>${escapeHtml(text)}</pre>`)], {
+                    type: 'text/html;charset=utf-8',
+                });
+                const url = URL.createObjectURL(blob);
+                jdPreviewRevokeRef.current = () => URL.revokeObjectURL(url);
+                setJdPreviewSandboxed(true);
+                setJdPreviewUrl(url);
+                return;
+            }
+
+            setJdPreviewSandboxed(false);
+            if (jdFile) {
+                const blob = jdFileToPreviewBlob(jdFile);
+                const url = URL.createObjectURL(blob);
+                jdPreviewRevokeRef.current = () => URL.revokeObjectURL(url);
+                setJdPreviewUrl(url);
+                return;
+            }
+            if (savedJdHref) {
+                const abs =
+                    initialData?.id != null
+                        ? resolveMediaUrl(API_ROUTES.jobs.jdFile(initialData.id))
+                        : resolveMediaUrl(savedJdHref);
+                const { url, revoke } = await resolveDocumentPreviewObjectUrl(abs);
+                jdPreviewRevokeRef.current = revoke;
+                setJdPreviewUrl(url);
+            }
+        } catch (err) {
+            setErrors((p) => ({
+                ...p,
+                jd_description: getApiError(err) || 'Could not preview this document.',
+            }));
+        } finally {
+            setJdPreviewLoading(false);
+        }
+    }, [dismissJdPreview, initialData?.id, jdFile, savedJdHref]);
+
+    const openJdInNewTabFallback = useCallback(() => {
+        void (async () => {
+            const kind = jdPreviewKind(jdFile, savedJdHref);
+            try {
+                if (kind === 'docx') {
+                    const ab = await loadJobJdBytes({
+                        jdFile,
+                        savedJdHref,
+                        jobId: initialData?.id,
+                    });
+                    const mammoth = await import('mammoth');
+                    const { value } = await mammoth.convertToHtml({ arrayBuffer: ab });
+                    pushHtmlPreviewToNewTab(value);
+                    return;
+                }
+                if (kind === 'txt') {
+                    const ab = await loadJobJdBytes({
+                        jdFile,
+                        savedJdHref,
+                        jobId: initialData?.id,
+                    });
+                    const text = new TextDecoder('utf-8', { fatal: false }).decode(ab);
+                    pushHtmlPreviewToNewTab(`<pre>${escapeHtml(text)}</pre>`);
+                    return;
+                }
+                if (jdFile) {
+                    const u = URL.createObjectURL(jdFileToPreviewBlob(jdFile));
+                    const opened = window.open(u, '_blank', 'noopener,noreferrer');
+                    if (!opened) URL.revokeObjectURL(u);
+                    return;
+                }
+                if (savedJdHref) {
+                    const abs =
+                        initialData?.id != null
+                            ? resolveMediaUrl(API_ROUTES.jobs.jdFile(initialData.id))
+                            : resolveMediaUrl(savedJdHref);
+                    openSavedDocumentInNewTab(abs);
+                }
+            } catch (err) {
+                setErrors((p) => ({
+                    ...p,
+                    jd_description: getApiError(err) || 'Could not open this document.',
+                }));
+            }
+        })();
+    }, [initialData?.id, jdFile, savedJdHref]);
+
+    useEffect(() => {
+        if (jdInputMode !== 'paste') {
+            setPasteParsing(false);
+            return;
+        }
+        const trimmed = pastedJdText.trim();
+        if (trimmed.length < JD_PASTE_PARSE_MIN_CHARS) {
+            setPasteParsing(false);
+            return;
+        }
+        const t = window.setTimeout(() => {
+            pasteParseAbortRef.current?.abort();
+            const ac = new AbortController();
+            pasteParseAbortRef.current = ac;
+            setPasteParsing(true);
+            setErrors((p) => ({ ...p, jd_description: '' }));
+            void (async () => {
+                try {
+                    const result = await jobsService.parseJobDescriptionText(trimmed, { signal: ac.signal });
+                    if (ac.signal.aborted) return;
+                    const skipped = mergeJdAutofillFields(result.fields);
+                    const warning = result.warnings[0];
+                    setJdParseMessage(
+                        warning
+                            ? warning
+                            : Object.keys(result.fields).length
+                              ? skipped > 0
+                                  ? `JD parsed; ${skipped} manually edited field(s) were preserved. Use “Apply parser suggestions” below to overwrite them with the latest parse.`
+                                  : 'JD parsed and fields auto-filled.'
+                              : 'No fields detected yet — add more detail.',
+                    );
+                } catch (err) {
+                    if (ac.signal.aborted) return;
+                    setErrors((p) => ({
+                        ...p,
+                        jd_description: getApiError(err) || 'Failed to parse pasted text.',
+                    }));
+                    setJdParseMessage('');
+                } finally {
+                    if (!ac.signal.aborted) {
+                        setPasteParsing(false);
+                    }
+                }
+            })();
+        }, JD_PASTE_DEBOUNCE_MS);
+        return () => {
+            window.clearTimeout(t);
+        };
+    }, [pastedJdText, jdInputMode, mergeJdAutofillFields]);
+
+    useEffect(() => {
+        const hasSaved = Boolean(savedJdHref);
+        if (!jdFile && !hasSaved) {
+            dismissJdPreview();
+        }
+    }, [dismissJdPreview, jdFile, savedJdHref]);
+
+    const removeJdDocument = () => {
+        dismissJdPreview();
+        if (jdFile) {
+            setJdFile(null);
+            setJdInputKey((key) => key + 1);
+            return;
+        }
+        if (initialData?.jd_description && !clearSavedJd) {
+            setClearSavedJd(true);
+        }
     };
 
     const handleSubmit = async (e: React.FormEvent) => {
@@ -206,9 +727,14 @@ function PostNewJobModal({
         }
         setSubmitting(true);
         try {
-            const payload: CreateJobPayload = {
+            const isEdit = Boolean(initialData?.id);
+            const payload: JobWritablePayload = {
                 lead: form.lead,
-                client_job_id: form.client_job_id ?? null,
+                ...(isEdit
+                    ? { client_job_id: form.client_job_id ?? null }
+                    : form.client_job_id !== undefined && form.client_job_id !== null
+                      ? { client_job_id: form.client_job_id }
+                      : {}),
                 client_job_designation: form.client_job_designation || undefined,
                 industry_designation: form.industry_designation || undefined,
                 salary_min: form.salary_min,
@@ -217,16 +743,38 @@ function PostNewJobModal({
                 experience_min: form.experience_min,
                 experience_max: form.experience_max,
                 job_location: form.job_location || undefined,
-                job_type: form.job_type || undefined,
-                status: form.status || undefined,
+                job_type: coerceJobType(form.job_type),
+                status: coerceJobStatus(form.status),
+                tags: form.tags,
             };
+            if (jdInputMode === 'paste') {
+                const t = pastedJdText.trim();
+                if (t) {
+                    payload.jd_description = new File([pastedJdText], 'pasted-job-description.txt', {
+                        type: 'text/plain;charset=utf-8',
+                    });
+                } else if (clearSavedJd) {
+                    payload.jd_description = null;
+                }
+            } else if (jdFile) {
+                payload.jd_description = jdFile;
+            } else if (clearSavedJd) {
+                payload.jd_description = null;
+            }
             const saved = initialData?.id
                 ? await jobsService.updateJob(initialData.id, payload)
                 : await jobsService.createJob(payload);
             onSuccess(saved);
             onClose();
         } catch (err) {
-            setErrors({ general: getApiError(err) || `Failed to ${initialData ? 'update' : 'create'} job.` });
+            const fallback = `Failed to ${initialData ? 'update' : 'create'} job.`;
+            const next = buildFormErrorsFromApiError(err, fallback);
+            const specificKeys = Object.keys(next).filter((k) => k !== 'general');
+            const lone = specificKeys.length === 1 ? specificKeys[0] : null;
+            if (lone && !next.general && !POST_JOB_MODAL_INLINE_ERROR_KEYS.has(lone)) {
+                next.general = getApiError(err) || fallback;
+            }
+            setErrors(next);
         } finally {
             setSubmitting(false);
         }
@@ -235,33 +783,144 @@ function PostNewJobModal({
     const inputCls = 'w-full px-3 py-2.5 text-sm border border-gray-200 rounded-lg bg-white text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500';
     const inputErrCls = 'w-full px-3 py-2.5 text-sm border border-red-400 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-red-400';
     const labelCls = 'block text-xs font-semibold text-gray-600 mb-1';
+    const savedJdShowing = Boolean(initialData?.jd_description && !clearSavedJd && !jdFile);
+    const hasUploadPreview = jdPreviewLoading || jdPreviewUrl !== null;
+    const showJdSidePanel = hasUploadPreview || jdInputMode === 'paste';
+    const jdDisplayName = jdFile?.name ?? (savedJdShowing ? initialData?.jd_description?.split('/').pop() : '');
+    const canPreviewJd = Boolean(jdFile || savedJdShowing);
 
     return (
         <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
+            className={cn(
+                'fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm',
+                showJdSidePanel ? 'p-1.5 sm:p-2 md:p-3' : 'p-4',
+            )}
             onClick={onClose}
         >
             <div
-                className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden"
+                className={cn(
+                    'bg-white rounded-2xl shadow-2xl w-full flex flex-col overflow-hidden',
+                    showJdSidePanel
+                        ? 'max-h-[min(96dvh,calc(100dvh-0.75rem))] h-[min(96dvh,calc(100dvh-0.75rem))] max-w-[calc(100vw-0.75rem)] sm:max-w-[calc(100vw-1rem)] rounded-xl md:rounded-2xl'
+                        : 'max-w-lg max-h-[90vh]',
+                )}
                 onClick={(e) => e.stopPropagation()}
             >
-                <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 shrink-0">
-                    <div>
-                        <h2 className="text-lg font-bold text-gray-900">{initialData ? 'Edit Job' : 'Post New Job'}</h2>
-                        <p className="text-sm text-gray-400">{initialData ? 'Update the job posting details' : 'Create a new job posting for a client'}</p>
-                    </div>
-                    <button
-                        onClick={onClose}
-                        className="p-2 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition"
+                <div
+                    className={cn(
+                        showJdSidePanel
+                            ? 'grid flex-1 min-h-0 grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto_auto] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:grid-rows-[auto_minmax(0,1fr)_auto]'
+                            : 'flex flex-1 min-h-0 flex-col',
+                    )}
+                >
+                    <div
+                        className={cn(
+                            'flex items-start justify-between gap-3 px-6 py-4 border-b border-gray-100 shrink-0',
+                            showJdSidePanel && 'col-span-full row-start-1 lg:col-span-2',
+                        )}
                     >
-                        <X className="w-5 h-5" />
-                    </button>
-                </div>
+                        <div>
+                            <h2 className="text-lg font-bold text-gray-900">{initialData ? 'Edit Job' : 'Post New Job'}</h2>
+                            <p className="text-sm text-gray-400">{initialData ? 'Update the job posting details' : 'Create a new job posting for a client'}</p>
+                        </div>
+                        <div className="flex items-start gap-2">
+                            <input
+                                key={jdInputKey}
+                                ref={jdInputRef}
+                                type="file"
+                                accept={JD_ACCEPT}
+                                className="hidden"
+                                onChange={(e) => void handleJdFileSelected(e.target.files?.[0] ?? null)}
+                            />
+                            <div className="min-w-0 rounded-xl border border-gray-200 bg-gray-50/80 p-2">
+                                <button
+                                    type="button"
+                                    onClick={() => jdInputRef.current?.click()}
+                                    disabled={jdParsing}
+                                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-purple-50 px-3 py-1.5 text-xs font-semibold text-purple-700 hover:bg-purple-100 disabled:opacity-60"
+                                >
+                                    {jdParsing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                                    Upload JD
+                                </button>
+                                <p className="mt-1 max-w-[150px] truncate text-[11px] text-gray-500" title={jdDisplayName || 'PDF, DOCX or TXT'}>
+                                    {jdDisplayName || 'PDF, DOCX or TXT'}
+                                </p>
+                                {(canPreviewJd || clearSavedJd) && (
+                                    <div className="mt-1 flex items-center gap-1">
+                                        <button
+                                            type="button"
+                                            onClick={() => void openJdPreview()}
+                                            disabled={!canPreviewJd || jdPreviewLoading}
+                                            className="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2 py-1 text-[11px] font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+                                        >
+                                            {jdPreviewLoading ? (
+                                                <Loader2 className="h-3 w-3 animate-spin" />
+                                            ) : (
+                                                <Eye className="h-3 w-3" />
+                                            )}
+                                            Preview
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={removeJdDocument}
+                                            className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-white px-2 py-1 text-[11px] font-medium text-red-600 hover:bg-red-50"
+                                        >
+                                            <Trash2 className="h-3 w-3" />
+                                            Remove
+                                        </button>
+                                    </div>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setJdInputMode('paste');
+                                        setErrors((p) => ({ ...p, jd_description: '' }));
+                                    }}
+                                    className="mt-1.5 w-full text-left text-[11px] font-semibold text-purple-700 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 rounded"
+                                >
+                                    Paste JD instead →
+                                </button>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={onClose}
+                                className="p-2 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition"
+                            >
+                                <X className="w-5 h-5" />
+                            </button>
+                        </div>
+                    </div>
 
-                <form onSubmit={handleSubmit} className="px-6 py-5 space-y-4 overflow-y-auto flex-1 min-h-0">
+                    <form
+                        id="post-new-job-form"
+                        onSubmit={handleSubmit}
+                        className={cn(
+                            'px-6 py-5 space-y-4 overflow-y-auto min-h-0',
+                            showJdSidePanel ? 'min-w-0 row-start-2 lg:col-start-1 lg:row-start-2' : 'flex-1',
+                        )}
+                    >
                     {errors.general && (
                         <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-600">
                             {errors.general}
+                        </div>
+                    )}
+                    {errors.jd_description && (
+                        <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-600">
+                            {errors.jd_description}
+                        </div>
+                    )}
+                    {jdParseMessage && !errors.jd_description && (
+                        <div className="p-3 bg-purple-50 border border-purple-100 rounded-lg text-sm text-purple-700 space-y-2">
+                            <p>{jdParseMessage}</p>
+                            {jdAutofillSkippedCount > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={applyLatestJdSuggestions}
+                                    className="text-xs font-bold uppercase tracking-wide text-purple-800 underline decoration-purple-300 underline-offset-2 hover:text-purple-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded"
+                                >
+                                    Apply latest parser suggestions to all fields
+                                </button>
+                            )}
                         </div>
                     )}
 
@@ -300,9 +959,12 @@ function PostNewJobModal({
                             value={form.client_job_designation || ''}
                             onChange={(e) => upd('client_job_designation', e.target.value)}
                             placeholder="e.g. Senior Software Engineer"
-                            className={inputCls}
+                            className={errors.client_job_designation ? inputErrCls : inputCls}
                         />
                         <p className="text-[11px] text-gray-500 mt-0.5">Exact title used by the client</p>
+                        {errors.client_job_designation && (
+                            <p className="text-xs text-red-500 mt-0.5">{errors.client_job_designation}</p>
+                        )}
                     </div>
 
                     <div>
@@ -312,12 +974,15 @@ function PostNewJobModal({
                             value={form.industry_designation || ''}
                             onChange={(e) => upd('industry_designation', e.target.value)}
                             placeholder="e.g. Backend Developer"
-                            className={inputCls}
+                            className={errors.industry_designation ? inputErrCls : inputCls}
                         />
                         <p className="text-[11px] text-gray-500 mt-0.5">Simplified title for candidates</p>
+                        {errors.industry_designation && (
+                            <p className="text-xs text-red-500 mt-0.5">{errors.industry_designation}</p>
+                        )}
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <div>
                             <label className={labelCls}>Location</label>
                             <input
@@ -325,15 +990,18 @@ function PostNewJobModal({
                                 value={form.job_location || ''}
                                 onChange={(e) => upd('job_location', e.target.value)}
                                 placeholder="e.g. Remote, Bangalore"
-                                className={inputCls}
+                                className={errors.job_location ? inputErrCls : inputCls}
                             />
+                            {errors.job_location && (
+                                <p className="text-xs text-red-500 mt-0.5">{errors.job_location}</p>
+                            )}
                         </div>
                         <div>
                             <label className={labelCls}>Job Type</label>
                             <select
-                                value={form.job_type || 'full_time'}
+                                value={coerceJobType(form.job_type)}
                                 onChange={(e) => upd('job_type', e.target.value)}
-                                className={inputCls}
+                                className={errors.job_type ? inputErrCls : inputCls}
                             >
                                 {JOB_TYPE_OPTIONS.map((o) => (
                                     <option key={o.value} value={o.value}>
@@ -341,13 +1009,14 @@ function PostNewJobModal({
                                     </option>
                                 ))}
                             </select>
+                            {errors.job_type && <p className="text-xs text-red-500 mt-0.5">{errors.job_type}</p>}
                         </div>
                         <div>
                             <label className={labelCls}>Status</label>
                             <select
-                                value={form.status || 'open'}
+                                value={coerceJobStatus(form.status)}
                                 onChange={(e) => upd('status', e.target.value)}
-                                className={inputCls}
+                                className={errors.status ? inputErrCls : inputCls}
                             >
                                 {JOB_STATUS_OPTIONS.map((o) => (
                                     <option key={o.value} value={o.value}>
@@ -355,6 +1024,7 @@ function PostNewJobModal({
                                     </option>
                                 ))}
                             </select>
+                            {errors.status && <p className="text-xs text-red-500 mt-0.5">{errors.status}</p>}
                         </div>
                     </div>
 
@@ -367,8 +1037,11 @@ function PostNewJobModal({
                                 value={form.salary_min ?? ''}
                                 onChange={(e) => upd('salary_min', e.target.value ? Number(e.target.value) : undefined)}
                                 placeholder="e.g. 50000"
-                                className={inputCls}
+                                className={errors.salary_min ? inputErrCls : inputCls}
                             />
+                            {errors.salary_min && (
+                                <p className="text-xs text-red-500 mt-0.5">{errors.salary_min}</p>
+                            )}
                         </div>
                         <div>
                             <label className={labelCls}>Salary Max</label>
@@ -378,8 +1051,11 @@ function PostNewJobModal({
                                 value={form.salary_max ?? ''}
                                 onChange={(e) => upd('salary_max', e.target.value ? Number(e.target.value) : undefined)}
                                 placeholder="e.g. 80000"
-                                className={inputCls}
+                                className={errors.salary_max ? inputErrCls : inputCls}
                             />
+                            {errors.salary_max && (
+                                <p className="text-xs text-red-500 mt-0.5">{errors.salary_max}</p>
+                            )}
                         </div>
                         <div>
                             <label className={labelCls}>Currency</label>
@@ -388,9 +1064,12 @@ function PostNewJobModal({
                                 value={form.salary_currency || ''}
                                 onChange={(e) => upd('salary_currency', e.target.value)}
                                 placeholder="e.g. INR, USD"
-                                className={inputCls}
+                                className={errors.salary_currency ? inputErrCls : inputCls}
                                 maxLength={10}
                             />
+                            {errors.salary_currency && (
+                                <p className="text-xs text-red-500 mt-0.5">{errors.salary_currency}</p>
+                            )}
                         </div>
                     </div>
 
@@ -403,8 +1082,11 @@ function PostNewJobModal({
                                 value={form.experience_min ?? ''}
                                 onChange={(e) => upd('experience_min', e.target.value ? Number(e.target.value) : undefined)}
                                 placeholder="e.g. 2"
-                                className={inputCls}
+                                className={errors.experience_min ? inputErrCls : inputCls}
                             />
+                            {errors.experience_min && (
+                                <p className="text-xs text-red-500 mt-0.5">{errors.experience_min}</p>
+                            )}
                         </div>
                         <div>
                             <label className={labelCls}>Experience Max (years)</label>
@@ -414,8 +1096,11 @@ function PostNewJobModal({
                                 value={form.experience_max ?? ''}
                                 onChange={(e) => upd('experience_max', e.target.value ? Number(e.target.value) : undefined)}
                                 placeholder="e.g. 5"
-                                className={inputCls}
+                                className={errors.experience_max ? inputErrCls : inputCls}
                             />
+                            {errors.experience_max && (
+                                <p className="text-xs text-red-500 mt-0.5">{errors.experience_max}</p>
+                            )}
                         </div>
                     </div>
 
@@ -425,30 +1110,180 @@ function PostNewJobModal({
                             type="number"
                             min={0}
                             value={form.client_job_id ?? ''}
-                            onChange={(e) => upd('client_job_id', e.target.value ? Number(e.target.value) : undefined)}
-                            placeholder="Client's internal requisition ID (optional)"
-                            className={inputCls}
+                            onChange={(e) => {
+                                const raw = e.target.value;
+                                if (raw === '') {
+                                    upd('client_job_id', undefined);
+                                    return;
+                                }
+                                const n = Number(raw);
+                                upd('client_job_id', Number.isFinite(n) ? n : undefined);
+                            }}
+                            placeholder="e.g. client ATS number"
+                            className={errors.client_job_id ? inputErrCls : inputCls}
                         />
-                    </div>
-
-                    <div className="flex justify-end gap-2 pt-4 border-t border-gray-100">
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            className="px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-100 rounded-lg transition"
-                        >
-                            Cancel
-                        </button>
-                        <button
-                            type="submit"
-                            disabled={submitting}
-                            className="px-5 py-2 text-sm font-bold text-white bg-[#8000ff] hover:bg-[#7000e6] disabled:opacity-60 rounded-lg transition"
-                        >
-                            {submitting ? (initialData ? 'Saving...' : 'Creating...') : (initialData ? 'Save Changes' : 'Post Job')}
-                        </button>
+                        <p className="text-[11px] text-gray-500 mt-0.5">Optional. Auto-generated if left blank.</p>
+                        {errors.client_job_id && (
+                            <p className="text-xs text-red-500 mt-0.5">{errors.client_job_id}</p>
+                        )}
                     </div>
                 </form>
+
+                {showJdSidePanel && (
+                    <div
+                        className="col-span-full row-start-3 flex min-h-[min(44vh,420px)] min-w-0 w-full flex-1 shrink-0 flex-col border-t border-slate-200 lg:col-span-1 lg:row-span-2 lg:row-start-2 lg:col-start-2 lg:min-h-0 lg:border-t-0 lg:border-l lg:border-slate-200"
+                        role="region"
+                        aria-label="Job description"
+                    >
+                        <div
+                            className="flex shrink-0 gap-1 border-b border-white/10 bg-slate-950/55 p-2"
+                            role="tablist"
+                            aria-label="Job description input mode"
+                        >
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={jdInputMode === 'upload'}
+                                onClick={() => setJdInputMode('upload')}
+                                className={cn(
+                                    'flex-1 rounded-lg px-2 py-2 text-center text-xs font-semibold transition sm:px-3',
+                                    jdInputMode === 'upload'
+                                        ? 'bg-white text-slate-900 shadow-sm'
+                                        : 'text-white/85 hover:bg-white/10',
+                                )}
+                            >
+                                Upload JD
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={jdInputMode === 'paste'}
+                                onClick={() => {
+                                    setJdInputMode('paste');
+                                    setErrors((p) => ({ ...p, jd_description: '' }));
+                                }}
+                                className={cn(
+                                    'flex-1 rounded-lg px-2 py-2 text-center text-xs font-semibold transition sm:px-3',
+                                    jdInputMode === 'paste'
+                                        ? 'bg-white text-slate-900 shadow-sm'
+                                        : 'text-white/85 hover:bg-white/10',
+                                )}
+                            >
+                                Paste JD
+                            </button>
+                        </div>
+                        <div className="relative flex min-h-0 flex-1 flex-col bg-slate-900/90 p-1.5 sm:p-2 lg:rounded-br-2xl">
+                            {jdInputMode === 'upload' ? (
+                                <>
+                                    <div className="group absolute right-1.5 top-1.5 z-20 flex items-start justify-end p-2 sm:right-2 sm:top-2">
+                                        <div
+                                            className={cn(
+                                                'flex gap-0.5 rounded-lg border border-white/10 bg-black/45 p-0.5 shadow-sm backdrop-blur-sm',
+                                                'pointer-events-auto transition-opacity duration-200',
+                                                hasUploadPreview
+                                                    ? 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100'
+                                                    : 'opacity-0 pointer-events-none',
+                                            )}
+                                        >
+                                            <button
+                                                type="button"
+                                                onClick={openJdInNewTabFallback}
+                                                className="rounded-md p-2 text-white/95 transition hover:bg-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                                                title="Open in new tab"
+                                                aria-label="Open job description in new tab"
+                                            >
+                                                <ExternalLink className="h-4 w-4" aria-hidden />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={dismissJdPreview}
+                                                className="rounded-md p-2 text-white/95 transition hover:bg-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                                                aria-label="Close preview"
+                                                title="Close preview"
+                                            >
+                                                <X className="h-4 w-4" aria-hidden />
+                                            </button>
+                                        </div>
+                                    </div>
+                                    {jdPreviewLoading && (
+                                        <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-900/60">
+                                            <Loader2 className="h-9 w-9 animate-spin text-white" aria-hidden />
+                                        </div>
+                                    )}
+                                    {jdPreviewUrl ? (
+                                        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md bg-white shadow-md ring-1 ring-white/10">
+                                            <iframe
+                                                src={jdPreviewIframeSrc(jdPreviewUrl, jdFile, savedJdHref ?? undefined)}
+                                                title="Job description document preview"
+                                                className="h-full min-h-[min(52dvh,560px)] w-full flex-1 border-0 bg-white lg:min-h-0"
+                                                sandbox={jdPreviewSandboxed ? '' : undefined}
+                                            />
+                                        </div>
+                                    ) : (
+                                        !jdPreviewLoading && (
+                                            <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center text-sm text-white/70">
+                                                <p>Upload a JD using the control above, then click Preview to open it here.</p>
+                                            </div>
+                                        )
+                                    )}
+                                </>
+                            ) : (
+                                <>
+                                    {pasteParsing && (
+                                        <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-900/50">
+                                            <Loader2 className="h-8 w-8 animate-spin text-white" aria-hidden />
+                                        </div>
+                                    )}
+                                    <label className="sr-only" htmlFor="post-job-paste-jd">
+                                        Paste job description
+                                    </label>
+                                    <textarea
+                                        id="post-job-paste-jd"
+                                        value={pastedJdText}
+                                        onChange={(e) => {
+                                            setPastedJdText(e.target.value);
+                                            setErrors((p) => ({ ...p, jd_description: '' }));
+                                        }}
+                                        placeholder="Paste full JD here… We'll auto-fill the form after you pause typing (same parser as file upload)."
+                                        spellCheck
+                                        className="min-h-[min(52dvh,420px)] w-full flex-1 resize-y rounded-md border border-white/15 bg-white px-3 py-2.5 text-sm text-gray-900 shadow-inner placeholder:text-gray-400 focus:border-purple-400 focus:outline-none focus:ring-2 focus:ring-purple-500/30 lg:min-h-0"
+                                    />
+                                    <p className="mt-1.5 px-0.5 text-[11px] leading-snug text-white/55">
+                                        {pastedJdText.trim().length > 0 && pastedJdText.trim().length < JD_PASTE_PARSE_MIN_CHARS
+                                            ? `Add at least ${JD_PASTE_PARSE_MIN_CHARS} characters to run the parser.`
+                                            : 'Parsed fields merge into the form on the left. On save, pasted text is stored as a .txt attachment.'}
+                                    </p>
+                                </>
+                            )}
+                        </div>
+                    </div>
+                )}
+
+                <div
+                    className={cn(
+                        'flex shrink-0 flex-wrap justify-end gap-2 border-t border-gray-100 bg-white px-6 py-4',
+                        showJdSidePanel &&
+                            'min-w-0 col-span-full row-start-4 lg:col-span-1 lg:col-start-1 lg:row-start-3 lg:rounded-none lg:rounded-bl-2xl',
+                    )}
+                >
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-100 rounded-lg transition"
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="submit"
+                        form="post-new-job-form"
+                        disabled={submitting}
+                        className="px-5 py-2 text-sm font-bold text-white bg-[#8000ff] hover:bg-[#7000e6] disabled:opacity-60 rounded-lg transition"
+                    >
+                        {submitting ? (initialData ? 'Saving...' : 'Creating...') : (initialData ? 'Save Changes' : 'Post Job')}
+                    </button>
+                </div>
             </div>
+        </div>
         </div>
     );
 }
@@ -565,6 +1400,24 @@ export default function JobsPage() {
             cancelled = true;
         };
     }, [jobs, isLoading]);
+
+    /** QnA save may change canonical `candidate.status` / best-match membership; refresh badge counts (not backed by React Query). */
+    const handleScreeningPipelineChanged = useCallback(() => {
+        if (!jobs.length) return;
+        const ids = [...new Set(jobs.map((j) => j.id))];
+        setBestMatchCountsLoading(true);
+        void jobsService
+            .bestMatchCounts(ids)
+            .then(({ counts }) => {
+                const next: Record<number, number> = {};
+                for (const [key, raw] of Object.entries(counts)) {
+                    next[Number(key)] = typeof raw === 'number' ? raw : 0;
+                }
+                setBestMatchCounts(next);
+            })
+            .catch(() => setBestMatchCounts({}))
+            .finally(() => setBestMatchCountsLoading(false));
+    }, [jobs]);
 
     const toggleCompany = (company: string) => {
         setExpandedCompanies((prev) => {
@@ -798,7 +1651,20 @@ export default function JobsPage() {
 
     const renderJobDataRow = (job: Job, titleCellClassName: string, showCompanyNameInTitleColumn: boolean) => (
         <tr key={job.id} className="border-b border-gray-100 bg-gray-50/30 hover:bg-gray-50/50">
-            <td className="px-4 py-2" />
+            <td className="px-4 py-2">
+                <button
+                    type="button"
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        setBestMatchesModalJob(job);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md border border-purple-200 bg-white px-2 py-1 text-xs font-semibold text-purple-700 shadow-sm hover:bg-purple-50 focus:outline-none focus:ring-2 focus:ring-purple-400"
+                    title="Screening QnA for this job"
+                >
+                    <MessageSquare className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                    QnA
+                </button>
+            </td>
             <td className="px-4 py-2">
                 {bestMatchCountsLoading ? (
                     <Loader2
@@ -1455,6 +2321,7 @@ export default function JobsPage() {
                 job={bestMatchesModalJob}
                 open={bestMatchesModalJob !== null}
                 onClose={() => setBestMatchesModalJob(null)}
+                onPipelineChanged={handleScreeningPipelineChanged}
             />
         </div>
     );

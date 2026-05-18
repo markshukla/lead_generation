@@ -13,14 +13,14 @@ from django.db.models import QuerySet
 
 from apps.candidates import selectors as candidate_selectors
 from apps.candidates.best_job_match import build_match_params, match_params_nonempty
-from apps.candidates.models.candidate_job_description_model import CandidateJobDescription
+from apps.candidates.models.candidate_job_corelation_model import CandidateJobCorelation
 from apps.candidates.models.candidate_model import Candidate
 from apps.jobs.models import JobDescription
 
 
 def linked_candidates_by_job(*, job_ids: list[int]) -> dict[int, set[int]]:
     """
-    Bulk map job_description_id → candidate pk for active CandidateJobDescription rows.
+    Bulk map job_description_id → candidate pk for active CandidateJobCorelation rows.
 
     Caller intersects ids with recruiter-visible candidate queryset as needed.
     """
@@ -28,7 +28,7 @@ def linked_candidates_by_job(*, job_ids: list[int]) -> dict[int, set[int]]:
     if not job_ids:
         return {}
 
-    qs = CandidateJobDescription.objects.filter(job_description_id__in=job_ids).values_list(
+    qs = CandidateJobCorelation.objects.filter(job_description_id__in=job_ids).values_list(
         "job_description_id", "candidate_id"
     )
     for jid, cid in qs.iterator(chunk_size=2000):
@@ -46,7 +46,7 @@ def combined_best_match_queryset(
     """
     Candidate pool for a single job:
 
-    - always include candidates explicitly linked via CandidateJobDescription (active rows)
+    - always include candidates explicitly linked via CandidateJobCorelation (active rows)
     - if the job yields non-empty ``build_match_params``, also apply those rules via
       ``apply_candidate_filters`` (optional plus list/search filters)
 
@@ -55,7 +55,7 @@ def combined_best_match_queryset(
     """
     # Linked subset (reuse precomputed ids in batch callers to avoid N subqueries).
     if linked_candidate_ids is None:
-        linked_ids_sq = CandidateJobDescription.objects.filter(
+        linked_ids_sq = CandidateJobCorelation.objects.filter(
             job_description_id=job.pk,
         ).values_list("candidate_id", flat=True)
         linked_qs = list_qs.filter(pk__in=linked_ids_sq)

@@ -41,7 +41,18 @@ export const API_ROUTES = {
     jobs: {
         list: '/jobs/job-descriptions/',
         detail: (id: string | number) => `/jobs/job-descriptions/${id}/`,
+        /** GET — stream JD with Content-Disposition: inline (use for preview; avoids raw S3 in iframe). */
+        jdFile: (id: string | number) => `/jobs/job-descriptions/${id}/jd-file/`,
         stats: '/jobs/job-descriptions/stats/',
         bestMatchCounts: '/jobs/job-descriptions/best-match-counts/',
+        parseJd: '/jobs/job-descriptions/parse-jd/',
+        parseJdText: '/jobs/job-descriptions/parse-jd-text/',
+        /** GET — job-scoped screening overview (candidates + Q&A) served by the interviews app. */
+        screeningOverview: (id: string | number) => `/interviews/jobs/${id}/screening-overview/`,
+    },
+    interviews: {
+        qna: '/interviews/qna/',
+        qnaDetail: (id: string | number) => `/interviews/qna/${id}/`,
+        stageChoices: '/interviews/stage-choices/',
     },
 } as const;

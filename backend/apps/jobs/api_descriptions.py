@@ -32,7 +32,11 @@ JobDescriptionViewSet_POST = {
             "type": "object",
             "properties": {
                 "lead": {"type": "integer", "description": "Lead ID (required)."},
-                "client_job_id": {"type": "integer", "description": "Client job ID (optional)."},
+                "client_job_id": {
+                    "type": "integer",
+                    "nullable": True,
+                    "description": "Client requisition / ATS opening ID when the client provides one; omit or null to auto-assign the next number for that company.",
+                },
                 "client_job_designation": {"type": "string", "description": "Client job designation (optional)."},
                 "industry_designation": {"type": "string", "description": "Industry designation (optional)."},
                 "salary_min": {"type": "integer", "description": "Minimum salary (optional)."},

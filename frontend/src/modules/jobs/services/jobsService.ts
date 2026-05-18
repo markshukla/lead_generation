@@ -67,6 +67,47 @@ export interface BestMatchCountsResponse {
     >;
 }
 
+export interface JobDescriptionAutofillResult {
+    fields: Partial<CreateJobPayload>;
+    warnings: string[];
+    confidence: number;
+    source?: {
+        rules?: boolean;
+        ai?: boolean;
+    };
+}
+
+export type JobWritablePayload = CreateJobPayload & {
+    jd_description?: File | null;
+};
+
+function buildJobFormData(data: Partial<JobWritablePayload>): FormData {
+    const fd = new FormData();
+    for (const [key, value] of Object.entries(data)) {
+        if (value === undefined) continue;
+        if (value === null) {
+            // Multipart cannot encode null; empty string is coerced to null for client_job_id on the API.
+            if (key === 'client_job_id') {
+                fd.append(key, '');
+            }
+            continue;
+        }
+        if (typeof value === 'number' && Number.isNaN(value)) continue;
+        if (value instanceof File) {
+            fd.append(key, value);
+            continue;
+        }
+        if (Array.isArray(value)) {
+            for (const item of value) {
+                fd.append(key, String(item));
+            }
+            continue;
+        }
+        fd.append(key, String(value));
+    }
+    return fd;
+}
+
 export const jobsService = {
     async getJobs(params?: JobsListParams) {
         const response = await apiClient.get(API_ROUTES.jobs.list, { params });
@@ -83,13 +124,61 @@ export const jobsService = {
         return unwrapApiResponse<Job>(response.data);
     },
 
-    async createJob(data: CreateJobPayload) {
-        const response = await apiClient.post(API_ROUTES.jobs.list, data);
+    async parseJobDescription(file: File, config?: { signal?: AbortSignal }): Promise<JobDescriptionAutofillResult> {
+        const fd = new FormData();
+        fd.append('jd_description', file);
+        const response = await apiClient.post(API_ROUTES.jobs.parseJd, fd, {
+            signal: config?.signal,
+        });
+        const data = unwrapApiResponse<{
+            fields?: Partial<CreateJobPayload>;
+            warnings?: string[];
+            confidence?: number;
+            source?: JobDescriptionAutofillResult['source'];
+        }>(response.data);
+        return {
+            fields: data.fields ?? {},
+            warnings: Array.isArray(data.warnings) ? data.warnings : [],
+            confidence: typeof data.confidence === 'number' ? data.confidence : 0,
+            source: data.source,
+        };
+    },
+
+    async parseJobDescriptionText(
+        jdText: string,
+        config?: { signal?: AbortSignal },
+    ): Promise<JobDescriptionAutofillResult> {
+        const response = await apiClient.post(
+            API_ROUTES.jobs.parseJdText,
+            { jd_text: jdText },
+            {
+                signal: config?.signal,
+                headers: { 'Content-Type': 'application/json' },
+            },
+        );
+        const data = unwrapApiResponse<{
+            fields?: Partial<CreateJobPayload>;
+            warnings?: string[];
+            confidence?: number;
+            source?: JobDescriptionAutofillResult['source'];
+        }>(response.data);
+        return {
+            fields: data.fields ?? {},
+            warnings: Array.isArray(data.warnings) ? data.warnings : [],
+            confidence: typeof data.confidence === 'number' ? data.confidence : 0,
+            source: data.source,
+        };
+    },
+
+    async createJob(data: JobWritablePayload) {
+        const hasFile = data.jd_description instanceof File;
+        const response = await apiClient.post(API_ROUTES.jobs.list, hasFile ? buildJobFormData(data) : data);
         return unwrapApiResponse<Job>(response.data);
     },
 
-    async updateJob(id: string | number, data: Partial<CreateJobPayload>) {
-        await apiClient.patch(API_ROUTES.jobs.detail(id), data);
+    async updateJob(id: string | number, data: Partial<JobWritablePayload>) {
+        const hasFile = data.jd_description instanceof File;
+        await apiClient.patch(API_ROUTES.jobs.detail(id), hasFile ? buildJobFormData(data) : data);
         return this.getJob(id);
     },
 
@@ -116,4 +205,5 @@ export interface CreateJobPayload {
     job_location?: string;
     job_type?: string;
     status?: string;
+    tags?: string[];
 }

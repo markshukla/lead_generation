@@ -69,6 +69,7 @@ INSTALLED_APPS = [
     "apps.email_sync",
     "apps.candidates",
     "apps.notes",
+    "apps.interviews",
     "apps.event_calendar",
     "apps.notifications",
     "apps.companies",

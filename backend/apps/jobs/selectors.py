@@ -10,6 +10,23 @@ from django.db.models import Q, QuerySet
 
 from apps.companies import selectors as company_selectors
 from apps.jobs.models import JobDescription
+from apps.leads.models import Lead
+
+
+def job_qs_same_client_company(*, lead: Lead) -> QuerySet[JobDescription]:
+    """
+    Jobs that share the same client-company identity as this lead.
+
+    Used to keep client requisition numbers unique per hiring company (ATS-style),
+    even when the account has multiple contacts (leads) under the same org.
+    """
+    domain = (lead.company_domain or "").strip()
+    if domain:
+        return JobDescription.objects.filter(lead__company_domain__iexact=domain)
+    name = (lead.company_name or "").strip()
+    if name:
+        return JobDescription.objects.filter(lead__company_name__iexact=name)
+    return JobDescription.objects.filter(lead_id=lead.id)
 
 
 def get_job_queryset_for_user(

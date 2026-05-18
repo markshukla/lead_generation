@@ -9,14 +9,14 @@ from rest_framework.test import APITestCase
 
 from apps.candidates.choices import BulkImportState, CandidateJobLinkSource, CandidateJobStage
 from apps.candidates.models import Candidate
-from apps.candidates.models.candidate_job_description_model import CandidateJobDescription
+from apps.candidates.models.candidate_job_corelation_model import CandidateJobCorelation
 from apps.candidates.services import candidate_service
 from apps.jobs.models.job_model import JobDescription
 from apps.leads.models.lead_model import Lead
 
 
 def _active_manual_import_links(candidate_id: int):
-    return CandidateJobDescription.objects.filter(
+    return CandidateJobCorelation.objects.filter(
         candidate_id=candidate_id,
         source__in=(CandidateJobLinkSource.MANUAL, CandidateJobLinkSource.IMPORT),
         is_active=True,
@@ -76,7 +76,7 @@ class CandidateJobLinkingTests(APITestCase):
         self.assertEqual(r.status_code, status.HTTP_201_CREATED, r.data)
         cid = r.data["data"]["id"]
 
-        qs = CandidateJobDescription.objects.filter(
+        qs = CandidateJobCorelation.objects.filter(
             candidate_id=cid,
             job_description_id=self.job_a.pk,
             is_active=True,
@@ -116,7 +116,7 @@ class CandidateJobLinkingTests(APITestCase):
             format="json",
         )
         self.assertEqual(r2.status_code, status.HTTP_200_OK, r2.data)
-        rows = CandidateJobDescription.objects.filter(
+        rows = CandidateJobCorelation.objects.filter(
             candidate_id=cid,
             job_description_id=self.job_a.pk,
             is_active=True,
@@ -145,14 +145,14 @@ class CandidateJobLinkingTests(APITestCase):
         self.assertEqual(r2.status_code, status.HTTP_200_OK, r2.data)
 
         self.assertFalse(
-            CandidateJobDescription.objects.filter(
+            CandidateJobCorelation.objects.filter(
                 candidate_id=cid,
                 job_description_id=self.job_a.pk,
                 is_active=True,
             ).exists()
         )
         self.assertTrue(
-            CandidateJobDescription.objects.filter(
+            CandidateJobCorelation.objects.filter(
                 candidate_id=cid,
                 job_description_id=self.job_b.pk,
                 is_active=True,
@@ -194,7 +194,7 @@ class CandidateJobLinkingTests(APITestCase):
         )
         self.assertEqual(r.status_code, status.HTTP_201_CREATED, r.data)
         cid = r.data["data"]["id"]
-        row = CandidateJobDescription.objects.get(candidate_id=cid, job_description_id=self.job_a.pk)
+        row = CandidateJobCorelation.objects.get(candidate_id=cid, job_description_id=self.job_a.pk)
         self.assertEqual(row.source, CandidateJobLinkSource.IMPORT)
 
     def test_best_match_counts_matches_list_when_only_linked_no_rules(self):
@@ -230,7 +230,7 @@ class CandidateJobLinkingTests(APITestCase):
 
     def test_automated_link_preserved_when_recruiter_picks_manual_job(self):
         cand = Candidate.objects.create(user=self.user, full_name="Mix", primary_email="mix@example.com")
-        CandidateJobDescription.objects.create(
+        CandidateJobCorelation.objects.create(
             candidate=cand,
             job_description=self.job_a,
             lead=self.lead,
@@ -245,7 +245,7 @@ class CandidateJobLinkingTests(APITestCase):
         )
         self.assertIsNotNone(rx)
 
-        automated = CandidateJobDescription.objects.filter(
+        automated = CandidateJobCorelation.objects.filter(
             candidate=cand,
             job_description=self.job_a,
             source=CandidateJobLinkSource.BEST_MATCH,

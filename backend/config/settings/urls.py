@@ -28,6 +28,7 @@ urlpatterns = [
     path("health/", health_check, name="health_check"),
     path("leads/", include("apps.leads.urls")),
     path("jobs/", include("apps.jobs.urls")),
+    path("interviews/", include("apps.interviews.urls")),
     path("emails/", include("apps.email_sync.urls")),
     path("notes/", include("apps.notes.urls")),
     path("event-calendar/", include("apps.event_calendar.urls")),

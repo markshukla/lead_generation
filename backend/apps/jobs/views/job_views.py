@@ -2,6 +2,10 @@
 Job Views — thin ViewSet delegating to services.
 """
 
+import mimetypes
+import os
+
+from django.http import FileResponse, Http404
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
@@ -20,6 +24,8 @@ from apps.jobs.serializers import (
     JobDescriptionDetailSerializer,
     JobDescriptionCreateUpdateSerializer,
     BestMatchCountsSerializer,
+    JobDescriptionParseUploadSerializer,
+    JobDescriptionParseTextSerializer,
 )
 from apps.jobs.api_descriptions import (
     SEARCH_FIELDS,
@@ -69,6 +75,10 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
         )
 
     def get_serializer_class(self):
+        if self.action == "parse_jd":
+            return JobDescriptionParseUploadSerializer
+        if self.action == "parse_jd_text":
+            return JobDescriptionParseTextSerializer
         if self.action == "list":
             return JobDescriptionListSerializer
         if self.action == "retrieve":
@@ -95,6 +105,34 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
 
     @extend_schema(
         tags=["Job Descriptions"],
+        summary="Parse job description document",
+        request=JobDescriptionParseUploadSerializer,
+        responses={200: {"type": "object"}},
+    )
+    @action(detail=False, methods=["post"], url_path="parse-jd")
+    def parse_jd(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = job_services.parse_job_description_upload(
+            serializer.validated_data["jd_description"]
+        )
+        return Response(result, status=status.HTTP_200_OK)
+
+    @extend_schema(
+        tags=["Job Descriptions"],
+        summary="Parse pasted job description text",
+        request=JobDescriptionParseTextSerializer,
+        responses={200: {"type": "object"}},
+    )
+    @action(detail=False, methods=["post"], url_path="parse-jd-text")
+    def parse_jd_text(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = job_services.parse_job_description_text(serializer.validated_data["jd_text"])
+        return Response(result, status=status.HTTP_200_OK)
+
+    @extend_schema(
+        tags=["Job Descriptions"],
         summary="Best candidate match counts",
         description=(
             "For each authorized job ID, counts candidates suggested by rule-based "
@@ -115,3 +153,42 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
             job_ids=list(serializer.validated_data["job_ids"]),
         )
         return Response(payload, status=status.HTTP_200_OK)
+
+    @extend_schema(
+        tags=["Job Descriptions"],
+        summary="Stream job description file (inline preview)",
+        description=(
+            "Returns the stored JD with Content-Disposition: inline for iframe preview. "
+            "Prefer this URL over direct storage links in the browser."
+        ),
+        responses={200: {"content": {"application/pdf": {}}}},
+    )
+    @action(detail=True, methods=["get"], url_path="jd-file")
+    def jd_file(self, request, pk=None):
+        job = self.get_object()
+        field = job.jd_description
+        if not field:
+            raise Http404("No job description file on this job.")
+
+        name = getattr(field, "name", "") or ""
+        basename = os.path.basename(name) or "job-description"
+        content_type, _ = mimetypes.guess_type(basename)
+        if not content_type or content_type == "application/octet-stream":
+            lower = name.lower()
+            if lower.endswith(".pdf"):
+                content_type = "application/pdf"
+            elif lower.endswith(".docx"):
+                content_type = (
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                )
+            elif lower.endswith(".doc"):
+                content_type = "application/msword"
+            elif lower.endswith(".txt"):
+                content_type = "text/plain"
+            else:
+                content_type = content_type or "application/octet-stream"
+
+        file_obj = field.open("rb")
+        response = FileResponse(file_obj, content_type=content_type, as_attachment=False)
+        response["Content-Disposition"] = f'inline; filename="{basename}"'
+        return response
