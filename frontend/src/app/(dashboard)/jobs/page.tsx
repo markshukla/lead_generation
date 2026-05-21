@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
     Search,
     ChevronDown,
@@ -15,7 +15,6 @@ import {
     FileEdit,
     Check,
     Loader2,
-    MessageSquare,
     Upload,
     Eye,
     Trash2,
@@ -87,6 +86,9 @@ const POST_JOB_MODAL_INLINE_ERROR_KEYS = new Set([
     'experience_max',
     'client_job_id',
     'jd_description',
+    'mandatory_skills',
+    'optional_skills',
+    'key_responsibilities',
 ]);
 
 /** Form keys JD parse may suggest; edits to these are preserved on subsequent parses. */
@@ -103,6 +105,9 @@ const JD_AUTOFILL_KEY_SET = new Set<string>([
     'experience_min',
     'experience_max',
     'tags',
+    'mandatory_skills',
+    'optional_skills',
+    'key_responsibilities',
 ]);
 
 interface LeadOption {
@@ -280,6 +285,172 @@ function jdPreviewIframeSrc(
     return objectUrl.includes('#') ? `${objectUrl}&${frag}` : `${objectUrl}#${frag}`;
 }
 
+function normalizeStringList(values: string[] | undefined | null): string[] {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const value of values ?? []) {
+        const cleaned = String(value || '').trim().replace(/\s+/g, ' ');
+        if (!cleaned) continue;
+        const key = cleaned.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(cleaned);
+    }
+    return out;
+}
+
+function splitTagInputValue(value: string): string[] {
+    return value
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean);
+}
+
+function TagInput({
+    label,
+    recommended,
+    value,
+    placeholder,
+    helpText,
+    onChange,
+}: {
+    label: string;
+    recommended?: boolean;
+    value: string[];
+    placeholder: string;
+    helpText?: string;
+    onChange: (next: string[]) => void;
+}) {
+    const [draft, setDraft] = useState('');
+
+    const commit = useCallback(
+        (raw: string) => {
+            const parts = splitTagInputValue(raw);
+            if (!parts.length) return;
+            onChange(normalizeStringList([...(value ?? []), ...parts]));
+            setDraft('');
+        },
+        [onChange, value],
+    );
+
+    return (
+        <div>
+            <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-gray-600">
+                {label}
+                {recommended && <span className="text-red-500">*</span>}
+            </label>
+            <div className="min-h-[42px] rounded-lg border border-gray-200 bg-white px-2 py-1.5 focus-within:ring-2 focus-within:ring-purple-500">
+                <div className="flex flex-wrap items-center gap-1.5">
+                    {value.map((item, index) => (
+                        <span
+                            key={`${item}-${index}`}
+                            className="inline-flex max-w-full items-center gap-1 rounded-md border border-gray-200 bg-gray-50 px-2 py-1 text-xs font-medium text-gray-700"
+                        >
+                            <span className="max-w-[180px] truncate">{item}</span>
+                            <button
+                                type="button"
+                                onClick={() => onChange(value.filter((_, i) => i !== index))}
+                                className="rounded p-0.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
+                                aria-label={`Remove ${item}`}
+                            >
+                                <X className="h-3 w-3" aria-hidden />
+                            </button>
+                        </span>
+                    ))}
+                    <input
+                        type="text"
+                        value={draft}
+                        onChange={(e) => {
+                            const next = e.target.value;
+                            if (next.includes(',')) {
+                                commit(next);
+                            } else {
+                                setDraft(next);
+                            }
+                        }}
+                        onPaste={(e) => {
+                            const text = e.clipboardData.getData('text');
+                            if (text.includes(',')) {
+                                e.preventDefault();
+                                commit(text);
+                            }
+                        }}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ',') {
+                                e.preventDefault();
+                                commit(draft);
+                            } else if (e.key === 'Backspace' && !draft && value.length) {
+                                e.preventDefault();
+                                onChange(value.slice(0, -1));
+                            }
+                        }}
+                        onBlur={() => commit(draft)}
+                        placeholder={value.length ? '' : placeholder}
+                        className="min-w-[150px] flex-1 bg-transparent px-1 py-1 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none"
+                    />
+                </div>
+            </div>
+            {helpText && <p className="mt-1 text-[11px] text-gray-500">{helpText}</p>}
+        </div>
+    );
+}
+
+function DynamicListInput({
+    label,
+    value,
+    placeholder,
+    onChange,
+}: {
+    label: string;
+    value: string[];
+    placeholder: string;
+    onChange: (next: string[]) => void;
+}) {
+    const rows = value.length ? value : [''];
+    const updateRow = (index: number, nextValue: string) => {
+        const next = [...rows];
+        next[index] = nextValue;
+        onChange(next);
+    };
+    const normalizeRows = () => onChange(normalizeStringList(rows));
+
+    return (
+        <div>
+            <label className="mb-1 block text-xs font-semibold text-gray-600">{label}</label>
+            <div className="space-y-2">
+                {rows.map((item, index) => (
+                    <div key={index} className="flex items-start gap-2">
+                        <textarea
+                            value={item}
+                            onChange={(e) => updateRow(index, e.target.value)}
+                            onBlur={normalizeRows}
+                            placeholder={placeholder}
+                            rows={2}
+                            className="min-h-[52px] flex-1 resize-y rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                        />
+                        <button
+                            type="button"
+                            onClick={() => onChange(rows.filter((_, i) => i !== index))}
+                            className="mt-1 rounded-lg border border-gray-200 bg-white p-2 text-gray-400 hover:bg-gray-50 hover:text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
+                            aria-label="Remove responsibility"
+                        >
+                            <X className="h-4 w-4" aria-hidden />
+                        </button>
+                    </div>
+                ))}
+                <button
+                    type="button"
+                    onClick={() => onChange([...normalizeStringList(rows), ''])}
+                    className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
+                >
+                    <Plus className="h-3.5 w-3.5" aria-hidden />
+                    Add responsibility
+                </button>
+            </div>
+        </div>
+    );
+}
+
 function buildInlineJobDraft(job: Job): InlineJobDraft {
     return {
         client_job_designation: job.client_job_designation ?? job.industry_designation ?? '',
@@ -294,11 +465,14 @@ function PostNewJobModal({
     onClose,
     onSuccess,
     initialData,
+    preselectedLeadId,
 }: {
     onClose: () => void;
     onSuccess: (job: Job) => void;
     initialData?: Job | null;
+    preselectedLeadId?: number;
 }) {
+    const router = useRouter();
     const [leads, setLeads] = useState<LeadOption[]>([]);
     const [leadsLoading, setLeadsLoading] = useState(true);
     const [form, setForm] = useState<CreateJobPayload & { lead: number }>({
@@ -315,6 +489,9 @@ function PostNewJobModal({
         job_type: initialData?.job_type ?? 'full_time',
         status: initialData?.status ?? 'open',
         tags: initialData?.tags ?? [],
+        mandatory_skills: normalizeStringList(initialData?.mandatory_skills),
+        optional_skills: normalizeStringList(initialData?.optional_skills),
+        key_responsibilities: normalizeStringList(initialData?.key_responsibilities),
     });
     const [jdFile, setJdFile] = useState<File | null>(null);
     const [jdInputKey, setJdInputKey] = useState(0);
@@ -356,6 +533,13 @@ function PostNewJobModal({
         loadLeads();
     }, []);
 
+    const preselectedAppliedRef = useRef(false);
+    useEffect(() => {
+        if (!preselectedLeadId || preselectedAppliedRef.current || leadsLoading) return;
+        preselectedAppliedRef.current = true;
+        setForm((prev) => ({ ...prev, lead: preselectedLeadId }));
+    }, [preselectedLeadId, leadsLoading]);
+
     useEffect(() => {
         setForm({
             lead: initialData?.lead_id ?? 0,
@@ -371,6 +555,9 @@ function PostNewJobModal({
             job_type: initialData?.job_type ?? 'full_time',
             status: initialData?.status ?? 'open',
             tags: initialData?.tags ?? [],
+            mandatory_skills: normalizeStringList(initialData?.mandatory_skills),
+            optional_skills: normalizeStringList(initialData?.optional_skills),
+            key_responsibilities: normalizeStringList(initialData?.key_responsibilities),
         });
         setJdFile(null);
         setClearSavedJd(false);
@@ -406,7 +593,7 @@ function PostNewJobModal({
         [],
     );
 
-    const upd = (k: keyof typeof form, v: string | number | undefined) => {
+    const upd = (k: keyof typeof form, v: string | number | string[] | undefined) => {
         if (JD_AUTOFILL_KEY_SET.has(String(k))) {
             userJdAutofillLocksRef.current.add(String(k));
         }
@@ -434,6 +621,12 @@ function PostNewJobModal({
             'experience_min',
             'experience_max',
         ];
+        const arrayKeys: (keyof CreateJobPayload)[] = [
+            'tags',
+            'mandatory_skills',
+            'optional_skills',
+            'key_responsibilities',
+        ];
 
         let skipped = 0;
         if (!force) {
@@ -449,8 +642,11 @@ function PostNewJobModal({
                     skipped += 1;
                 }
             }
-            if (Array.isArray(fields.tags) && fields.tags.length && locks.has('tags')) {
-                skipped += 1;
+            for (const key of arrayKeys) {
+                const value = fields[key];
+                if (Array.isArray(value) && value.length && locks.has(String(key))) {
+                    skipped += 1;
+                }
             }
         }
 
@@ -478,9 +674,12 @@ function PostNewJobModal({
                     }
                 }
             }
-            if (Array.isArray(fields.tags) && fields.tags.length) {
-                if (force || !locks.has('tags')) {
-                    next.tags = fields.tags;
+            for (const key of arrayKeys) {
+                const value = fields[key];
+                if (Array.isArray(value) && (value.length || force)) {
+                    if (force || !locks.has(String(key))) {
+                        next[key] = normalizeStringList(value) as never;
+                    }
                 }
             }
             return next;
@@ -746,6 +945,9 @@ function PostNewJobModal({
                 job_type: coerceJobType(form.job_type),
                 status: coerceJobStatus(form.status),
                 tags: form.tags,
+                mandatory_skills: normalizeStringList(form.mandatory_skills),
+                optional_skills: normalizeStringList(form.optional_skills),
+                key_responsibilities: normalizeStringList(form.key_responsibilities),
             };
             if (jdInputMode === 'paste') {
                 const t = pastedJdText.trim();
@@ -929,26 +1131,38 @@ function PostNewJobModal({
                             Client <span className="text-red-500">*</span>
                         </label>
                         <p className="text-[11px] text-gray-500 mb-1.5">
-                            Select the company and contact. Each option is a lead (client contact) linked to a company.
+                            Select the company and contact. Each option is a client contact linked to a company.
                         </p>
-                        <select
-                            value={form.lead || ''}
-                            onChange={(e) => upd('lead', Number(e.target.value))}
-                            className={errors.lead ? inputErrCls : inputCls}
-                            disabled={leadsLoading}
-                        >
-                            <option value="">{leadsLoading ? 'Loading clients...' : 'Select a client'}</option>
-                            {leads.map((l) => {
-                                const company = l.company_name || 'Unknown Company';
-                                const contact = `${l.first_name || ''} ${l.last_name || ''}`.trim() || 'No name';
-                                const display = `${company} — ${contact}`;
-                                return (
-                                    <option key={l.id} value={l.id}>
-                                        {display}
-                                    </option>
-                                );
-                            })}
-                        </select>
+                        <div className="flex gap-2">
+                            <select
+                                value={form.lead || ''}
+                                onChange={(e) => upd('lead', Number(e.target.value))}
+                                className={`flex-1 min-w-0 ${errors.lead ? inputErrCls : inputCls}`}
+                                disabled={leadsLoading}
+                            >
+                                <option value="">{leadsLoading ? 'Loading clients...' : 'Select a client'}</option>
+                                {leads.map((l) => {
+                                    const company = l.company_name || 'Unknown Company';
+                                    const contact = `${l.first_name || ''} ${l.last_name || ''}`.trim() || 'No name';
+                                    const display = `${company} — ${contact}`;
+                                    return (
+                                        <option key={l.id} value={l.id}>
+                                            {display}
+                                        </option>
+                                    );
+                                })}
+                            </select>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    onClose();
+                                    router.push('/leads?add=1&returnTo=jobs');
+                                }}
+                                className="shrink-0 px-3 py-2 text-xs font-semibold text-purple-700 border border-purple-200 rounded-lg bg-white hover:bg-purple-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap"
+                            >
+                                Add Client
+                            </button>
+                        </div>
                         {errors.lead && <p className="text-xs text-red-500 mt-0.5">{errors.lead}</p>}
                     </div>
 
@@ -1102,6 +1316,31 @@ function PostNewJobModal({
                                 <p className="text-xs text-red-500 mt-0.5">{errors.experience_max}</p>
                             )}
                         </div>
+                    </div>
+
+                    <div className="space-y-3">
+                        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                            <TagInput
+                                label="Mandatory Skills"
+                                recommended
+                                value={form.mandatory_skills ?? []}
+                                placeholder="Add mandatory skills"
+                                helpText="Recommended for stronger ATS matching."
+                                onChange={(next) => upd('mandatory_skills', next)}
+                            />
+                            <TagInput
+                                label="Optional / Good to Have Skills"
+                                value={form.optional_skills ?? []}
+                                placeholder="Add optional skills"
+                                onChange={(next) => upd('optional_skills', next)}
+                            />
+                        </div>
+                        <DynamicListInput
+                            label="Key Responsibilities"
+                            value={form.key_responsibilities ?? []}
+                            placeholder="Add responsibility"
+                            onChange={(next) => upd('key_responsibilities', next)}
+                        />
                     </div>
 
                     <div>
@@ -1290,6 +1529,7 @@ function PostNewJobModal({
 
 export default function JobsPage() {
     const router = useRouter();
+    const searchParams = useSearchParams();
     const [jobs, setJobs] = useState<Job[]>([]);
     const [totalCount, setTotalCount] = useState(0);
     const [stats, setStats] = useState({ companies: 0, openPositions: 0, totalApplicants: 0, totalJobs: 0 });
@@ -1307,6 +1547,7 @@ export default function JobsPage() {
     const [typeFilter, setTypeFilter] = useState('all');
     const [showAddModal, setShowAddModal] = useState(false);
     const [editingJob, setEditingJob] = useState<Job | null>(null);
+    const [preselectedLeadId, setPreselectedLeadId] = useState<number | undefined>();
     const [detailModal, setDetailModal] = useState<'companies' | 'openPositions' | 'applicants' | 'jobs' | null>(null);
     const [searchFocused, setSearchFocused] = useState(false);
     const [inlineEditingCell, setInlineEditingCell] = useState<{ id: number; field: InlineJobField } | null>(null);
@@ -1322,6 +1563,23 @@ export default function JobsPage() {
         const t = setTimeout(() => setSearchDebounced(searchQuery), 300);
         return () => clearTimeout(t);
     }, [searchQuery]);
+
+    /** Reopen Post New Job when returning from Clients with ?postJob=1&leadId= */
+    useEffect(() => {
+        if (searchParams.get('postJob') !== '1') return;
+        setShowAddModal(true);
+        setEditingJob(null);
+        const leadId = searchParams.get('leadId');
+        if (leadId) {
+            const parsed = Number(leadId);
+            if (Number.isFinite(parsed) && parsed > 0) {
+                setPreselectedLeadId(parsed);
+            }
+        } else {
+            setPreselectedLeadId(undefined);
+        }
+        router.replace('/jobs', { scroll: false });
+    }, [searchParams, router]);
 
     const fetchJobs = useCallback(async () => {
         setIsLoading(true);
@@ -1649,22 +1907,49 @@ export default function JobsPage() {
 
     const inlineInputCls = 'h-8 w-full min-w-0 max-w-full rounded-lg border border-purple-200 bg-white px-2.5 text-[12px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400';
 
-    const renderJobDataRow = (job: Job, titleCellClassName: string, showCompanyNameInTitleColumn: boolean) => (
-        <tr key={job.id} className="border-b border-gray-100 bg-gray-50/30 hover:bg-gray-50/50">
-            <td className="px-4 py-2">
+    const renderJobActionCell = (job: Job, bgClassName = 'bg-white group-hover:bg-gray-50/50') => (
+        <td
+            className={cn(
+                'sticky right-0 z-20 min-w-[128px] whitespace-nowrap border-l border-gray-100 py-2 pl-3 pr-4 text-right shadow-[-8px_0_18px_-8px_rgba(0,0,0,0.1)]',
+                bgClassName,
+            )}
+            onClick={(e) => e.stopPropagation()}
+        >
+            <div className="inline-flex items-center justify-end gap-0.5 rounded-lg border border-gray-200 bg-white p-0.5 shadow-sm">
                 <button
                     type="button"
-                    onClick={(e) => {
-                        e.stopPropagation();
-                        setBestMatchesModalJob(job);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-md border border-purple-200 bg-white px-2 py-1 text-xs font-semibold text-purple-700 shadow-sm hover:bg-purple-50 focus:outline-none focus:ring-2 focus:ring-purple-400"
-                    title="Screening QnA for this job"
+                    onClick={() => setBestMatchesModalJob(job)}
+                    title="Best matches"
+                    aria-label="Open best matches"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-purple-600 transition-colors hover:bg-purple-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
                 >
-                    <MessageSquare className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                    QnA
+                    <Users className="h-3.5 w-3.5" aria-hidden />
                 </button>
-            </td>
+                <button
+                    type="button"
+                    onClick={() => router.push(`/jobs/${job.id}`)}
+                    title="View"
+                    aria-label="View job"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
+                >
+                    <Eye className="h-3.5 w-3.5" aria-hidden />
+                </button>
+                <button
+                    type="button"
+                    onClick={() => openJobEditor(job)}
+                    title="Edit"
+                    aria-label="Edit job"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
+                >
+                    <FileEdit className="h-3.5 w-3.5" aria-hidden />
+                </button>
+            </div>
+        </td>
+    );
+
+    const renderJobDataRow = (job: Job, titleCellClassName: string, showCompanyNameInTitleColumn: boolean) => (
+        <tr key={job.id} className="group border-b border-gray-100 bg-gray-50/30 hover:bg-gray-50/50">
+            <td className="px-4 py-2" />
             <td className="px-4 py-2">
                 {bestMatchCountsLoading ? (
                     <Loader2
@@ -1808,16 +2093,7 @@ export default function JobsPage() {
                     View
                 </Button>
             </td>
-            <td className="px-4 py-2 text-right">
-                <button
-                    type="button"
-                    onClick={() => openJobEditor(job)}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-700 transition"
-                    title="Edit job"
-                >
-                    <FileEdit className="h-4 w-4" />
-                </button>
-            </td>
+            {renderJobActionCell(job)}
         </tr>
     );
 
@@ -2002,7 +2278,14 @@ export default function JobsPage() {
                                 <th className={cn('text-left', JOB_TH)}>Date Posted</th>
                                 <th className={cn('text-left', JOB_TH)}>Hiring Manager</th>
                                 <th className={cn('text-left', JOB_TH)}>Applicants</th>
-                                <th className={cn('text-right', JOB_TH)}>Actions</th>
+                                <th
+                                    className={cn(
+                                        'sticky right-0 z-30 min-w-[128px] border-l border-gray-200 bg-gray-50 pr-4 text-right shadow-[-8px_0_18px_-8px_rgba(0,0,0,0.12)]',
+                                        JOB_TH,
+                                    )}
+                                >
+                                    Actions
+                                </th>
                             </tr>
                         </thead>
                         <tbody>
@@ -2029,7 +2312,7 @@ export default function JobsPage() {
 
                                     return (
                                         <React.Fragment key={`company-${companyName}`}>
-                                            <tr className="border-b border-gray-100 hover:bg-gray-50/50 transition-colors">
+                                            <tr className="group border-b border-gray-100 hover:bg-gray-50/50 transition-colors">
                                                 <td className="px-4 py-3">
                                                     <button
                                                         type="button"
@@ -2080,7 +2363,7 @@ export default function JobsPage() {
                                                         {openingsCount} Openings
                                                     </Button>
                                                 </td>
-                                                <td className="px-4 py-3 text-right text-sm text-gray-400">—</td>
+                                                {renderJobActionCell(firstJob)}
                                             </tr>
                                             {isCompanyExpanded &&
                                                 titleEntries.map(([title, titleJobs]) => {
@@ -2090,7 +2373,7 @@ export default function JobsPage() {
                                                     const tc = titleJobs.length;
                                                     return (
                                                         <React.Fragment key={ctKey}>
-                                                            <tr className="border-b border-gray-100 bg-gray-50/40 hover:bg-gray-50/60 transition-colors">
+                                                            <tr className="group border-b border-gray-100 bg-gray-50/40 hover:bg-gray-50/60 transition-colors">
                                                                 <td className="px-4 py-2.5 pl-6">
                                                                     <button
                                                                         type="button"
@@ -2136,7 +2419,7 @@ export default function JobsPage() {
                                                                 <td className="px-4 py-2.5 text-sm text-gray-500">{formatDate(tf.created_at)}</td>
                                                                 <td className="px-4 py-2.5 text-sm text-gray-500">{formatHiringManager(tf)}</td>
                                                                 <td className="px-4 py-2.5 text-sm text-gray-400">—</td>
-                                                                <td className="px-4 py-2.5 text-right text-sm text-gray-400">—</td>
+                                                                {renderJobActionCell(tf, 'bg-gray-50/40 group-hover:bg-gray-50/60')}
                                                             </tr>
                                                             {isTitleExpanded &&
                                                                 titleJobs.map((job) =>
@@ -2157,7 +2440,7 @@ export default function JobsPage() {
 
                                     return (
                                         <React.Fragment key={`job_title-${groupKey}`}>
-                                            <tr className="border-b border-gray-100 hover:bg-gray-50/50 transition-colors">
+                                            <tr className="group border-b border-gray-100 hover:bg-gray-50/50 transition-colors">
                                                 <td className="px-4 py-3">
                                                     <button
                                                         type="button"
@@ -2208,7 +2491,7 @@ export default function JobsPage() {
                                                         {openingsCount} Openings
                                                     </Button>
                                                 </td>
-                                                <td className="px-4 py-3 text-right text-sm text-gray-400">—</td>
+                                                {renderJobActionCell(firstJob)}
                                             </tr>
                                             {isExpanded &&
                                                 groupJobs.map((job) =>
@@ -2226,9 +2509,11 @@ export default function JobsPage() {
             {showAddModal && (
                 <PostNewJobModal
                     initialData={editingJob}
+                    preselectedLeadId={preselectedLeadId}
                     onClose={() => {
                         setShowAddModal(false);
                         setEditingJob(null);
+                        setPreselectedLeadId(undefined);
                     }}
                     onSuccess={(savedJob) => {
                         setJobs((prev) => {

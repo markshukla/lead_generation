@@ -1,4 +1,7 @@
 from django.contrib.auth import get_user_model
+from datetime import date
+from decimal import Decimal
+
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -53,6 +56,12 @@ class InterviewsApiTests(APITestCase):
             primary_email="jane.candidate@example.com",
             current_title="Python Developer",
             current_designation="Software Engineer",
+            current_location="Bengaluru",
+            years_of_experience=Decimal("4.50"),
+            expected_ctc=Decimal("1800000.00"),
+            current_ctc=Decimal("1200000.00"),
+            notice_period="30 days",
+            expected_joining=date(2026, 6, 1),
         )
 
     def _answers(self):
@@ -140,6 +149,12 @@ class InterviewsApiTests(APITestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["candidate_id"], self.candidate.pk)
         self.assertEqual(rows[0]["candidate_status"], self.candidate.status)
+        self.assertEqual(str(rows[0]["expected_salary"]), "1800000.00")
+        self.assertEqual(rows[0]["expected_joining_date"], "2026-06-01")
+        self.assertEqual(str(rows[0]["current_ctc"]), "1200000.00")
+        self.assertEqual(rows[0]["notice_period"], "30 days")
+        self.assertEqual(rows[0]["current_designation"], "Software Engineer")
+        self.assertEqual(rows[0]["current_location"], "Bengaluru")
         self.assertEqual(rows[0]["candidate_answer"][0]["question"], "Explain your recent Python project.")
         self.assertEqual(rows[0]["interview_detail"]["id"], qna.pk)
         self.assertEqual(rows[0]["questions"][0]["question"], "Explain your recent Python project.")
@@ -278,6 +293,12 @@ class InterviewsApiTests(APITestCase):
         results = listing.data["data"]["results"]
         row = next(r for r in results if r["id"] == self.candidate.pk)
         self.assertEqual(row["status"], CandidateStatus.SHORTLISTED)
+        self.assertEqual(str(row["expected_salary"]), "1800000.00")
+        self.assertEqual(row["expected_joining_date"], "2026-06-01")
+        self.assertEqual(str(row["current_ctc"]), "1200000.00")
+        self.assertEqual(row["notice_period"], "30 days")
+        self.assertEqual(row["current_designation"], "Software Engineer")
+        self.assertEqual(row["current_location"], "Bengaluru")
 
     def test_user_cannot_access_other_users_job_or_qna(self):
         hidden_qna = InterviewQnA.objects.create(

@@ -1,42 +1,73 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Card, CardContent } from '@/components/ui/Card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/Table';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Search, Filter, Download, FileEdit, Check, Loader2, X, Mail, Trash2 } from 'lucide-react';
 import { leadsService, type LeadListItem, type LeadWritePayload } from '@/modules/leads/services/leadsService';
-import { getApiError } from '@/lib/apiUtils';
+import {
+    buildInlineLeadDraft,
+    buildLeadPatchPayload,
+    hasLeadFieldErrors,
+    inlineFieldsForCell,
+    isRequiredLeadField,
+    leadFieldConfig,
+    leadModalFields,
+    LEAD_SOURCE_OPTIONS,
+    LEAD_STATUS_OPTIONS,
+    normalizeLeadDraft,
+    type InlineLeadDraft,
+    type InlineLeadField,
+    type LeadFormErrors,
+    type LeadFormField,
+    validateLeadFields,
+} from '@/modules/leads/leadFieldConfig';
+import { buildFormErrorsFromApiError, getApiError } from '@/lib/apiUtils';
 import { cn } from '@/lib/utils';
 
 /** Table header cells — match candidates list */
 const LEAD_TH = 'px-4 py-3 text-[11px] font-bold text-blue-600 uppercase tracking-wider whitespace-nowrap';
 
 type Lead = LeadListItem & { email: string; status: string };
-type InlineLeadField = 'first_name' | 'email' | 'company_name' | 'status' | 'lead_source';
-type InlineLeadDraft = {
-    first_name: string;
-    last_name: string;
-    email: string;
-    company_name: string;
-    status: string;
-    lead_source: string;
+type InlineDebugSnapshot = {
+    original: Partial<InlineLeadDraft>;
+    draft: Partial<InlineLeadDraft>;
+    payload?: LeadWritePayload;
+    response?: LeadListItem;
+    activeCell?: { id: number; field: InlineLeadField } | null;
+    requestDurationMs?: number;
+    responseStatus?: number;
+    invalidationLog?: string[];
+    skipped?: boolean;
+    rollback?: boolean;
 };
 
 const STATUS_FILTERS = ['All Status', 'New', 'Contacted', 'Active', 'Dormant', 'Blocked'];
-const LEAD_STATUS_OPTIONS = ['new', 'contacted', 'active', 'dormant', 'blocked'];
-const LEAD_SOURCE_OPTIONS = ['manual', 'linkedin', 'email', 'referral', 'job_portal', 'website', 'other'];
+const REQUIRED_MARK = <span className="text-red-500">*</span>;
+const FIELD_ERROR_CLASS = 'mt-1 text-xs font-medium text-red-600';
+const DEBUG_INLINE_EDIT = process.env.NEXT_PUBLIC_DEBUG_INLINE_EDIT === 'true';
 
-function buildInlineLeadDraft(lead: Lead): InlineLeadDraft {
-    return {
-        first_name: lead.first_name ?? '',
-        last_name: lead.last_name ?? '',
-        email: lead.email ?? '',
-        company_name: lead.company_name ?? '',
-        status: lead.status ?? 'new',
-        lead_source: lead.lead_source ?? 'manual',
-    };
+function LeadFieldLabel({
+    children,
+    field,
+    className,
+}: {
+    children: ReactNode;
+    field: LeadFormField;
+    className?: string;
+}) {
+    return (
+        <label className={className}>
+            {children} {isRequiredLeadField(field) ? REQUIRED_MARK : null}
+        </label>
+    );
+}
+
+function validateLeadDraft(payload: Partial<LeadWritePayload>, fields: LeadFormField[]): LeadFormErrors {
+    return validateLeadFields(payload, fields);
 }
 
 const getStatusBadge = (statusRaw: string) => {
@@ -76,7 +107,7 @@ function LeadModal({
         status: lead?.status ?? 'new',
     });
     const [submitting, setSubmitting] = useState(false);
-    const [error, setError] = useState('');
+    const [errors, setErrors] = useState<LeadFormErrors>({});
 
     useEffect(() => {
         setForm({
@@ -89,7 +120,7 @@ function LeadModal({
             lead_source: lead?.lead_source ?? 'manual',
             status: lead?.status ?? 'new',
         });
-        setError('');
+        setErrors({});
     }, [lead]);
 
     const inputCls = 'w-full px-3 py-2.5 text-sm border border-gray-200 rounded-lg bg-white text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500';
@@ -98,25 +129,22 @@ function LeadModal({
     const submit = async (e: React.FormEvent) => {
         e.preventDefault();
         setSubmitting(true);
-        setError('');
+        setErrors({});
         try {
-            const payload: LeadWritePayload = {
-                first_name: form.first_name?.trim(),
-                last_name: form.last_name?.trim(),
-                email: form.email?.trim(),
-                phone: form.phone?.trim(),
-                role: form.role?.trim(),
-                company_name: form.company_name?.trim(),
-                lead_source: form.lead_source,
-                status: form.status,
-            };
+            const payload = normalizeLeadDraft(form) as LeadWritePayload;
+            const clientErrors = validateLeadDraft(payload, ['first_name', 'email']);
+            if (hasLeadFieldErrors(clientErrors)) {
+                setErrors(clientErrors);
+                setSubmitting(false);
+                return;
+            }
             const saved = lead?.id
                 ? await leadsService.updateLead(lead.id, payload)
                 : await leadsService.createLead(payload);
             onSuccess(saved);
             onClose();
         } catch (err) {
-            setError(getApiError(err) || `Failed to ${lead ? 'update' : 'create'} lead.`);
+            setErrors(buildFormErrorsFromApiError(err, `Failed to ${lead ? 'update' : 'create'} client.`));
         } finally {
             setSubmitting(false);
         }
@@ -127,54 +155,56 @@ function LeadModal({
             <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
                     <div>
-                        <h2 className="text-lg font-bold text-gray-900">{lead ? 'Edit Lead' : 'Add New Lead'}</h2>
-                        <p className="text-sm text-gray-400">{lead ? 'Update lead details' : 'Create a new client lead'}</p>
+                        <h2 className="text-lg font-bold text-gray-900">{lead ? 'Edit Client' : 'Add New Client'}</h2>
+                        <p className="text-sm text-gray-400">{lead ? 'Update client details' : 'Create a new client contact'}</p>
                     </div>
                     <button onClick={onClose} className="p-2 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition">
                         <X className="w-5 h-5" />
                     </button>
                 </div>
                 <form onSubmit={submit} className="px-6 py-5 space-y-4 overflow-y-auto flex-1">
-                    {error && <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-600">{error}</div>}
+                    {errors.general && <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-600">{errors.general}</div>}
                     <div className="grid grid-cols-2 gap-3">
                         <div>
-                            <label className={labelCls}>First Name</label>
-                            <input value={form.first_name || ''} onChange={(e) => setForm((p) => ({ ...p, first_name: e.target.value }))} className={inputCls} />
+                            <LeadFieldLabel field="first_name" className={labelCls}>First Name</LeadFieldLabel>
+                            <input value={form.first_name || ''} onChange={(e) => setForm((p) => ({ ...p, first_name: e.target.value }))} className={cn(inputCls, errors.first_name && 'border-red-400 focus:ring-red-400')} aria-invalid={Boolean(errors.first_name)} aria-required={isRequiredLeadField('first_name')} aria-describedby={errors.first_name ? 'lead-form-first-name-error' : undefined} />
+                            {errors.first_name && <p id="lead-form-first-name-error" className={FIELD_ERROR_CLASS}>{errors.first_name}</p>}
                         </div>
                         <div>
-                            <label className={labelCls}>Last Name</label>
+                            <LeadFieldLabel field="last_name" className={labelCls}>Last Name</LeadFieldLabel>
                             <input value={form.last_name || ''} onChange={(e) => setForm((p) => ({ ...p, last_name: e.target.value }))} className={inputCls} />
                         </div>
                     </div>
                     <div className="grid grid-cols-2 gap-3">
                         <div>
-                            <label className={labelCls}>Email</label>
-                            <input type="email" value={form.email || ''} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} className={inputCls} />
+                            <LeadFieldLabel field="email" className={labelCls}>Email</LeadFieldLabel>
+                            <input type="email" value={form.email || ''} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} className={cn(inputCls, errors.email && 'border-red-400 focus:ring-red-400')} aria-invalid={Boolean(errors.email)} aria-required={isRequiredLeadField('email')} aria-describedby={errors.email ? 'lead-form-email-error' : undefined} />
+                            {errors.email && <p id="lead-form-email-error" className={FIELD_ERROR_CLASS}>{errors.email}</p>}
                         </div>
                         <div>
-                            <label className={labelCls}>Phone</label>
+                            <LeadFieldLabel field="phone" className={labelCls}>Phone</LeadFieldLabel>
                             <input value={form.phone || ''} onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))} className={inputCls} />
                         </div>
                     </div>
                     <div className="grid grid-cols-2 gap-3">
                         <div>
-                            <label className={labelCls}>Role</label>
+                            <LeadFieldLabel field="role" className={labelCls}>Role</LeadFieldLabel>
                             <input value={form.role || ''} onChange={(e) => setForm((p) => ({ ...p, role: e.target.value }))} className={inputCls} />
                         </div>
                         <div>
-                            <label className={labelCls}>Company</label>
+                            <LeadFieldLabel field="company_name" className={labelCls}>Company</LeadFieldLabel>
                             <input value={form.company_name || ''} onChange={(e) => setForm((p) => ({ ...p, company_name: e.target.value }))} className={inputCls} />
                         </div>
                     </div>
                     <div className="grid grid-cols-2 gap-3">
                         <div>
-                            <label className={labelCls}>Status</label>
+                            <LeadFieldLabel field="status" className={labelCls}>Status</LeadFieldLabel>
                             <select value={form.status || 'new'} onChange={(e) => setForm((p) => ({ ...p, status: e.target.value }))} className={inputCls}>
                                 {LEAD_STATUS_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
                             </select>
                         </div>
                         <div>
-                            <label className={labelCls}>Source</label>
+                            <LeadFieldLabel field="lead_source" className={labelCls}>Source</LeadFieldLabel>
                             <select value={form.lead_source || 'manual'} onChange={(e) => setForm((p) => ({ ...p, lead_source: e.target.value }))} className={inputCls}>
                                 {LEAD_SOURCE_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
                             </select>
@@ -183,7 +213,7 @@ function LeadModal({
                     <div className="flex justify-end gap-2 pt-4 border-t border-gray-100">
                         <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-100 rounded-lg transition">Cancel</button>
                         <button type="submit" disabled={submitting} className="px-5 py-2 text-sm font-bold text-white bg-[#8000ff] hover:bg-[#7000e6] disabled:opacity-60 rounded-lg transition">
-                            {submitting ? 'Saving...' : lead ? 'Save Changes' : 'Create Lead'}
+                            {submitting ? 'Saving...' : lead ? 'Save Changes' : 'Create Client'}
                         </button>
                     </div>
                 </form>
@@ -193,6 +223,9 @@ function LeadModal({
 }
 
 export default function LeadsPage() {
+    const router = useRouter();
+    const searchParams = useSearchParams();
+    const returnToRef = useRef<string | null>(null);
     const [leads, setLeads] = useState<Lead[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
@@ -202,42 +235,47 @@ export default function LeadsPage() {
     const [editingLead, setEditingLead] = useState<Lead | null>(null);
     const [inlineEditingCell, setInlineEditingCell] = useState<{ id: number; field: InlineLeadField } | null>(null);
     const [inlineDraft, setInlineDraft] = useState<InlineLeadDraft | null>(null);
+    const [inlineOriginalDraft, setInlineOriginalDraft] = useState<InlineLeadDraft | null>(null);
+    const [inlineErrors, setInlineErrors] = useState<LeadFormErrors>({});
+    const [inlineDebug, setInlineDebug] = useState<InlineDebugSnapshot | null>(null);
     const [inlineSavingKey, setInlineSavingKey] = useState<string | null>(null);
     const [showDeleteModal, setShowDeleteModal] = useState<Lead | null>(null);
     const [deleting, setDeleting] = useState(false);
+    const inlineMutationSeqRef = useRef(0);
+    const activeInlineEditKeyRef = useRef<string | null>(null);
+
+    const loadLeads = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
+        if (!silent) setIsLoading(true);
+        setError('');
+        try {
+            const response = await leadsService.getLeads();
+            let data: LeadListItem[] = [];
+            if (Array.isArray(response)) {
+                data = response;
+            } else if (
+                response &&
+                typeof response === 'object' &&
+                'results' in response &&
+                Array.isArray((response as { results: unknown }).results)
+            ) {
+                data = (response as { results: LeadListItem[] }).results;
+            }
+            const rows: Lead[] = data.map((row) => ({
+                ...row,
+                email: row.email ?? '',
+                status: row.status ?? '',
+            }));
+            setLeads(rows);
+        } catch (err) {
+            setError(getApiError(err) || 'Failed to load clients.');
+        } finally {
+            if (!silent) setIsLoading(false);
+        }
+    }, []);
 
     useEffect(() => {
-        async function loadLeads() {
-            setIsLoading(true);
-            setError('');
-            try {
-                const response = await leadsService.getLeads();
-                let data: LeadListItem[] = [];
-                if (Array.isArray(response)) {
-                    data = response;
-                } else if (
-                    response &&
-                    typeof response === 'object' &&
-                    'results' in response &&
-                    Array.isArray((response as { results: unknown }).results)
-                ) {
-                    data = (response as { results: LeadListItem[] }).results;
-                }
-                const rows: Lead[] = data.map((row) => ({
-                    ...row,
-                    email: row.email ?? '',
-                    status: row.status ?? '',
-                }));
-                setLeads(rows);
-            } catch (err) {
-                setError(getApiError(err) || 'Failed to load leads.');
-            } finally {
-                setIsLoading(false);
-            }
-        }
-
-        loadLeads();
-    }, []);
+        void loadLeads();
+    }, [loadLeads]);
 
     const filteredLeads = leads.filter((lead) => {
         const fullName = `${lead.first_name || ''} ${lead.last_name || ''}`.trim().toLowerCase();
@@ -264,38 +302,107 @@ export default function LeadsPage() {
     const openLeadEditor = (lead?: Lead | null) => {
         setInlineEditingCell(null);
         setInlineDraft(null);
+        setInlineOriginalDraft(null);
+        setInlineErrors({});
+        setInlineDebug(null);
         setEditingLead(lead ?? null);
         setShowLeadModal(true);
     };
 
+    /** Auto-open Add New Client when navigated from Post New Job with ?add=1 */
+    useEffect(() => {
+        if (searchParams.get('add') !== '1') return;
+        const returnTo = searchParams.get('returnTo');
+        if (returnTo) returnToRef.current = returnTo;
+        openLeadEditor();
+        router.replace('/leads', { scroll: false });
+    }, [searchParams, router]);
+
     const startInlineEdit = (lead: Lead, field: InlineLeadField) => {
+        if (inlineSavingKey) return;
+        const draft = buildInlineLeadDraft(lead);
+        const key = `${lead.id}:${field}`;
+        activeInlineEditKeyRef.current = key;
         setInlineEditingCell({ id: lead.id, field });
-        setInlineDraft(buildInlineLeadDraft(lead));
+        setInlineDraft(draft);
+        setInlineOriginalDraft(draft);
+        setInlineErrors({});
+        setInlineDebug(null);
     };
 
-    const cancelInlineEdit = () => {
+    const cancelInlineEdit = (options?: { preserveDebug?: boolean }) => {
+        activeInlineEditKeyRef.current = null;
         setInlineEditingCell(null);
         setInlineDraft(null);
+        setInlineOriginalDraft(null);
+        setInlineErrors({});
+        if (!options?.preserveDebug) setInlineDebug(null);
     };
 
     const isEditingCell = (lead: Lead, field: InlineLeadField) =>
-        inlineEditingCell?.id === lead.id && inlineEditingCell.field === field;
+        inlineEditingCell?.id === lead.id && inlineEditingCell?.field === field;
+
+    const inlineFieldError = (field: LeadFormField) => inlineErrors[field];
+
+    const handleInlineKeyDown = (event: KeyboardEvent<HTMLInputElement | HTMLSelectElement>, lead: Lead) => {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            void saveInlineEdit(lead);
+        }
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            cancelInlineEdit();
+        }
+    };
 
     const saveInlineEdit = async (lead: Lead) => {
-        if (!inlineEditingCell || !inlineDraft) return;
-        const key = `${lead.id}:${inlineEditingCell.field}`;
+        const activeCell = inlineEditingCell;
+        const draft = inlineDraft;
+        if (!activeCell || !draft || activeCell.id !== lead.id || inlineSavingKey) return;
+        const key = `${lead.id}:${activeCell.field}`;
+        const mutationSeq = inlineMutationSeqRef.current + 1;
+        inlineMutationSeqRef.current = mutationSeq;
         setInlineSavingKey(key);
+        setInlineErrors({});
+        const original = inlineOriginalDraft ?? buildInlineLeadDraft(lead);
+        const previousRows = leads;
         try {
-            const payload: LeadWritePayload = {};
-            if (inlineEditingCell.field === 'first_name') {
-                payload.first_name = inlineDraft.first_name.trim();
-                payload.last_name = inlineDraft.last_name.trim();
+            const fields = inlineFieldsForCell(activeCell.field);
+            const payload = buildLeadPatchPayload(original, draft, fields);
+            const clientErrors = validateLeadDraft(payload, fields);
+            if (hasLeadFieldErrors(clientErrors)) {
+                setInlineErrors(clientErrors);
+                setInlineDebug({
+                    original,
+                    draft,
+                    payload,
+                    activeCell,
+                });
+                return;
             }
-            if (inlineEditingCell.field === 'email') payload.email = inlineDraft.email.trim();
-            if (inlineEditingCell.field === 'company_name') payload.company_name = inlineDraft.company_name.trim();
-            if (inlineEditingCell.field === 'status') payload.status = inlineDraft.status;
-            if (inlineEditingCell.field === 'lead_source') payload.lead_source = inlineDraft.lead_source;
-            const saved = await leadsService.updateLead(lead.id, payload);
+            if (Object.keys(payload).length === 0) {
+                setInlineDebug({
+                    original,
+                    draft,
+                    payload,
+                    activeCell,
+                    skipped: true,
+                    invalidationLog: ['Skipped PATCH because normalized draft matches original values.'],
+                });
+                cancelInlineEdit({ preserveDebug: true });
+                return;
+            }
+            const optimisticRow: Lead = {
+                ...lead,
+                ...payload,
+                email: payload.email ?? lead.email,
+                status: payload.status ?? lead.status,
+            };
+            setLeads((prev) => prev.map((item) => (item.id === lead.id ? optimisticRow : item)));
+            const { lead: saved, status: responseStatus, durationMs } = await leadsService.updateLeadWithMeta(lead.id, payload);
+            if (inlineMutationSeqRef.current !== mutationSeq || activeInlineEditKeyRef.current !== key) {
+                return;
+            }
             setLeads((prev) =>
                 prev.map((item) =>
                     item.id === saved.id
@@ -303,11 +410,35 @@ export default function LeadsPage() {
                         : item
                 )
             );
-            cancelInlineEdit();
+            setInlineDebug({
+                original,
+                draft,
+                payload,
+                response: saved,
+                activeCell,
+                requestDurationMs: durationMs,
+                responseStatus,
+                    invalidationLog: ['Optimistically updated row.', 'PATCH succeeded.', 'Triggered silent client list refetch.'],
+            });
+            cancelInlineEdit({ preserveDebug: true });
+            void loadLeads({ silent: true });
         } catch (err) {
-            alert(getApiError(err) || 'Failed to update lead.');
+            const next = buildFormErrorsFromApiError(err, 'Failed to update client.');
+            if (inlineMutationSeqRef.current === mutationSeq) {
+                setLeads(previousRows);
+            }
+            setInlineErrors(next);
+            setInlineDebug({
+                original,
+                draft,
+                activeCell,
+                rollback: true,
+                invalidationLog: ['PATCH failed.', 'Rolled back optimistic row update.'],
+            });
         } finally {
-            setInlineSavingKey(null);
+            if (inlineMutationSeqRef.current === mutationSeq) {
+                setInlineSavingKey(null);
+            }
         }
     };
 
@@ -319,7 +450,7 @@ export default function LeadsPage() {
             setLeads((prev) => prev.filter((l) => l.id !== showDeleteModal.id));
             setShowDeleteModal(null);
         } catch (err) {
-            alert(getApiError(err) || 'Failed to delete lead.');
+            alert(getApiError(err) || 'Failed to delete client.');
         } finally {
             setDeleting(false);
         }
@@ -328,22 +459,41 @@ export default function LeadsPage() {
     const renderInlineControls = (lead: Lead, field: InlineLeadField) => {
         const saving = inlineSavingKey === `${lead.id}:${field}`;
         return (
-            <div className="flex items-center gap-1">
-                <button type="button" onClick={() => void saveInlineEdit(lead)} disabled={saving} className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-purple-600 text-white hover:bg-purple-700 disabled:opacity-60">
-                    {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                </button>
-                <button type="button" onClick={cancelInlineEdit} disabled={saving} className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 disabled:opacity-60">
-                    <X className="h-3.5 w-3.5" />
-                </button>
+            <div className="space-y-1.5">
+                {inlineErrors.general && <p className={FIELD_ERROR_CLASS}>{inlineErrors.general}</p>}
+                <div className="flex items-center gap-1">
+                    <button type="button" onClick={() => void saveInlineEdit(lead)} disabled={saving} className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-purple-600 text-white hover:bg-purple-700 disabled:opacity-60" aria-label="Save inline client edit">
+                        {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                    </button>
+                    <button type="button" onClick={() => cancelInlineEdit()} disabled={saving} className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 disabled:opacity-60" aria-label="Cancel inline client edit">
+                        <X className="h-3.5 w-3.5" />
+                    </button>
+                </div>
+                {DEBUG_INLINE_EDIT && inlineDebug && (
+                    <details className="rounded-md bg-gray-50 p-2 text-[11px] text-gray-600">
+                        <summary className="cursor-pointer font-semibold text-gray-700">Inline edit debug</summary>
+                        <pre className="mt-1 whitespace-pre-wrap break-words">
+                            {JSON.stringify(inlineDebug, null, 2)}
+                        </pre>
+                    </details>
+                )}
             </div>
         );
     };
+
+    const inlineDebugPayload = DEBUG_INLINE_EDIT && inlineDebug
+        ? {
+              ...inlineDebug,
+              activeEditingCell: inlineEditingCell,
+              inlineSavingKey,
+          }
+        : null;
 
     return (
         <div className="flex flex-col gap-6">
             <div className="flex justify-between items-center">
                 <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#31115F]">Leads</h1>
+                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#31115F]">Clients</h1>
                     <p className="text-sm text-gray-500 mt-1">Track and manage all your client contacts.</p>
                 </div>
                 <div className="flex gap-3">
@@ -352,15 +502,15 @@ export default function LeadsPage() {
                         Export
                     </Button>
                     <Button variant="primary" className="gap-2" onClick={() => openLeadEditor()}>
-                        Add New Lead
+                        Add New Client
                     </Button>
                 </div>
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <Card><CardContent className="p-5"><p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Total Leads</p><p className="mt-2 text-2xl font-semibold text-gray-900">{isLoading ? '—' : totalLeads}</p></CardContent></Card>
+                <Card><CardContent className="p-5"><p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Total Clients</p><p className="mt-2 text-2xl font-semibold text-gray-900">{isLoading ? '—' : totalLeads}</p></CardContent></Card>
                 <Card><CardContent className="p-5"><p className="text-xs font-medium text-gray-500 uppercase tracking-wide">New Contacts</p><p className="mt-2 text-2xl font-semibold text-gray-900">{isLoading ? '—' : newLeads}</p></CardContent></Card>
-                <Card><CardContent className="p-5"><p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Active Leads</p><p className="mt-2 text-2xl font-semibold text-gray-900">{isLoading ? '—' : activeLeads}</p></CardContent></Card>
+                <Card><CardContent className="p-5"><p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Active Clients</p><p className="mt-2 text-2xl font-semibold text-gray-900">{isLoading ? '—' : activeLeads}</p></CardContent></Card>
                 <Card><CardContent className="p-5"><p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Blocked / Spam</p><p className="mt-2 text-2xl font-semibold text-gray-900">{isLoading ? '—' : blockedLeads}</p></CardContent></Card>
             </div>
 
@@ -395,7 +545,7 @@ export default function LeadsPage() {
                         <Table>
                             <TableHeader className="sticky top-0 z-10 bg-gray-50/95 backdrop-blur-sm">
                                 <TableRow className="border-b border-gray-100 hover:bg-transparent">
-                                    <TableHead className={cn(LEAD_TH, 'text-left')}>Lead</TableHead>
+                                    <TableHead className={cn(LEAD_TH, 'text-left')}>Client</TableHead>
                                     <TableHead className={cn(LEAD_TH, 'text-left')}>Company</TableHead>
                                     <TableHead className={cn(LEAD_TH, 'text-left')}>Status</TableHead>
                                     <TableHead className={cn(LEAD_TH, 'text-left')}>Source</TableHead>
@@ -417,7 +567,7 @@ export default function LeadsPage() {
                                 ) : filteredLeads.length === 0 ? (
                                     <TableRow>
                                         <TableCell colSpan={6} className="py-10 text-center text-sm text-gray-500">
-                                            No leads found. Try adjusting your search.
+                                            No clients found. Try adjusting your search.
                                         </TableCell>
                                     </TableRow>
                                 ) : (
@@ -428,8 +578,15 @@ export default function LeadsPage() {
                                                 <TableCell className="whitespace-normal align-top min-w-0 max-w-[14rem]">
                                                     {isEditingCell(lead, 'first_name') && inlineDraft ? (
                                                         <div className="min-w-0 space-y-1.5">
-                                                            <input value={inlineDraft.first_name} onChange={(e) => setInlineDraft((p) => (p ? { ...p, first_name: e.target.value } : p))} className={inlineInputCls} placeholder="First name" />
-                                                            <input value={inlineDraft.last_name} onChange={(e) => setInlineDraft((p) => (p ? { ...p, last_name: e.target.value } : p))} className={inlineInputCls} placeholder="Last name" />
+                                                            <div>
+                                                                <LeadFieldLabel field="first_name" className="mb-1 block text-[11px] font-semibold text-gray-600">First name</LeadFieldLabel>
+                                                                <input autoFocus value={inlineDraft.first_name} onKeyDown={(e) => handleInlineKeyDown(e, lead)} onChange={(e) => setInlineDraft((p) => (p ? { ...p, first_name: e.target.value } : p))} className={cn(inlineInputCls, inlineFieldError('first_name') && 'border-red-400 focus:ring-red-400')} placeholder="First name" aria-invalid={Boolean(inlineFieldError('first_name'))} aria-required={isRequiredLeadField('first_name')} aria-describedby={inlineFieldError('first_name') ? `lead-inline-${lead.id}-first-name-error` : undefined} disabled={inlineSavingKey === `${lead.id}:first_name`} />
+                                                                {inlineFieldError('first_name') && <p id={`lead-inline-${lead.id}-first-name-error`} className={FIELD_ERROR_CLASS} role="alert">{inlineFieldError('first_name')}</p>}
+                                                            </div>
+                                                            <div>
+                                                                <LeadFieldLabel field="last_name" className="mb-1 block text-[11px] font-semibold text-gray-600">Last name</LeadFieldLabel>
+                                                                <input value={inlineDraft.last_name} onKeyDown={(e) => handleInlineKeyDown(e, lead)} onChange={(e) => setInlineDraft((p) => (p ? { ...p, last_name: e.target.value } : p))} className={inlineInputCls} placeholder="Last name" aria-required={isRequiredLeadField('last_name')} disabled={inlineSavingKey === `${lead.id}:first_name`} />
+                                                            </div>
                                                             {renderInlineControls(lead, 'first_name')}
                                                         </div>
                                                     ) : (
@@ -438,7 +595,9 @@ export default function LeadsPage() {
                                                     {!isEditingCell(lead, 'first_name') &&
                                                         (isEditingCell(lead, 'email') && inlineDraft ? (
                                                             <div className="mt-1.5 min-w-0 space-y-1.5">
-                                                                <input type="email" value={inlineDraft.email} onChange={(e) => setInlineDraft((p) => (p ? { ...p, email: e.target.value } : p))} className={inlineInputCls} placeholder="Email" />
+                                                                <LeadFieldLabel field="email" className="mb-1 block text-[11px] font-semibold text-gray-600">Email</LeadFieldLabel>
+                                                                <input autoFocus type="email" value={inlineDraft.email} onKeyDown={(e) => handleInlineKeyDown(e, lead)} onChange={(e) => setInlineDraft((p) => (p ? { ...p, email: e.target.value } : p))} className={cn(inlineInputCls, inlineFieldError('email') && 'border-red-400 focus:ring-red-400')} placeholder="Email" aria-invalid={Boolean(inlineFieldError('email'))} aria-required={isRequiredLeadField('email')} aria-describedby={inlineFieldError('email') ? `lead-inline-${lead.id}-email-error` : undefined} disabled={inlineSavingKey === `${lead.id}:email`} />
+                                                                {inlineFieldError('email') && <p id={`lead-inline-${lead.id}-email-error`} className={FIELD_ERROR_CLASS} role="alert">{inlineFieldError('email')}</p>}
                                                                 {renderInlineControls(lead, 'email')}
                                                             </div>
                                                         ) : (
@@ -448,7 +607,8 @@ export default function LeadsPage() {
                                                 <TableCell className="whitespace-normal align-top min-w-0 max-w-[12rem]">
                                                     {isEditingCell(lead, 'company_name') && inlineDraft ? (
                                                         <div className="min-w-0 space-y-1.5">
-                                                            <input value={inlineDraft.company_name} onChange={(e) => setInlineDraft((p) => (p ? { ...p, company_name: e.target.value } : p))} className={inlineInputCls} placeholder="Company" />
+                                                            <LeadFieldLabel field="company_name" className="mb-1 block text-[11px] font-semibold text-gray-600">Company</LeadFieldLabel>
+                                                            <input autoFocus value={inlineDraft.company_name} onKeyDown={(e) => handleInlineKeyDown(e, lead)} onChange={(e) => setInlineDraft((p) => (p ? { ...p, company_name: e.target.value } : p))} className={inlineInputCls} placeholder="Company" aria-required={isRequiredLeadField('company_name')} disabled={inlineSavingKey === `${lead.id}:company_name`} />
                                                             {renderInlineControls(lead, 'company_name')}
                                                         </div>
                                                     ) : (
@@ -461,7 +621,8 @@ export default function LeadsPage() {
                                                 <TableCell>
                                                     {isEditingCell(lead, 'status') && inlineDraft ? (
                                                         <div className="space-y-1.5">
-                                                            <select value={inlineDraft.status} onChange={(e) => setInlineDraft((p) => (p ? { ...p, status: e.target.value } : p))} className={inlineInputCls}>
+                                                            <LeadFieldLabel field="status" className="mb-1 block text-[11px] font-semibold text-gray-600">Status</LeadFieldLabel>
+                                                            <select autoFocus value={inlineDraft.status} onKeyDown={(e) => handleInlineKeyDown(e, lead)} onChange={(e) => setInlineDraft((p) => (p ? { ...p, status: e.target.value } : p))} className={inlineInputCls} aria-required={isRequiredLeadField('status')} disabled={inlineSavingKey === `${lead.id}:status`}>
                                                                 {LEAD_STATUS_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
                                                             </select>
                                                             {renderInlineControls(lead, 'status')}
@@ -473,7 +634,8 @@ export default function LeadsPage() {
                                                 <TableCell className="text-sm text-gray-700">
                                                     {isEditingCell(lead, 'lead_source') && inlineDraft ? (
                                                         <div className="space-y-1.5">
-                                                            <select value={inlineDraft.lead_source} onChange={(e) => setInlineDraft((p) => (p ? { ...p, lead_source: e.target.value } : p))} className={inlineInputCls}>
+                                                            <LeadFieldLabel field="lead_source" className="mb-1 block text-[11px] font-semibold text-gray-600">Source</LeadFieldLabel>
+                                                            <select autoFocus value={inlineDraft.lead_source} onKeyDown={(e) => handleInlineKeyDown(e, lead)} onChange={(e) => setInlineDraft((p) => (p ? { ...p, lead_source: e.target.value } : p))} className={inlineInputCls} aria-required={isRequiredLeadField('lead_source')} disabled={inlineSavingKey === `${lead.id}:lead_source`}>
                                                                 {LEAD_SOURCE_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
                                                             </select>
                                                             {renderInlineControls(lead, 'lead_source')}
@@ -534,6 +696,15 @@ export default function LeadsPage() {
                 </CardContent>
             </Card>
 
+            {inlineDebugPayload && (
+                <details className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs text-gray-700">
+                    <summary className="cursor-pointer font-semibold">Last inline edit debug</summary>
+                    <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words">
+                        {JSON.stringify(inlineDebugPayload, null, 2)}
+                    </pre>
+                </details>
+            )}
+
             {error && <div className="p-3 rounded-lg border border-red-100 bg-red-50 text-sm text-red-700">{error}</div>}
 
             {showLeadModal && (
@@ -542,6 +713,10 @@ export default function LeadsPage() {
                     onClose={() => {
                         setShowLeadModal(false);
                         setEditingLead(null);
+                        if (returnToRef.current === 'jobs') {
+                            returnToRef.current = null;
+                            router.push('/jobs?postJob=1');
+                        }
                     }}
                     onSuccess={(saved) => {
                         const row = { ...saved, email: saved.email ?? '', status: saved.status ?? '' } as Lead;
@@ -549,6 +724,10 @@ export default function LeadsPage() {
                             const exists = prev.some((item) => item.id === saved.id);
                             return exists ? prev.map((item) => (item.id === saved.id ? row : item)) : [row, ...prev];
                         });
+                        if (returnToRef.current === 'jobs' && saved.id) {
+                            returnToRef.current = null;
+                            router.replace(`/jobs?postJob=1&leadId=${saved.id}`);
+                        }
                     }}
                 />
             )}
@@ -562,11 +741,11 @@ export default function LeadsPage() {
                         <div className="w-12 h-12 rounded-full bg-red-100 flex items-center justify-center mb-4">
                             <Trash2 className="w-6 h-6 text-red-600" />
                         </div>
-                        <h2 className="text-xl font-bold text-gray-900 mb-2">Delete lead</h2>
+                        <h2 className="text-xl font-bold text-gray-900 mb-2">Delete client</h2>
                         <p className="text-sm text-gray-600 mb-6">
                             Are you sure you want to delete{' '}
                             <span className="font-semibold text-gray-900">
-                                {`${showDeleteModal.first_name || ''} ${showDeleteModal.last_name || ''}`.trim() || 'this lead'}
+                                {`${showDeleteModal.first_name || ''} ${showDeleteModal.last_name || ''}`.trim() || 'this client'}
                             </span>
                             ? This cannot be undone.
                         </p>

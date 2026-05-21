@@ -184,5 +184,5 @@ class CandidateAdmin(admin.ModelAdmin):
 
     @admin.action(description="Export selected as CSV")
     def export_as_csv(self, request, queryset):
-        from apps.candidates.services import export_candidates_csv
+        from apps.candidates.services.candidate_service import export_candidates_csv
         return export_candidates_csv(queryset)

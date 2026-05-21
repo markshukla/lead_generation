@@ -95,6 +95,33 @@ class JobDescriptionParseApiTests(APITestCase):
         self.assertEqual(fields["salary_min"], 1200000)
         self.assertEqual(fields["salary_max"], 1800000)
         self.assertIn("Remote", fields["tags"])
+        self.assertEqual(fields["mandatory_skills"], [])
+        self.assertEqual(fields["optional_skills"], [])
+        self.assertEqual(fields["key_responsibilities"], [])
+
+    def test_parse_jd_returns_structured_skills_and_responsibilities(self):
+        response = self.client.post(
+            "/jobs/job-descriptions/parse-jd-text/",
+            {
+                "jd_text": """
+                Job Title: Senior Backend Developer
+                Mandatory Skills:
+                - Python
+                - Django REST Framework
+                Optional Skills: AWS, Docker
+                Key Responsibilities:
+                - Build scalable APIs
+                - Own production monitoring
+                """,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        fields = response.data["data"]["fields"]
+        self.assertEqual(fields["mandatory_skills"], ["Python", "Django REST Framework"])
+        self.assertEqual(fields["optional_skills"], ["AWS", "Docker"])
+        self.assertEqual(fields["key_responsibilities"], ["Build scalable APIs", "Own production monitoring"])
 
     def test_parse_jd_text_returns_same_shape_as_upload(self):
         body = """
@@ -241,3 +268,102 @@ class JobDescriptionClientJobIdApiTests(APITestCase):
         r2 = self.client.post("/jobs/job-descriptions/", {"lead": lead_solo_2.pk}, format="json")
         self.assertEqual(r2.status_code, status.HTTP_201_CREATED)
         self.assertEqual(r2.data["data"]["client_job_id"], 1)
+
+
+class JobDescriptionStructuredFieldsApiTests(APITestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            email="structured-jd@example.com",
+            password="testpass123",
+        )
+        self.client.force_authenticate(user=self.user)
+        self.lead = Lead.objects.create(
+            owner=self.user,
+            first_name="Structured",
+            last_name="Client",
+            email="structured@example.com",
+            company_name="Structured Co",
+        )
+
+    def test_create_accepts_structured_jd_arrays(self):
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {
+                "lead": self.lead.pk,
+                "client_job_designation": "Backend Engineer",
+                "mandatory_skills": ["Python", "Django"],
+                "optional_skills": ["AWS"],
+                "key_responsibilities": ["Build APIs", "Improve observability"],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        data = response.data["data"]
+        self.assertEqual(data["mandatory_skills"], ["Python", "Django"])
+        self.assertEqual(data["optional_skills"], ["AWS"])
+        self.assertEqual(data["key_responsibilities"], ["Build APIs", "Improve observability"])
+        job = JobDescription.objects.get(lead=self.lead, client_job_designation="Backend Engineer")
+        self.assertEqual(job.mandatory_skills, ["Python", "Django"])
+
+    def test_create_defaults_structured_jd_arrays_to_empty_lists(self):
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {"lead": self.lead.pk, "client_job_designation": "Empty Arrays Role"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        data = response.data["data"]
+        self.assertEqual(data["mandatory_skills"], [])
+        self.assertEqual(data["optional_skills"], [])
+        self.assertEqual(data["key_responsibilities"], [])
+
+    def test_update_accepts_empty_arrays(self):
+        job = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=100,
+            client_job_designation="Structured Role",
+            mandatory_skills=["Python"],
+            optional_skills=["AWS"],
+            key_responsibilities=["Build APIs"],
+        )
+
+        response = self.client.patch(
+            f"/jobs/job-descriptions/{job.pk}/",
+            {
+                "mandatory_skills": [],
+                "optional_skills": [],
+                "key_responsibilities": [],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        data = response.data["data"]
+        self.assertEqual(data["mandatory_skills"], [])
+        self.assertEqual(data["optional_skills"], [])
+        self.assertEqual(data["key_responsibilities"], [])
+        job.refresh_from_db()
+        self.assertEqual(job.mandatory_skills, [])
+
+    def test_list_and_detail_serialize_structured_jd_arrays(self):
+        job = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=101,
+            client_job_designation="Serialized Role",
+            mandatory_skills=["Python"],
+            optional_skills=[],
+            key_responsibilities=["Ship features"],
+        )
+
+        list_response = self.client.get("/jobs/job-descriptions/")
+        self.assertEqual(list_response.status_code, status.HTTP_200_OK)
+        row = next(item for item in list_response.data["data"]["results"] if item["id"] == job.pk)
+        self.assertEqual(row["mandatory_skills"], ["Python"])
+        self.assertEqual(row["optional_skills"], [])
+        self.assertEqual(row["key_responsibilities"], ["Ship features"])
+
+        detail_response = self.client.get(f"/jobs/job-descriptions/{job.pk}/")
+        self.assertEqual(detail_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(detail_response.data["data"]["mandatory_skills"], ["Python"])

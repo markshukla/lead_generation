@@ -27,6 +27,9 @@ export interface Job {
     status?: string;
     jd_description?: string | null;
     tags?: string[];
+    mandatory_skills?: string[];
+    optional_skills?: string[];
+    key_responsibilities?: string[];
     created_at?: string;
     updated_at?: string;
 }
@@ -206,4 +209,7 @@ export interface CreateJobPayload {
     job_type?: string;
     status?: string;
     tags?: string[];
+    mandatory_skills?: string[];
+    optional_skills?: string[];
+    key_responsibilities?: string[];
 }

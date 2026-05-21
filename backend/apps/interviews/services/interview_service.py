@@ -127,6 +127,16 @@ def build_screening_overview(*, user, company_id: Optional[str], job_id: int) ->
                 "candidate_name": candidate.full_name,
                 "candidate_email": candidate.primary_email,
                 "candidate_status": candidate.status,
+                "current_title": candidate.current_title,
+                "years_of_experience": candidate.years_of_experience,
+                "expected_ctc": candidate.expected_ctc,
+                "expected_salary": candidate.expected_ctc,
+                "expected_joining": candidate.expected_joining.isoformat() if candidate.expected_joining else None,
+                "expected_joining_date": candidate.expected_joining.isoformat() if candidate.expected_joining else None,
+                "current_ctc": candidate.current_ctc,
+                "notice_period": candidate.notice_period,
+                "current_designation": candidate.current_designation,
+                "current_location": candidate.current_location,
                 "candidate_answer": qna.candidate_answer if qna else [],
                 "interview_detail": (
                     {

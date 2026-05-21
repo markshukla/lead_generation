@@ -98,9 +98,30 @@ function normalizeApiRow(raw: Record<string, unknown>): ScreeningOverviewRow | n
         candidate_name: name || `Candidate ${n}`,
         candidate_email: email,
         ...(candidateStatus ? { candidate_status: candidateStatus } : {}),
+        current_title: stringOrNull(raw.current_title),
+        years_of_experience: numberStringOrNull(raw.years_of_experience),
+        expected_ctc: numberStringOrNull(raw.expected_ctc),
+        expected_salary: numberStringOrNull(raw.expected_salary ?? raw.expected_ctc),
+        expected_joining: stringOrNull(raw.expected_joining),
+        expected_joining_date: stringOrNull(raw.expected_joining_date ?? raw.expected_joining),
+        current_ctc: numberStringOrNull(raw.current_ctc),
+        notice_period: stringOrNull(raw.notice_period),
+        current_designation: stringOrNull(raw.current_designation),
+        current_location: stringOrNull(raw.current_location),
         interview_detail,
         questions,
     };
+}
+
+function stringOrNull(value: unknown): string | null {
+    if (value === null || value === undefined || value === '') return null;
+    return typeof value === 'string' ? value : String(value);
+}
+
+function numberStringOrNull(value: unknown): number | string | null {
+    if (value === null || value === undefined || value === '') return null;
+    if (typeof value === 'number' || typeof value === 'string') return value;
+    return String(value);
 }
 
 async function fetchAllBestMatchCandidates(jobId: number, signal?: AbortSignal): Promise<Candidate[]> {
@@ -159,6 +180,16 @@ export async function fetchJobScreeningOverview(jobId: number, signal?: AbortSig
             candidate_name: c.full_name?.trim() || `Candidate ${cid}`,
             candidate_email: c.primary_email?.trim() || null,
             candidate_status: c.status,
+            current_title: c.current_title ?? null,
+            years_of_experience: c.years_of_experience ?? null,
+            expected_ctc: c.expected_ctc ?? null,
+            expected_salary: c.expected_salary ?? c.expected_ctc ?? null,
+            expected_joining: c.expected_joining ?? null,
+            expected_joining_date: c.expected_joining_date ?? c.expected_joining ?? null,
+            current_ctc: c.current_ctc ?? null,
+            notice_period: c.notice_period ?? null,
+            current_designation: c.current_designation ?? null,
+            current_location: c.current_location ?? null,
             interview_detail: emptyInterviewDetail(),
             questions: [],
         };

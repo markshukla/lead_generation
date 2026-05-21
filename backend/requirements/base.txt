@@ -111,8 +111,10 @@ tzdata==2025.3
 openpyxl==3.1.5                  # Excel file handling
 pandas==2.3.3                   # Data processing
 numpy==1.26.4                   # Numerical operations
+pymupdf==1.27.2.3               # Fast primary PDF text extraction / OCR rendering for resume autofill
+pdfplumber==0.11.4              # Layout-aware PDF extraction for resume autofill (fallback)
 pypdf==6.10.0                   # PDF text extraction for resume autofill (fallback)
-pdfplumber==0.11.4              # Layout-aware PDF extraction for resume autofill (primary)
+pytesseract==0.3.13             # Optional OCR fallback wrapper; requires system tesseract binary
 python-docx==1.2.0              # DOCX text extraction for resume autofill
 
 

@@ -144,6 +144,17 @@ NOTIF_DISPATCH_SYNC=1
 
 **Optional (resume autofill and bulk parse):** `RESUME_BULK_MAX_FILES` (default `20`) caps how many files may be sent to `POST /candidates/candidates/bulk-parse-resume/`. `RESUME_BULK_MAX_TOTAL_BYTES` (default `0` = no cap) enforces a maximum combined size for that request when set in `.env`.
 
+**New machine checklist (resume autofill):**
+
+```bash
+cd backend && cp .env.example .env   # fill DATABASE_* and optional GEMINI_API_KEY
+pip install -r requirements/dev.txt  # pdfplumber + pypdf for PDF resumes
+python manage.py migrate
+cd ../frontend && cp .env.example .env.local   # set NEXT_PUBLIC_API_URL=http://localhost:8000
+```
+
+Rule-based autofill works with `RESUME_LLM_PROVIDER=none`. Set `GEMINI_API_KEY` only if you want AI to fill missing fields.
+
 ### 6. Run Migrations
 
 ```bash

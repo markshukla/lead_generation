@@ -53,12 +53,14 @@ class LeadCreateUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model  = Lead
         fields = [
+            "id",
             "first_name", "last_name", "role",
             "email", "phone",
             "company_name", "industry",
             "address", "city", "country", "timezone",
             "lead_source", "status", "referred_through", "notes", "report_to",
         ]
+        read_only_fields = ["id"]
 
     def validate_email(self, value: str) -> str:
         email = (value or "").strip().lower()

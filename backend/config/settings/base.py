@@ -429,6 +429,17 @@ LOGGING = {
             "level": "INFO", 
             "propagate": False,
         },
+        # Keep app DEBUG logging intact while suppressing noisy PDF parser internals.
+        "pdfminer": {
+            "handlers": ["console", "file_app", "file_error"],
+            "level": "WARNING",
+            "propagate": False,
+        },
+        "pdfplumber": {
+            "handlers": ["console", "file_app", "file_error"],
+            "level": "WARNING",
+            "propagate": False,
+        },
         
         # Database Query Logging (Toggleable via .env)
         "django.db.backends": {
@@ -487,6 +498,26 @@ RESUME_LLM_TIMEOUT_SECONDS = env.int("RESUME_LLM_TIMEOUT_SECONDS", default=12)
 RESUME_LLM_MAX_INPUT_CHARS = env.int("RESUME_LLM_MAX_INPUT_CHARS", default=12000)
 RESUME_PARSE_CACHE_TTL_SECONDS = env.int("RESUME_PARSE_CACHE_TTL_SECONDS", default=3600)
 RESUME_PARSE_CACHE_VERSION = env.str("RESUME_PARSE_CACHE_VERSION", default="v1")
+MAX_RESUME_FILE_SIZE_MB = env.float("MAX_RESUME_FILE_SIZE_MB", default=10.0)
+MAX_RESUME_PAGES = env.int("MAX_RESUME_PAGES", default=20)
+MAX_EXTRACTION_TIME_SECONDS = env.float("MAX_EXTRACTION_TIME_SECONDS", default=8.0)
+MAX_OCR_PAGES = env.int("MAX_OCR_PAGES", default=3)
+RESUME_EXTRACTION_POOL_SIZE = env.int("RESUME_EXTRACTION_POOL_SIZE", default=4)
+RESUME_LLM_POOL_SIZE = env.int("RESUME_LLM_POOL_SIZE", default=2)
+RESUME_EXTRACTION_MAX_INFLIGHT = env.int("RESUME_EXTRACTION_MAX_INFLIGHT", default=8)
+RESUME_LLM_MAX_INFLIGHT = env.int("RESUME_LLM_MAX_INFLIGHT", default=4)
+RESUME_EXTRACTION_QUEUE_WAIT_MS = env.int("RESUME_EXTRACTION_QUEUE_WAIT_MS", default=250)
+RESUME_USE_SUBPROCESS_EXTRACTION = env.bool("RESUME_USE_SUBPROCESS_EXTRACTION", default=True)
+RESUME_SUBPROCESS_BATCH_PDF_EXTRACTORS = env.bool("RESUME_SUBPROCESS_BATCH_PDF_EXTRACTORS", default=True)
+RESUME_SUBPROCESS_KILL_GRACE_SECONDS = env.float("RESUME_SUBPROCESS_KILL_GRACE_SECONDS", default=1.0)
+RESUME_DOCX_MAX_ZIP_MEMBERS = env.int("RESUME_DOCX_MAX_ZIP_MEMBERS", default=500)
+RESUME_DOCX_MAX_UNCOMPRESSED_BYTES = env.int(
+    "RESUME_DOCX_MAX_UNCOMPRESSED_BYTES",
+    default=50 * 1024 * 1024,
+)
+RESUME_DOCX_MAX_COMPRESSION_RATIO = env.float("RESUME_DOCX_MAX_COMPRESSION_RATIO", default=100.0)
+RESUME_OCR_ENABLED = env.bool("RESUME_OCR_ENABLED", default=True)
+RESUME_OCR_LANGUAGES = env.str("RESUME_OCR_LANGUAGES", default="eng")
 # Bulk POST /candidates/candidates/bulk-parse-resume/ (multipart, field: resumes)
 RESUME_BULK_MAX_FILES = env.int("RESUME_BULK_MAX_FILES", default=20)
 

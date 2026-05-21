@@ -39,6 +39,8 @@ class CandidateListSerializer(serializers.ModelSerializer):
     offer_letter = serializers.SerializerMethodField()
     interviews_count = serializers.SerializerMethodField()
     interview_schedule = serializers.SerializerMethodField()
+    expected_salary = serializers.DecimalField(source="expected_ctc", max_digits=12, decimal_places=2, read_only=True)
+    expected_joining_date = serializers.DateField(source="expected_joining", read_only=True)
 
     class Meta:
         model  = Candidate
@@ -65,7 +67,9 @@ class CandidateListSerializer(serializers.ModelSerializer):
             "notice_period",
             "current_ctc",
             "expected_ctc",
+            "expected_salary",
             "expected_joining",
+            "expected_joining_date",
             "resume",
             "offer_letter",
             "interviews_count",
@@ -241,6 +245,19 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
 
         return email
 
+    def validate_resume(self, value):
+        if value in (None, ""):
+            return value
+        from apps.candidates.services import resume_service
+
+        name = getattr(value, "name", "") or ""
+        try:
+            resume_service.validate_supported_extension(name)
+            resume_service.validate_resume_upload_security(value)
+        except resume_service.ResumeParseError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+        return value
+
     def validate_phone(self, value):
         try:
             return candidate_validation.validate_phone_optional(value)
@@ -362,6 +379,7 @@ class ResumeParseUploadSerializer(serializers.Serializer):
         name = getattr(value, "name", "") or ""
         try:
             resume_service.validate_supported_extension(name)
+            resume_service.validate_resume_upload_security(value)
         except resume_service.ResumeParseError as exc:
             raise serializers.ValidationError(str(exc)) from exc
         return value
@@ -434,6 +452,7 @@ class BulkResumeParseUploadSerializer(serializers.Serializer):
             name = getattr(f, "name", "") or ""
             try:
                 resume_service.validate_supported_extension(name)
+                resume_service.validate_resume_upload_security(f)
             except resume_service.ResumeParseError as exc:
                 raise serializers.ValidationError({"resumes": str(exc)}) from exc
         return {"resumes": list(files)}

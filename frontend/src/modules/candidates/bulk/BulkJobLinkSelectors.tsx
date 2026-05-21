@@ -38,8 +38,8 @@ export function formatJobTitle(j: Job): string {
 }
 
 const SEL =
-    'block w-full min-w-0 max-w-full px-3 py-2 text-sm border border-gray-200 rounded-lg bg-gray-50 text-gray-900 focus:outline-none focus:ring-2 focus:ring-purple-500 box-border appearance-auto';
-const LB = 'block text-xs font-semibold text-gray-600 mb-1';
+    'block w-full min-w-0 max-w-full px-2.5 py-1.5 text-xs border border-gray-200 rounded-md bg-gray-50 text-gray-900 focus:outline-none focus:ring-2 focus:ring-purple-500 box-border appearance-auto';
+const LB = 'block text-[11px] font-semibold text-gray-600 mb-0.5';
 
 type Props = {
     jobs: Job[];
@@ -72,8 +72,8 @@ export function BulkJobLinkSelectors({
     return (
         <div
             className={cn(
-                'grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 sm:items-end sm:gap-4',
-                compact && 'sm:gap-3',
+                'grid w-full min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 sm:items-end sm:gap-3',
+                compact && 'sm:gap-2',
             )}
         >
             <div className="min-w-0 w-full">

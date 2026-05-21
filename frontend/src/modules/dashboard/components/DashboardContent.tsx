@@ -100,7 +100,7 @@ export function DashboardContent() {
                     Overview
                 </h1>
                 <p className="mt-1 text-sm text-gray-500">
-                    High-level snapshot of your leads, candidates, and jobs, powered by live data.
+                    High-level snapshot of your clients, candidates, and jobs, powered by live data.
                 </p>
             </div>
 
@@ -114,7 +114,7 @@ export function DashboardContent() {
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                 <div className="rounded-2xl bg-white shadow-sm border border-gray-100 p-4 sm:p-5 flex flex-col">
                     <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">
-                        Total Leads
+                        Total Clients
                     </p>
                     <p className="mt-2 text-2xl font-bold text-gray-900">
                         {stats ? stats.total_leads : isLoading ? '—' : 0}
@@ -144,7 +144,7 @@ export function DashboardContent() {
 
                 <div className="rounded-2xl bg-white shadow-sm border border-gray-100 p-4 sm:p-5 flex flex-col">
                     <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">
-                        Lead → Candidate Rate
+                        Client → Candidate Rate
                     </p>
                     <p className="mt-2 text-2xl font-bold text-gray-900">
                         {stats ? `${stats.conversion_rate}%` : isLoading ? '—' : '0%'}
@@ -156,15 +156,15 @@ export function DashboardContent() {
             {/* Two-column layout for recent activity */}
             <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
                 <div className="xl:col-span-2 space-y-4">
-                    {/* Recent leads table */}
+                    {/* Recent clients table */}
                     <div className="rounded-2xl bg-white shadow-sm border border-gray-100 p-4 sm:p-5">
                         <div className="flex items-center justify-between mb-4">
                             <div>
                                 <h2 className="text-sm font-semibold text-gray-900">
-                                    Recent Leads
+                                    Recent Clients
                                 </h2>
                                 <p className="text-xs text-gray-500">
-                                    Latest leads from your pipeline (live from API)
+                                    Latest clients from your pipeline (live from API)
                                 </p>
                             </div>
                         </div>
@@ -173,7 +173,7 @@ export function DashboardContent() {
                                 <thead className="bg-gray-50">
                                     <tr>
                                         <th className="px-3 py-2 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wide">
-                                            Lead
+                                            Client
                                         </th>
                                         <th className="px-3 py-2 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wide">
                                             Email
@@ -190,7 +190,7 @@ export function DashboardContent() {
                                     {recentLeads.map((lead) => (
                                         <tr key={lead.id}>
                                             <td className="px-3 py-2 whitespace-nowrap text-sm text-gray-900">
-                                                {[lead.first_name, lead.last_name].filter(Boolean).join(' ') || `Lead #${lead.id}`}
+                                                {[lead.first_name, lead.last_name].filter(Boolean).join(' ') || `Client #${lead.id}`}
                                             </td>
                                             <td className="px-3 py-2 whitespace-nowrap text-sm text-gray-500">
                                                 {lead.email || '—'}
@@ -213,7 +213,7 @@ export function DashboardContent() {
                                                 colSpan={4}
                                                 className="px-3 py-6 text-center text-sm text-gray-400"
                                             >
-                                                No leads found.
+                                                No clients found.
                                             </td>
                                         </tr>
                                     )}

@@ -6,8 +6,8 @@ export const candidateKeys = {
     all: ['candidates'] as const,
     lists: () => [...candidateKeys.all, 'list'] as const,
     list: (params: CandidateListQueryParams) => [...candidateKeys.lists(), params] as const,
-    bestMatch: (jobId: number, page: number, pageSize: number) =>
-        [...candidateKeys.all, 'bestMatch', jobId, page, pageSize] as const,
+    bestMatch: (jobId: number, page: number, pageSize: number, ordering?: string) =>
+        [...candidateKeys.all, 'bestMatch', jobId, page, pageSize, ordering ?? ''] as const,
     /** Prefix for every best-match list page for a job (invalidation / refetch). */
     bestMatchForJob: (jobId: number) => [...candidateKeys.all, 'bestMatch', jobId] as const,
     detail: (id: number | string) => [...candidateKeys.all, 'detail', id] as const,

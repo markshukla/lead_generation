@@ -571,41 +571,35 @@ class ResumePipelineTests(APITestCase):
         self.assertEqual(result, {})
         self.assertIn("DeadlineExceeded", ai_parser.get_last_error())
 
-    def test_pipeline_triggers_llm_when_title_and_company_missing(self):
-        # Email + name + phone but no detectable title/company should be
-        # considered weak now, so the LLM is invoked to fill the gap.
+    def test_pipeline_skips_llm_when_title_and_company_missing(self):
         uploaded = build_txt_upload(
             "\n".join([
                 "Alice Thompson",
                 "alice.t@example.com",
                 "+91 12345 67890",
+                "Python, Django, PostgreSQL",
             ])
         )
 
-        llm_result = {
-            "current_title": "Staff Engineer",
-            "current_company": "Globex",
-            "skills": ["Python", "Kubernetes"],
-        }
-        with mock.patch.object(ai_parser, "parse_with_llm", return_value=llm_result) as llm_mock:
+        with mock.patch.object(ai_parser, "parse_with_llm", return_value={}) as llm_mock:
             result = resume_pipeline.run_resume_pipeline(uploaded)
 
-        llm_mock.assert_called_once()
-        self.assertTrue(result["source"]["ai"])
+        llm_mock.assert_not_called()
+        self.assertFalse(result["source"]["ai"])
         self.assertEqual(result["fields"]["full_name"], "Alice Thompson")
         self.assertEqual(result["fields"]["primary_email"], "alice.t@example.com")
-        self.assertEqual(result["fields"]["current_title"], "Staff Engineer")
-        self.assertEqual(result["fields"]["current_company"], "Globex")
 
     def test_is_weak_triggers_on_suspicious_name(self):
-        # Unit-level guard: even if every other critical field is populated,
-        # a section-header-looking full_name must force the LLM fallback.
+        # Low critical count + suspicious name stays weak.
         self.assertTrue(resume_pipeline._is_weak({
             "full_name": "PROFESSIONAL SNAPSHOT",
             "primary_email": "a@b.com",
+        }))
+        # Enough critical fields → skip LLM even if name looks like a header.
+        self.assertFalse(resume_pipeline._is_weak({
+            "full_name": "PROFESSIONAL SNAPSHOT",
+            "primary_email": "a@b.com",
             "phone": "+911",
-            "current_title": "Engineer",
-            "current_company": "Acme",
             "skills": ["Python"],
         }))
         # Sanity check: a real-looking name with the same other fields is strong.

@@ -65,6 +65,21 @@ JobDescriptionViewSet_POST = {
                     "items": {"type": "string", "maxLength": 100},
                     "description": "Internal tags for this posting (optional).",
                 },
+                "mandatory_skills": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Structured must-have skills parsed or entered from the JD.",
+                },
+                "optional_skills": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Structured nice-to-have skills parsed or entered from the JD.",
+                },
+                "key_responsibilities": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Structured responsibilities parsed or entered from the JD.",
+                },
             },
             "required": ["lead"],
         }

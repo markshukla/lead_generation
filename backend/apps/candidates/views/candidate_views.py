@@ -10,6 +10,7 @@ Uses a ModelViewSet with:
 
 import logging
 
+from django.db import transaction
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.filters import OrderingFilter
@@ -18,7 +19,7 @@ from rest_framework.exceptions import ValidationError as DRFValidationError
 from drf_spectacular.utils import extend_schema, extend_schema_view
 
 from apps.candidates import selectors
-from apps.candidates import services
+from apps.candidates.services import candidate_service, resume_service
 from apps.candidates.best_job_match_union import combined_best_match_queryset
 from apps.jobs import selectors as job_selectors
 from apps.candidates.api_descriptions import (
@@ -72,7 +73,7 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
 
 
     filter_backends    = [OrderingFilter]
-    ordering_fields    = ["created_at", "full_name", "status", "years_of_experience"]
+    ordering_fields    = ["created_at", "full_name", "status", "years_of_experience", "expected_ctc"]
     ordering           = ["-created_at"]
 
     def get_queryset(self):
@@ -127,52 +128,54 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
     # ------------------------------------------------------------------
 
     def perform_create(self, serializer):
-        payload = dict(serializer.validated_data)
-        jd_id = payload.pop("job_description_id", None)
-        link_src = services.infer_job_link_source_for_write(
-            bulk_import_state=payload.get("bulk_import_state"),
-        )
-        serializer.instance = services.create_candidate(
-            validated_data=payload,
-            owner=self.request.user,
-        )
-        if jd_id is not None:
-            link = services.link_candidate_to_job_description(
-                user=self.request.user,
-                candidate=serializer.instance,
-                job_description_id=jd_id,
-                company_id=self.request.headers.get("X-Company-Id"),
-                link_source=link_src,
+        with transaction.atomic():
+            payload = dict(serializer.validated_data)
+            jd_id = payload.pop("job_description_id", None)
+            link_src = candidate_service.infer_job_link_source_for_write(
+                bulk_import_state=payload.get("bulk_import_state"),
             )
-            if not link:
-                raise DRFValidationError(
-                    {"job_description_id": "Unable to link job (not found or not accessible)."}
+            serializer.instance = candidate_service.create_candidate(
+                validated_data=payload,
+                owner=self.request.user,
+            )
+            if jd_id is not None:
+                link = candidate_service.link_candidate_to_job_description(
+                    user=self.request.user,
+                    candidate=serializer.instance,
+                    job_description_id=jd_id,
+                    company_id=self.request.headers.get("X-Company-Id"),
+                    link_source=link_src,
                 )
+                if not link:
+                    raise DRFValidationError(
+                        {"job_description_id": "Unable to link job (not found or not accessible)."}
+                    )
 
     def perform_update(self, serializer):
-        payload = dict(serializer.validated_data)
-        jd_id = payload.pop("job_description_id", None)
-        inst = serializer.instance
-        bulk_state = payload.get("bulk_import_state")
-        if bulk_state is None:
-            bulk_state = getattr(inst, "bulk_import_state", None)
-        link_src = services.infer_job_link_source_for_write(bulk_import_state=bulk_state)
-        serializer.instance = services.update_candidate(
-            instance=inst,
-            validated_data=payload,
-        )
-        if jd_id is not None:
-            link = services.link_candidate_to_job_description(
-                user=self.request.user,
-                candidate=serializer.instance,
-                job_description_id=jd_id,
-                company_id=self.request.headers.get("X-Company-Id"),
-                link_source=link_src,
+        with transaction.atomic():
+            payload = dict(serializer.validated_data)
+            jd_id = payload.pop("job_description_id", None)
+            inst = serializer.instance
+            bulk_state = payload.get("bulk_import_state")
+            if bulk_state is None:
+                bulk_state = getattr(inst, "bulk_import_state", None)
+            link_src = candidate_service.infer_job_link_source_for_write(bulk_import_state=bulk_state)
+            serializer.instance = candidate_service.update_candidate(
+                instance=inst,
+                validated_data=payload,
             )
-            if not link:
-                raise DRFValidationError(
-                    {"job_description_id": "Unable to link job (not found or not accessible)."}
+            if jd_id is not None:
+                link = candidate_service.link_candidate_to_job_description(
+                    user=self.request.user,
+                    candidate=serializer.instance,
+                    job_description_id=jd_id,
+                    company_id=self.request.headers.get("X-Company-Id"),
+                    link_source=link_src,
                 )
+                if not link:
+                    raise DRFValidationError(
+                        {"job_description_id": "Unable to link job (not found or not accessible)."}
+                    )
 
     # ------------------------------------------------------------------
     # Extra actions
@@ -195,7 +198,7 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        services.update_candidate_status(instance=candidate, new_status=new_status)
+        candidate_service.update_candidate_status(instance=candidate, new_status=new_status)
         return Response(
             {"success": True, "data": {"message": f"Status updated to '{new_status}'.", "id": candidate.id}},
             status=status.HTTP_200_OK,
@@ -208,7 +211,7 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
     @action(detail=False, methods=["get"], url_path="export")
     def export(self, request):
         qs = self.filter_queryset(self.get_queryset())
-        return services.export_candidates_csv(qs)
+        return candidate_service.export_candidates_csv(qs)
 
     @extend_schema(**CandidateAPIView_BEST_MATCH)
     @action(detail=False, methods=["get"], url_path="best-match")
@@ -251,7 +254,20 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
     def parse_resume(self, request):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        result = services.parse_resume_upload(serializer.validated_data["resume"])
+        try:
+            result = resume_service.parse_resume_upload(serializer.validated_data["resume"])
+        except resume_service.ResumeParseError as exc:
+            raise DRFValidationError({"resume": str(exc)}) from exc
+        except Exception as exc:
+            logger.exception(
+                "parse_resume_unexpected_error request_id=%s",
+                getattr(request, "request_id", "-"),
+            )
+            raise DRFValidationError({
+                "resume": (
+                    "We could not parse this resume. Try another file or fill the form manually."
+                ),
+            }) from exc
         return Response(result, status=status.HTTP_200_OK)
 
     @extend_schema(**CandidateAPIView_BULK_PARSE_RESUME)
@@ -259,7 +275,7 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
     def bulk_parse_resumes(self, request):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        results = services.parse_resumes_bulk(serializer.validated_data["resumes"])
+        results = resume_service.parse_resumes_bulk(serializer.validated_data["resumes"])
         return Response({"results": results}, status=status.HTTP_200_OK)
 
     @extend_schema(**CandidateAPIView_RESUME_BULK_UPLOAD)
@@ -268,7 +284,7 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
         ser = ResumeBulkUploadSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         ids = ser.validated_data.get("candidate_ids") or []
-        n = services.resume_bulk_upload_drafts(
+        n = candidate_service.resume_bulk_upload_drafts(
             user=request.user,
             candidate_ids=ids,
         )

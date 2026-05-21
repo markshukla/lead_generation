@@ -10,7 +10,6 @@ import { mergeAutofillResultIntoForm } from './mergeAutofillFromParseResult';
 import { buildCandidateForm } from '@/modules/candidates/candidateFormUtils';
 import { getApiError } from '@/lib/apiUtils';
 import { jobsService, type Job } from '@/modules/jobs/services/jobsService';
-import { BulkJobLinkSelectors } from './BulkJobLinkSelectors';
 
 type Phase = 'parsing' | 'review' | 'finalizing' | 'summary';
 
@@ -448,26 +447,6 @@ export function BulkImportModal({
 
     return (
         <>
-            <div className="pointer-events-auto fixed inset-x-0 top-0 z-[70] border-b border-gray-200 bg-white/95 px-4 py-3 shadow-sm backdrop-blur-sm">
-                <div className="mx-auto flex max-w-6xl flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
-                    <p className="max-w-md text-xs text-gray-600">
-                        <span className="font-semibold text-gray-800">Bulk import defaults</span>
-                        &nbsp;— job link is created only when you save each candidate below, not during parsing.
-                    </p>
-                    <div className="min-w-0 w-full sm:max-w-none sm:flex-1 sm:basis-0">
-                        <BulkJobLinkSelectors
-                            compact
-                            jobs={importJobs}
-                            leadId={sessionLeadId}
-                            jobDescriptionId={sessionJobId}
-                            onLeadChange={setSessionLeadId}
-                            onJobChange={setSessionJobId}
-                        />
-                    </div>
-                </div>
-                {importJobsError && <p className="mx-auto mt-2 max-w-6xl text-xs text-red-600">{importJobsError}</p>}
-            </div>
-
             <AddCandidateModal
                 onClose={onClose}
                 onSuccess={() => {

@@ -95,7 +95,7 @@ def parse_job_description_upload(uploaded_file) -> dict:
 
     fields = _parse_job_fields_from_text(text)
     warnings = []
-    if not fields:
+    if not _has_detected_job_fields(fields):
         warnings.append("No job details were detected from this document.")
 
     return {
@@ -144,7 +144,7 @@ def parse_job_description_text(jd_text: str) -> dict:
 
     fields = _parse_job_fields_from_text(plain)
     warnings = []
-    if not fields:
+    if not _has_detected_job_fields(fields):
         warnings.append("No job details were detected from this text.")
 
     return {
@@ -213,7 +213,11 @@ def best_match_counts(
 def _parse_job_fields_from_text(text: str) -> dict:
     normalized_text = text.replace("\r", "\n")
     lines = [line.strip(" \t:-") for line in normalized_text.splitlines() if line.strip()]
-    fields: dict = {}
+    fields: dict = {
+        "mandatory_skills": [],
+        "optional_skills": [],
+        "key_responsibilities": [],
+    }
 
     title = (
         _extract_labeled_value(
@@ -262,6 +266,41 @@ def _parse_job_fields_from_text(text: str) -> dict:
     tags = _extract_tags(normalized_text)
     if tags:
         fields["tags"] = tags
+
+    fields["mandatory_skills"] = _extract_structured_list_section(
+        normalized_text,
+        [
+            "mandatory skills",
+            "must have skills",
+            "required skills",
+            "requirements",
+            "technical skills",
+            "skills required",
+        ],
+    )
+    fields["optional_skills"] = _extract_structured_list_section(
+        normalized_text,
+        [
+            "optional skills",
+            "nice to have",
+            "nice-to-have",
+            "preferred skills",
+            "good to have",
+            "preferred qualifications",
+        ],
+    )
+    fields["key_responsibilities"] = _extract_structured_list_section(
+        normalized_text,
+        [
+            "key responsibilities",
+            "responsibilities",
+            "roles and responsibilities",
+            "role responsibilities",
+            "what you will do",
+        ],
+        max_items=12,
+        max_len=500,
+    )
 
     return fields
 
@@ -381,6 +420,97 @@ def _extract_tags(text: str) -> list[str]:
     return tags
 
 
+def _extract_structured_list_section(
+    text: str,
+    headings: list[str],
+    *,
+    max_items: int = 20,
+    max_len: int = 120,
+) -> list[str]:
+    lines = text.replace("\r", "\n").splitlines()
+    heading_patterns = [re.escape(heading).replace("\\ ", r"\s+") for heading in headings]
+    heading_re = re.compile(rf"^\s*(?:{'|'.join(heading_patterns)})\s*:?\s*$", re.IGNORECASE)
+    stop_re = re.compile(
+        r"^\s*(?:job title|position|location|employment type|experience|salary|about us|benefits|"
+        r"mandatory skills|must have skills|required skills|requirements|technical skills|skills required|"
+        r"optional skills|nice to have|nice-to-have|preferred skills|good to have|preferred qualifications|"
+        r"key responsibilities|responsibilities|roles and responsibilities|role responsibilities|what you will do)\s*(?:[:\-].*)?$",
+        re.IGNORECASE,
+    )
+
+    items: list[str] = []
+    in_section = False
+    for raw_line in lines:
+        line = raw_line.strip()
+        if not line:
+            if in_section and items:
+                break
+            continue
+
+        inline = _extract_inline_heading_items(line, headings, max_len=max_len)
+        if inline is not None:
+            items.extend(inline)
+            in_section = True
+            continue
+
+        if heading_re.match(line):
+            in_section = True
+            continue
+
+        if in_section and stop_re.match(line):
+            break
+
+        if in_section:
+            cleaned = _clean_list_item(line, max_len=max_len)
+            if cleaned:
+                items.append(cleaned)
+            elif items:
+                break
+
+        if len(items) >= max_items:
+            break
+
+    return _dedupe_preserving_order(items[:max_items])
+
+
+def _extract_inline_heading_items(line: str, headings: list[str], *, max_len: int) -> list[str] | None:
+    for heading in headings:
+        heading_pattern = re.escape(heading).replace("\\ ", r"\s+")
+        match = re.match(rf"^\s*{heading_pattern}\s*[:\-]\s*(.+)$", line, flags=re.IGNORECASE)
+        if match:
+            return [
+                cleaned
+                for part in _split_list_text(match.group(1))
+                if (cleaned := _clean_text(part, max_len=max_len))
+            ]
+    return None
+
+
+def _clean_list_item(value: str, *, max_len: int) -> str | None:
+    cleaned = re.sub(r"^\s*(?:[-*•●◦▪▫]|\d+[\.)])\s*", "", value).strip()
+    if not cleaned:
+        return None
+    if len(cleaned.split()) > 28 and "," in cleaned:
+        return None
+    return _clean_text(cleaned, max_len=max_len)
+
+
+def _split_list_text(value: str) -> list[str]:
+    return [part.strip() for part in re.split(r",|;|\||/|\s+and\s+", value) if part.strip()]
+
+
+def _dedupe_preserving_order(items: list[str]) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        key = item.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(item)
+    return out
+
+
 def _job_parse_confidence(fields: dict) -> float:
     important = [
         "client_job_designation",
@@ -392,6 +522,10 @@ def _job_parse_confidence(fields: dict) -> float:
     ]
     score = sum(1 for key in important if fields.get(key)) / len(important)
     return round(min(1.0, score), 2)
+
+
+def _has_detected_job_fields(fields: dict) -> bool:
+    return any(bool(value) for value in fields.values())
 
 
 def _clean_text(value: str, *, max_len: int) -> str | None:

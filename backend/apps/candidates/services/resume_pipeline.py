@@ -259,9 +259,18 @@ def _build_resume_cache_key(uploaded_file: Any) -> str | None:
         str(getattr(settings, "RESUME_LLM_MODEL", "")),
         str(getattr(settings, "RESUME_LLM_FALLBACK_MODEL", "")),
         str(getattr(settings, "RESUME_LLM_MAX_INPUT_CHARS", "")),
+        "weak-skip-title-v1",
     ])
     config_hash = hashlib.sha256(config_signature.encode("utf-8")).hexdigest()[:12]
     return f"resume-parse:{cache_version}:{config_hash}:{file_hash}"
+
+
+_RANK_NAME_TOKENS: frozenset[str] = frozenset({
+    "air",
+    "marshal",
+    "wing",
+    "commander",
+})
 
 
 def _is_suspicious_name(value: Any) -> bool:
@@ -269,44 +278,48 @@ def _is_suspicious_name(value: Any) -> bool:
     ``True`` when ``value`` looks like a resume section heading that the rule
     parser accidentally latched onto (e.g. ``"PROFESSIONAL SNAPSHOT"``).
 
-    Matching is case-insensitive and token-based so that variants like
-    ``"Personal Profile"`` or ``"Work Experience"`` all trigger the LLM
-    fallback, but a normal human name like ``"Sanjay Gupta"`` does not.
+    Honorific / rank tokens (Colonel, Air Marshal, …) are ignored.
     """
     if not isinstance(value, str) or not value.strip():
         return False
-    tokens = [token.lower() for token in value.split() if token]
+    tokens = [token.lower().strip(".") for token in value.split() if token]
     if not tokens:
         return False
-    return any(token in _SUSPICIOUS_NAME_TOKENS for token in tokens)
+    content_tokens = [
+        token
+        for token in tokens
+        if token not in _HONORIFIC_TOKENS and token not in _RANK_NAME_TOKENS
+    ]
+    if not content_tokens:
+        return False
+    return any(token in _SUSPICIOUS_NAME_TOKENS for token in content_tokens)
 
 
 def _is_weak(rule_fields: dict[str, Any]) -> bool:
     """
-    Rule output is 'weak' (i.e. worth spending an LLM call on) when any of:
+    Rule output is 'weak' (LLM-worthy) when critical contact/content is missing.
 
-    * ``primary_email`` is missing, OR
-    * ``full_name`` is missing or suspicious (see :func:`_is_suspicious_name`), OR
-    * both ``current_title`` and ``current_company`` are missing, OR
-    * fewer than :data:`MIN_FIELDS_FOR_STRONG_RESULT` of the ``CRITICAL_FIELDS``
-      are populated.
-
-    The last two conditions catch resumes where rule parsing found the email
-    and some stray metadata but missed the actual role/company — the main
-    reason the rule-only path produces half-filled autofill forms.
+    Missing ``current_title`` / ``current_company`` alone does **not** trigger
+    the LLM — that was causing ~15s Gemini calls on otherwise good parses.
     """
     if not rule_fields:
         return True
     if not rule_fields.get("primary_email"):
         return True
-    full_name = rule_fields.get("full_name")
-    if not full_name or _is_suspicious_name(full_name):
-        return True
-    if not rule_fields.get("current_title") and not rule_fields.get("current_company"):
-        return True
+
     populated_critical = sum(
         1 for key in CRITICAL_FIELDS if _is_populated(rule_fields.get(key))
     )
+    full_name = rule_fields.get("full_name")
+    if full_name and _is_suspicious_name(full_name):
+        return populated_critical < MIN_FIELDS_FOR_STRONG_RESULT
+
+    if populated_critical >= MIN_FIELDS_FOR_STRONG_RESULT:
+        return False
+
+    if not full_name:
+        return True
+
     return populated_critical < MIN_FIELDS_FOR_STRONG_RESULT
 
 

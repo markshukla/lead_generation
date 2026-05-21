@@ -73,10 +73,10 @@ cp .env.example .env.local
 Then open `.env.local` and set the backend API URL:
 
 ```env
-NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
+NEXT_PUBLIC_API_URL=http://localhost:8000
 ```
 
-> ⚠️ Make sure your backend server is running on port `8000` before starting the frontend.
+> Resume autofill calls `POST /candidates/candidates/parse-resume/` on that backend. On a new machine, also copy `backend/.env.example` → `backend/.env` and install Python deps (`pip install -r requirements/dev.txt`).
 
 ### 5. Run the Development Server
 

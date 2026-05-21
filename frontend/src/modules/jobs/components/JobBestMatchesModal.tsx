@@ -21,6 +21,21 @@ import { candidateKeys, invalidateCandidatePipelineCaches } from '@/modules/cand
 const PAGE_SIZE = 10;
 const INTERVIEW_ROUNDS = ['', 'HR', 'L1', 'L2', 'Manager', 'Final'] as const;
 const INTERVIEW_STATUSES = ['', 'scheduled', 'completed', 'rejected', 'selected'] as const;
+type SortKey = 'expected_ctc' | 'years_of_experience';
+type SortState = { key: SortKey; direction: 'asc' | 'desc' } | null;
+type DragPosition = { x: number; y: number };
+type WindowRect = { x: number; y: number; width: number; height: number };
+type ResizeHandle = 'left' | 'right' | 'bottom' | 'bottom-left' | 'bottom-right' | 'top-left' | 'top-right';
+
+const WINDOW_MIN_WIDTH = 900;
+const WINDOW_MIN_HEIGHT = 500;
+const WINDOW_MAX_WIDTH_RATIO = 0.95;
+const WINDOW_MAX_HEIGHT_RATIO = 0.92;
+const WINDOW_DEFAULT_WIDTH_RATIO = 0.85;
+const WINDOW_DEFAULT_HEIGHT_RATIO = 0.75;
+const WINDOW_VIEWPORT_PADDING = 16;
+const DASHBOARD_SIDEBAR_OFFSET_PX = 168;
+const DESKTOP_BREAKPOINT_PX = 1024;
 
 type Props = {
     job: Job | null;
@@ -33,6 +48,123 @@ type Props = {
 function candidateNumericId(c: Candidate): number | null {
     const n = Number(c.id);
     return Number.isFinite(n) ? n : null;
+}
+
+function displayValue(value: unknown): string {
+    if (value === null || value === undefined || value === '') return '—';
+    return String(value);
+}
+
+function compactMoney(value: unknown): string {
+    if (value === null || value === undefined || value === '') return '—';
+    const n = typeof value === 'number' ? value : Number(String(value).replace(/,/g, ''));
+    if (!Number.isFinite(n)) return String(value);
+    return new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(n);
+}
+
+function formatDate(value: unknown): string {
+    if (!value) return '—';
+    const date = new Date(String(value));
+    if (Number.isNaN(date.getTime())) return String(value);
+    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function SortHeader({
+    label,
+    sortKey,
+    sort,
+    onSort,
+    align = 'left',
+}: {
+    label: string;
+    sortKey: SortKey;
+    sort: SortState;
+    onSort: (key: SortKey) => void;
+    align?: 'left' | 'right';
+}) {
+    const active = sort?.key === sortKey;
+    const indicator = active ? (sort.direction === 'asc' ? ' ↑' : ' ↓') : '';
+    return (
+        <button
+            type="button"
+            onClick={() => onSort(sortKey)}
+            className={`inline-flex items-center gap-1 hover:text-blue-800 ${align === 'right' ? 'justify-end text-right' : ''}`}
+            aria-label={`Sort by ${label}`}
+        >
+            {label}
+            <span aria-hidden>{indicator}</span>
+        </button>
+    );
+}
+
+function viewportSidebarOffset(): number {
+    if (typeof window === 'undefined') return 0;
+    return window.innerWidth >= DESKTOP_BREAKPOINT_PX ? DASHBOARD_SIDEBAR_OFFSET_PX : 0;
+}
+
+function windowLimits() {
+    if (typeof window === 'undefined') {
+        return {
+            leftBound: 0,
+            rightBound: 1400,
+            topBound: 0,
+            bottomBound: 900,
+            minWidth: WINDOW_MIN_WIDTH,
+            minHeight: WINDOW_MIN_HEIGHT,
+            maxWidth: 1400,
+            maxHeight: 828,
+        };
+    }
+    const leftBound = viewportSidebarOffset() + WINDOW_VIEWPORT_PADDING;
+    const rightBound = window.innerWidth - WINDOW_VIEWPORT_PADDING;
+    const topBound = WINDOW_VIEWPORT_PADDING;
+    const bottomBound = window.innerHeight - WINDOW_VIEWPORT_PADDING;
+    const availableWidth = Math.max(320, rightBound - leftBound);
+    const availableHeight = Math.max(320, bottomBound - topBound);
+    const maxWidth = Math.min(window.innerWidth * WINDOW_MAX_WIDTH_RATIO, availableWidth);
+    const maxHeight = Math.min(window.innerHeight * WINDOW_MAX_HEIGHT_RATIO, availableHeight);
+    return {
+        leftBound,
+        rightBound,
+        topBound,
+        bottomBound,
+        minWidth: Math.min(WINDOW_MIN_WIDTH, availableWidth),
+        minHeight: Math.min(WINDOW_MIN_HEIGHT, availableHeight),
+        maxWidth,
+        maxHeight: Math.max(Math.min(WINDOW_MIN_HEIGHT, availableHeight), maxHeight),
+    };
+}
+
+function clampWindowRect(rect: WindowRect): WindowRect {
+    const limits = windowLimits();
+    const width = Math.min(Math.max(rect.width, limits.minWidth), limits.maxWidth);
+    const height = Math.min(Math.max(rect.height, limits.minHeight), limits.maxHeight);
+    const x = Math.min(Math.max(rect.x, limits.leftBound), limits.rightBound - width);
+    const y = Math.min(Math.max(rect.y, limits.topBound), limits.bottomBound - height);
+    return { x, y, width, height };
+}
+
+function initialWindowRect(): WindowRect {
+    if (typeof window === 'undefined') {
+        return { x: 0, y: 0, width: 1200, height: 700 };
+    }
+    const limits = windowLimits();
+    const availableWidth = limits.rightBound - limits.leftBound;
+    const availableHeight = limits.bottomBound - limits.topBound;
+    const width = Math.min(
+        Math.max(window.innerWidth * WINDOW_DEFAULT_WIDTH_RATIO, limits.minWidth),
+        limits.maxWidth,
+    );
+    const height = Math.min(
+        Math.max(window.innerHeight * WINDOW_DEFAULT_HEIGHT_RATIO, limits.minHeight),
+        limits.maxHeight,
+    );
+    return clampWindowRect({
+        width,
+        height,
+        x: limits.leftBound + Math.max(0, (availableWidth - width) / 2),
+        y: limits.topBound + Math.max(0, (availableHeight - height) / 2),
+    });
 }
 
 function parseListResponse(res: unknown): { rows: Candidate[]; count: number } {
@@ -93,6 +225,16 @@ function screeningRowFromCandidate(candidate: Candidate): ScreeningOverviewRow |
         candidate_name: candidate.full_name?.trim() || `Candidate ${id}`,
         candidate_email: candidate.primary_email?.trim() || null,
         candidate_status: candidate.status,
+        current_title: candidate.current_title ?? null,
+        years_of_experience: candidate.years_of_experience ?? null,
+        expected_ctc: candidate.expected_ctc ?? null,
+        expected_salary: candidate.expected_salary ?? candidate.expected_ctc ?? null,
+        expected_joining: candidate.expected_joining ?? null,
+        expected_joining_date: candidate.expected_joining_date ?? candidate.expected_joining ?? null,
+        current_ctc: candidate.current_ctc ?? null,
+        notice_period: candidate.notice_period ?? null,
+        current_designation: candidate.current_designation ?? null,
+        current_location: candidate.current_location ?? null,
         interview_detail: emptyInterviewDetail(),
         questions: [],
     };
@@ -249,7 +391,9 @@ function CandidateScreeningPanel({
                                     </div>
                                     <div className="grid gap-3 lg:grid-cols-2">
                                         <label className="block">
-                                            <span className="mb-1 block text-xs font-medium text-gray-600">Question</span>
+                                            <span className="mb-1 block text-xs font-medium text-gray-600">
+                                                Question <span className="text-red-500">*</span>
+                                            </span>
                                             <textarea
                                                 className="min-h-[72px] w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-purple-400"
                                                 value={q.question}
@@ -342,17 +486,34 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     const [savingCandidateId, setSavingCandidateId] = useState<number | null>(null);
     const [panelSaveError, setPanelSaveError] = useState('');
     const [panelSaveMessage, setPanelSaveMessage] = useState('');
+    const [sort, setSort] = useState<SortState>(null);
+    const [windowRect, setWindowRect] = useState<WindowRect>(() => initialWindowRect());
+    const [isDragging, setIsDragging] = useState(false);
+    const [isResizing, setIsResizing] = useState(false);
+    const modalRef = useRef<HTMLDivElement>(null);
+    const dragRef = useRef<{
+        pointerId: number;
+        startPointer: DragPosition;
+        startRect: WindowRect;
+    } | null>(null);
+    const resizeRef = useRef<{
+        pointerId: number;
+        handle: ResizeHandle;
+        startPointer: DragPosition;
+        startRect: WindowRect;
+    } | null>(null);
     const headerCheckboxRef = useRef<HTMLInputElement>(null);
     const selectedCandidateLabelsRef = useRef<Map<number, string>>(new Map());
     const queryClient = useQueryClient();
 
     const jobIdNum = job?.id != null ? Number(job.id) : 0;
+    const ordering = sort ? `${sort.direction === 'desc' ? '-' : ''}${sort.key}` : undefined;
     const listQuery = useQuery({
-        queryKey: candidateKeys.bestMatch(jobIdNum, page, PAGE_SIZE),
+        queryKey: candidateKeys.bestMatch(jobIdNum, page, PAGE_SIZE, ordering),
         enabled: open && Number.isFinite(jobIdNum) && jobIdNum > 0,
         queryFn: async ({ signal }) => {
             const res = await candidateService.getCandidates(
-                { best_match_job: jobIdNum, page },
+                { best_match_job: jobIdNum, page, ordering },
                 { signal },
             );
             return parseListResponse(res);
@@ -388,6 +549,11 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
 
     useEffect(() => {
         if (!open) {
+            setWindowRect(initialWindowRect());
+            setIsDragging(false);
+            setIsResizing(false);
+            dragRef.current = null;
+            resizeRef.current = null;
             setSelectedIds(new Set());
             setPage(1);
             setSelectingAllMatches(false);
@@ -398,9 +564,15 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
             setSavingCandidateId(null);
             setPanelSaveError('');
             setPanelSaveMessage('');
+            setSort(null);
             selectedCandidateLabelsRef.current.clear();
             return;
         }
+        setWindowRect(initialWindowRect());
+        setIsDragging(false);
+        setIsResizing(false);
+        dragRef.current = null;
+        resizeRef.current = null;
         setSelectedIds(new Set());
         setPage(1);
         setShareFeedback(null);
@@ -410,15 +582,145 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         setSavingCandidateId(null);
         setPanelSaveError('');
         setPanelSaveMessage('');
+        setSort(null);
         selectedCandidateLabelsRef.current.clear();
     }, [open, job?.id]);
+
+    useEffect(() => {
+        if (!open) return;
+        const onResize = () => setWindowRect((rect) => clampWindowRect(rect));
+        window.addEventListener('resize', onResize);
+        return () => window.removeEventListener('resize', onResize);
+    }, [open]);
+
+    useEffect(() => {
+        if (!open) return;
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                onClose();
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [onClose, open]);
 
     useEffect(() => {
         setExpandedCandidateId(null);
         setDraftsByCandidate({});
         setPanelSaveError('');
         setPanelSaveMessage('');
-    }, [page]);
+    }, [page, ordering]);
+
+    const toggleSort = useCallback((key: SortKey) => {
+        setPage(1);
+        setSort((prev) => {
+            if (!prev || prev.key !== key) return { key, direction: 'desc' };
+            if (prev.direction === 'desc') return { key, direction: 'asc' };
+            return null;
+        });
+    }, []);
+
+    const handleHeaderPointerDown = useCallback(
+        (event: React.PointerEvent<HTMLDivElement>) => {
+            if (event.button !== 0) return;
+            const target = event.target as HTMLElement | null;
+            if (target?.closest('[data-no-drag="true"]')) return;
+
+            dragRef.current = {
+                pointerId: event.pointerId,
+                startPointer: { x: event.clientX, y: event.clientY },
+                startRect: windowRect,
+            };
+            event.currentTarget.setPointerCapture(event.pointerId);
+            setIsDragging(true);
+        },
+        [windowRect],
+    );
+
+    const handleHeaderPointerMove = useCallback(
+        (event: React.PointerEvent<HTMLDivElement>) => {
+            const active = dragRef.current;
+            if (!active || active.pointerId !== event.pointerId) return;
+            event.preventDefault();
+            setWindowRect(
+                clampWindowRect({
+                    ...active.startRect,
+                    x: active.startRect.x + event.clientX - active.startPointer.x,
+                    y: active.startRect.y + event.clientY - active.startPointer.y,
+                }),
+            );
+        },
+        [],
+    );
+
+    const stopDragging = useCallback((event?: React.PointerEvent<HTMLDivElement>) => {
+        if (event && dragRef.current?.pointerId === event.pointerId && event.currentTarget.hasPointerCapture(event.pointerId)) {
+            event.currentTarget.releasePointerCapture(event.pointerId);
+        }
+        dragRef.current = null;
+        setIsDragging(false);
+    }, []);
+
+    const handleResizePointerDown = useCallback(
+        (handle: ResizeHandle) => (event: React.PointerEvent<HTMLDivElement>) => {
+            if (event.button !== 0) return;
+            event.preventDefault();
+            event.stopPropagation();
+            resizeRef.current = {
+                pointerId: event.pointerId,
+                handle,
+                startPointer: { x: event.clientX, y: event.clientY },
+                startRect: windowRect,
+            };
+            event.currentTarget.setPointerCapture(event.pointerId);
+            setIsResizing(true);
+        },
+        [windowRect],
+    );
+
+    const handleResizePointerMove = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+        const active = resizeRef.current;
+        if (!active || active.pointerId !== event.pointerId) return;
+        event.preventDefault();
+        const dx = event.clientX - active.startPointer.x;
+        const dy = event.clientY - active.startPointer.y;
+        let next = { ...active.startRect };
+
+        if (active.handle.includes('right')) {
+            next.width = active.startRect.width + dx;
+        }
+        if (active.handle.includes('left')) {
+            next.x = active.startRect.x + dx;
+            next.width = active.startRect.width - dx;
+        }
+        if (active.handle.includes('bottom')) {
+            next.height = active.startRect.height + dy;
+        }
+        if (active.handle.includes('top')) {
+            next.y = active.startRect.y + dy;
+            next.height = active.startRect.height - dy;
+        }
+
+        const limits = windowLimits();
+        next.width = Math.min(Math.max(next.width, limits.minWidth), limits.maxWidth);
+        next.height = Math.min(Math.max(next.height, limits.minHeight), limits.maxHeight);
+        if (active.handle.includes('left')) {
+            next.x = active.startRect.x + active.startRect.width - next.width;
+        }
+        if (active.handle.includes('top')) {
+            next.y = active.startRect.y + active.startRect.height - next.height;
+        }
+        setWindowRect(clampWindowRect(next));
+    }, []);
+
+    const stopResizing = useCallback((event?: React.PointerEvent<HTMLDivElement>) => {
+        if (event && resizeRef.current?.pointerId === event.pointerId && event.currentTarget.hasPointerCapture(event.pointerId)) {
+            event.currentTarget.releasePointerCapture(event.pointerId);
+        }
+        resizeRef.current = null;
+        setIsResizing(false);
+    }, []);
 
     useEffect(() => {
         if (expandedCandidateId === null || !screeningQuery.data) return;
@@ -633,6 +935,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                 const res = await candidateService.getCandidates({
                     best_match_job: jid,
                     page: p,
+                    ordering,
                 });
                 const { rows } = parseListResponse(res);
                 for (const c of rows) {
@@ -649,7 +952,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         } finally {
             setSelectingAllMatches(false);
         }
-    }, [job?.id, totalCount, selectedIds]);
+    }, [job?.id, ordering, totalCount, selectedIds]);
 
     const clearSelection = useCallback(() => {
         setSelectedIds(new Set());
@@ -700,15 +1003,37 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     const allMatchesSelected = totalCount > 0 && selectedIds.size === totalCount;
 
     return (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
+        <div
+            className="fixed inset-y-0 left-0 right-0 z-[70] flex items-center justify-center overflow-hidden bg-black/35 p-2 sm:p-3 lg:left-[10.5rem] lg:bg-transparent lg:p-4"
+            onClick={onClose}
+        >
             <div
-                className="flex max-h-[85vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
+                ref={modalRef}
+                className={`fixed flex flex-col overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-2xl shadow-black/20 ${
+                    isDragging || isResizing
+                        ? 'select-none shadow-black/30 transition-none'
+                        : 'transition-[box-shadow,opacity,transform] duration-150'
+                }`}
+                style={{
+                    left: windowRect.x,
+                    top: windowRect.y,
+                    width: windowRect.width,
+                    height: windowRect.height,
+                }}
                 onClick={(e) => e.stopPropagation()}
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="best-matches-title"
             >
-                <div className="flex items-start justify-between gap-4 border-b border-gray-100 px-5 py-4">
+                <div
+                    className={`flex touch-none select-none items-start justify-between gap-4 border-b border-gray-100 px-4 py-3 sm:px-5 sm:py-4 ${
+                        isDragging ? 'cursor-grabbing' : 'cursor-grab'
+                    }`}
+                    onPointerDown={handleHeaderPointerDown}
+                    onPointerMove={handleHeaderPointerMove}
+                    onPointerUp={stopDragging}
+                    onPointerCancel={stopDragging}
+                >
                     <div className="min-w-0">
                         <h2 id="best-matches-title" className="text-lg font-semibold text-gray-900">
                             Best matches
@@ -718,14 +1043,10 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                             {' · '}
                             {title}
                         </p>
-                        <p className="mt-2 text-[11px] text-gray-400">
-                            Includes anyone linked to this posting from a candidate profile (Edit / Add) plus role/title
-                            matches (substring on designation and title fields). If the posting has a minimum experience,
-                            matched candidates must meet that floor only—the job’s maximum experience is not applied.
-                        </p>
                     </div>
                     <button
                         type="button"
+                        data-no-drag="true"
                         onClick={onClose}
                         className="shrink-0 rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
                         aria-label="Close"
@@ -734,14 +1055,55 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                     </button>
                 </div>
 
-                <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
+                <div
+                    className="absolute inset-y-3 left-0 z-50 w-2 cursor-ew-resize"
+                    onPointerDown={handleResizePointerDown('left')}
+                    onPointerMove={handleResizePointerMove}
+                    onPointerUp={stopResizing}
+                    onPointerCancel={stopResizing}
+                    aria-hidden="true"
+                />
+                <div
+                    className="absolute inset-y-3 right-0 z-50 w-2 cursor-ew-resize"
+                    onPointerDown={handleResizePointerDown('right')}
+                    onPointerMove={handleResizePointerMove}
+                    onPointerUp={stopResizing}
+                    onPointerCancel={stopResizing}
+                    aria-hidden="true"
+                />
+                <div
+                    className="absolute inset-x-3 bottom-0 z-50 h-2 cursor-ns-resize"
+                    onPointerDown={handleResizePointerDown('bottom')}
+                    onPointerMove={handleResizePointerMove}
+                    onPointerUp={stopResizing}
+                    onPointerCancel={stopResizing}
+                    aria-hidden="true"
+                />
+                {[
+                    ['bottom-left', 'bottom-0 left-0 cursor-nesw-resize'],
+                    ['bottom-right', 'bottom-0 right-0 cursor-nwse-resize'],
+                    ['top-left', 'left-0 top-0 cursor-nwse-resize'],
+                    ['top-right', 'right-0 top-0 cursor-nesw-resize'],
+                ].map(([handle, className]) => (
+                    <div
+                        key={handle}
+                        className={`absolute z-50 h-4 w-4 ${className}`}
+                        onPointerDown={handleResizePointerDown(handle as ResizeHandle)}
+                        onPointerMove={handleResizePointerMove}
+                        onPointerUp={stopResizing}
+                        onPointerCancel={stopResizing}
+                        aria-hidden="true"
+                    />
+                ))}
+
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-3 py-2 sm:px-5 sm:py-3">
                     {error && (
                         <div className="mb-3 rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-700">
                             {error}
                         </div>
                     )}
                     {totalCount > 0 && (
-                        <div className="mb-3 space-y-2">
+                        <div className="mb-2 shrink-0 space-y-2">
                             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-100 bg-gray-50/80 px-3 py-2 text-xs text-gray-600">
                                 <span>
                                     {selectedIds.size === 0 ? (
@@ -819,14 +1181,14 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                     ) : !listQuery.isError && candidates.length === 0 ? (
                         <p className="py-8 text-center text-sm text-gray-500">No matching candidates in your pool.</p>
                     ) : (
-                        <div className="overflow-x-auto">
-                        <table className="w-full min-w-[820px] text-left text-sm">
-                            <thead className="sticky top-0 bg-white text-[11px] font-semibold uppercase tracking-wider text-blue-600">
+                        <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-gray-100">
+                        <table className="min-w-[1280px] table-fixed text-left text-xs sm:text-sm">
+                            <thead className="sticky top-0 z-30 bg-white text-[10px] font-semibold uppercase tracking-wider text-blue-600">
                                 <tr className="border-b border-gray-100">
-                                    <th className="w-9 py-2 pr-2">
+                                    <th className="sticky left-0 z-40 w-8 bg-white py-2 pl-2 pr-1 shadow-[6px_0_10px_-10px_rgba(0,0,0,0.35)]">
                                         <span className="sr-only">Expand</span>
                                     </th>
-                                    <th className="w-10 py-2 pr-2">
+                                    <th className="sticky left-8 z-40 w-8 bg-white py-2 px-1">
                                         <input
                                             ref={headerCheckboxRef}
                                             type="checkbox"
@@ -837,11 +1199,21 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                             aria-label="Select all on this page"
                                         />
                                     </th>
-                                    <th className="py-2 pr-3">Name</th>
-                                    <th className="py-2 pr-3">Email</th>
-                                    <th className="min-w-[8.5rem] py-2 pr-3">Status</th>
-                                    <th className="py-2 pr-3">Current title</th>
-                                    <th className="py-2 text-right">Yrs exp</th>
+                                    <th className="sticky left-16 z-40 w-36 bg-white py-2 px-2">Name</th>
+                                    <th className="w-44 py-2 px-2">Email</th>
+                                    <th className="sticky left-52 z-40 w-36 bg-white py-2 px-2 shadow-[8px_0_12px_-12px_rgba(0,0,0,0.4)]">Status</th>
+                                    <th className="w-40 py-2 px-2">Current title</th>
+                                    <th className="w-28 py-2 px-2 text-right">
+                                        <SortHeader label="Expected Salary" sortKey="expected_ctc" sort={sort} onSort={toggleSort} align="right" />
+                                    </th>
+                                    <th className="w-28 py-2 px-2">Expected Joining</th>
+                                    <th className="w-24 py-2 px-2 text-right">Current CTC</th>
+                                    <th className="w-24 py-2 px-2">Notice</th>
+                                    <th className="w-40 py-2 px-2">Current Designation</th>
+                                    <th className="w-32 py-2 px-2">Location</th>
+                                    <th className="w-20 py-2 px-2 text-right">
+                                        <SortHeader label="Yrs exp" sortKey="years_of_experience" sort={sort} onSort={toggleSort} align="right" />
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -858,16 +1230,16 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                         <Fragment key={String(c.id)}>
                                             <tr
                                                 key={String(c.id)}
-                                                className="cursor-pointer border-b border-gray-50 transition hover:bg-purple-50/30"
+                                                className="group cursor-pointer border-b border-gray-50 transition hover:bg-purple-50/30"
                                                 onClick={() => {
                                                     if (nid !== null) toggleExpandedCandidate(nid);
                                                 }}
                                             >
-                                                <td className="py-2.5 pr-2 align-middle">
+                                                <td className="sticky left-0 z-20 bg-white py-2 pl-2 pr-1 align-middle shadow-[6px_0_10px_-10px_rgba(0,0,0,0.35)] group-hover:bg-purple-50">
                                                     {nid !== null ? (
                                                         <button
                                                             type="button"
-                                                            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-gray-400 hover:bg-purple-50 hover:text-purple-700 focus:outline-none focus:ring-2 focus:ring-purple-400"
+                                                            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-gray-400 hover:bg-purple-50 hover:text-purple-700 focus:outline-none focus:ring-2 focus:ring-purple-400"
                                                             aria-expanded={isExpanded}
                                                             aria-label={`${isExpanded ? 'Collapse' : 'Expand'} screening QnA for ${c.full_name || 'candidate'}`}
                                                             onClick={(e) => {
@@ -885,46 +1257,64 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                         <span className="text-gray-300">—</span>
                                                     )}
                                                 </td>
-                                                <td className="py-2.5 pr-2 align-middle">
-                                                    {nid !== null ? (
-                                                        <input
-                                                            type="checkbox"
-                                                            checked={checked}
+                                            <td className="sticky left-8 z-20 bg-white px-1 py-2 align-middle group-hover:bg-purple-50">
+                                                {nid !== null ? (
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={checked}
                                                             onChange={() => toggleSelection(nid)}
-                                                            disabled={loading}
-                                                            className="h-4 w-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
-                                                            aria-label={`Select ${c.full_name || 'candidate'}`}
-                                                            onClick={(e) => e.stopPropagation()}
-                                                        />
-                                                    ) : (
-                                                        <span className="text-gray-300">—</span>
-                                                    )}
-                                                </td>
-                                                <td className="py-2.5 pr-3 font-medium text-gray-900">
-                                                    <Link
-                                                        href={`/candidates/${String(c.id)}/contact`}
-                                                        className="text-purple-700 hover:underline"
+                                                        disabled={loading}
+                                                        className="h-4 w-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
+                                                        aria-label={`Select ${c.full_name || 'candidate'}`}
                                                         onClick={(e) => e.stopPropagation()}
-                                                    >
-                                                        {c.full_name || '—'}
-                                                    </Link>
-                                                </td>
-                                                <td className="max-w-[10rem] truncate py-2.5 pr-3 text-gray-600" title={c.primary_email}>
-                                                    {c.primary_email || '—'}
-                                                </td>
-                                                <td className="py-2.5 pr-3 align-middle" onClick={(e) => e.stopPropagation()}>
-                                                    <CandidateStatusSelect candidateId={c.id} status={c.status || 'new'} />
-                                                </td>
-                                                <td className="max-w-[10rem] truncate py-2.5 pr-3 text-gray-600" title={c.current_title}>
-                                                    {c.current_title || '—'}
-                                                </td>
-                                                <td className="py-2.5 text-right text-gray-600">
-                                                    {c.years_of_experience != null ? String(c.years_of_experience) : '—'}
-                                                </td>
-                                            </tr>
+                                                    />
+                                                ) : (
+                                                    <span className="text-gray-300">—</span>
+                                                )}
+                                            </td>
+                                            <td className="sticky left-16 z-20 max-w-36 truncate bg-white px-2 py-2 font-medium text-gray-900 group-hover:bg-purple-50" title={c.full_name || ''}>
+                                                <Link
+                                                    href={`/candidates/${String(c.id)}/contact`}
+                                                    className="text-purple-700 hover:underline"
+                                                        onClick={(e) => e.stopPropagation()}
+                                                >
+                                                    {c.full_name || '—'}
+                                                </Link>
+                                            </td>
+                                            <td className="truncate px-2 py-2 text-gray-600" title={c.primary_email}>
+                                                {c.primary_email || '—'}
+                                            </td>
+                                            <td className="sticky left-52 z-20 bg-white px-2 py-2 align-middle shadow-[8px_0_12px_-12px_rgba(0,0,0,0.4)] group-hover:bg-purple-50" onClick={(e) => e.stopPropagation()}>
+                                                <CandidateStatusSelect candidateId={c.id} status={c.status || 'new'} />
+                                            </td>
+                                            <td className="truncate px-2 py-2 text-gray-600" title={c.current_title}>
+                                                {c.current_title || '—'}
+                                            </td>
+                                            <td className="px-2 py-2 text-right text-gray-600" title={displayValue(c.expected_salary ?? c.expected_ctc)}>
+                                                {compactMoney(c.expected_salary ?? c.expected_ctc)}
+                                            </td>
+                                            <td className="px-2 py-2 text-gray-600" title={displayValue(c.expected_joining_date ?? c.expected_joining)}>
+                                                {formatDate(c.expected_joining_date ?? c.expected_joining)}
+                                            </td>
+                                            <td className="px-2 py-2 text-right text-gray-600" title={displayValue(c.current_ctc)}>
+                                                {compactMoney(c.current_ctc)}
+                                            </td>
+                                            <td className="truncate px-2 py-2 text-gray-600" title={c.notice_period || ''}>
+                                                {c.notice_period || '—'}
+                                            </td>
+                                            <td className="truncate px-2 py-2 text-gray-600" title={c.current_designation || ''}>
+                                                {c.current_designation || '—'}
+                                            </td>
+                                            <td className="truncate px-2 py-2 text-gray-600" title={c.current_location || ''}>
+                                                {c.current_location || '—'}
+                                            </td>
+                                            <td className="px-2 py-2 text-right text-gray-600">
+                                                {c.years_of_experience != null ? String(c.years_of_experience) : '—'}
+                                            </td>
+                                        </tr>
                                             {isExpanded && (
                                                 <tr key={`${String(c.id)}-screening`} className="border-b border-purple-100 bg-purple-50/20">
-                                                    <td colSpan={7} className="px-2 py-3 sm:px-4">
+                                                    <td colSpan={13} className="px-2 py-3 sm:px-4">
                                                         <CandidateScreeningPanel
                                                             row={activeDraft}
                                                             loading={screeningQuery.isLoading || (screeningQuery.isFetching && !activeDraft)}

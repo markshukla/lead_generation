@@ -53,6 +53,7 @@ class JobDescriptionListSerializer(serializers.ModelSerializer):
             "salary_min", "salary_max", "salary_currency",
             "experience_min", "experience_max",
             "job_location", "job_type", "status", "jd_description", "tags",
+            "mandatory_skills", "optional_skills", "key_responsibilities",
             "created_at", "updated_at",
         ]
         read_only_fields = ["id", "lead", "lead_id", "created_at", "updated_at"]
@@ -101,6 +102,21 @@ class JobDescriptionCreateUpdateSerializer(serializers.ModelSerializer):
         required=False,
         allow_empty=True,
     )
+    mandatory_skills = serializers.ListField(
+        child=serializers.CharField(max_length=1000),
+        required=False,
+        allow_empty=True,
+    )
+    optional_skills = serializers.ListField(
+        child=serializers.CharField(max_length=1000),
+        required=False,
+        allow_empty=True,
+    )
+    key_responsibilities = serializers.ListField(
+        child=serializers.CharField(max_length=2000),
+        required=False,
+        allow_empty=True,
+    )
 
     class Meta:
         model = JobDescription
@@ -110,6 +126,7 @@ class JobDescriptionCreateUpdateSerializer(serializers.ModelSerializer):
             "salary_min", "salary_max", "salary_currency",
             "experience_min", "experience_max",
             "job_location", "job_type", "status", "jd_description", "tags",
+            "mandatory_skills", "optional_skills", "key_responsibilities",
         ]
 
     def validate(self, attrs: dict) -> dict:

@@ -26,6 +26,16 @@ export type ScreeningOverviewRow = {
     candidate_email: string | null;
     /** Canonical recruitment status from `Candidate.status` when API provides it. */
     candidate_status?: string;
+    current_title?: string | null;
+    years_of_experience?: number | string | null;
+    expected_ctc?: number | string | null;
+    expected_salary?: number | string | null;
+    expected_joining?: string | null;
+    expected_joining_date?: string | null;
+    current_ctc?: number | string | null;
+    notice_period?: string | null;
+    current_designation?: string | null;
+    current_location?: string | null;
     interview_detail: InterviewDetailPayload | null;
     questions: JobScreeningQuestion[];
 };

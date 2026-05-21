@@ -1,39 +1,89 @@
-# OS and editor
+# OS files
 .DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+Archive.zip
+
+# Editors and local tooling
 .vscode/
 .idea/
+.cursor/
+*.swp
+*.swo
 
-# Backend Python and Django
+# Secrets and environment files
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+frontend/.env*
+!frontend/.env.example
+*.pem
+
+# Python / Django backend
 backend/.venv/
 backend/venv/
+backend/_env/
 backend/**/__pycache__/
 backend/**/*.py[cod]
+backend/**/$py.class
+backend/*.sqlite3
+backend/db.sqlite3
+backend/media/
+backend/staticfiles/
+backend/static/
+backend/logs/
+backend/*.log
+backend/token_cache.json
+
+# Python tests and coverage
 backend/.coverage
 backend/.coveragerc
 backend/.pytest_cache/
 backend/htmlcov/
-backend/.env
-backend/.env.*
-!backend/.env.example
-backend/*.sqlite3
-backend/db.sqlite3
-backend/logs/
-backend/media/
-backend/staticfiles/
-backend/static/
-backend/token_cache.json
+backend/pytest.ini
+backend/test_logging.py
+backend/test_s3_upload.py
+backend/find_chat_id.py
+
+# Backend generated docs / schema
 backend/_api_docs.json
+backend/_api_docs.md
+backend/_api_docs.html
 backend/schema.dbml
 backend/schema_api_docs.json
 
-# Frontend Next.js
+# Backend local deployment artifacts
+backend/nginx/
+backend/docker-compose.yml
+backend/Dockerfile
+backend/auth_setup.py
+
+# Node / Next.js frontend
 frontend/node_modules/
+frontend/.pnp
+frontend/.pnp.*
+frontend/.yarn/*
+!frontend/.yarn/patches
+!frontend/.yarn/plugins
+!frontend/.yarn/releases
+!frontend/.yarn/versions
 frontend/.next/
 frontend/out/
 frontend/build/
 frontend/coverage/
-frontend/.env*
-!frontend/.env.example
+frontend/.vercel/
 frontend/*.tsbuildinfo
 frontend/next-env.d.ts
 
+# Frontend package-manager debug logs
+frontend/npm-debug.log*
+frontend/yarn-debug.log*
+frontend/yarn-error.log*
+frontend/.pnpm-debug.log*

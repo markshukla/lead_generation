@@ -6,9 +6,10 @@ import {
     candidateService,
     Candidate,
     CreateCandidatePayload,
+    type CandidateCreateUploadError,
     type ResumeAutofillResult,
 } from '@/modules/candidates/services/candidateService';
-import { extractValidationFieldErrors, getApiError } from '@/lib/apiUtils';
+import { extractValidationFieldErrors, getApiError, isAbortError } from '@/lib/apiUtils';
 import {
     isValidEmail,
     validateCandidateForm,
@@ -46,11 +47,27 @@ const FILE_INPUT =
 
 const DOC_ACCEPT =
     '.pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const RESUME_ACCEPT =
+    '.pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain';
+const RESUME_ACCEPT_LABEL = 'PDF, DOCX, or TXT';
 
 const DOC_ACTION_PREVIEW =
     'inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md border border-gray-200 text-gray-700 bg-white hover:bg-gray-50 transition disabled:opacity-40 disabled:pointer-events-none';
 const DOC_ACTION_REMOVE =
     'inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 text-red-600 bg-white hover:bg-red-50 transition';
+
+function isAcceptedResumeFile(file: File): boolean {
+    const name = file.name.toLowerCase();
+    const type = file.type.toLowerCase();
+    return (
+        name.endsWith('.pdf') ||
+        name.endsWith('.docx') ||
+        name.endsWith('.txt') ||
+        type === 'application/pdf' ||
+        type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+        type === 'text/plain'
+    );
+}
 function CandidateDocumentSlot({
     label,
     file,
@@ -143,8 +160,11 @@ function AddCandidateModalResumeCard({
     error,
     inputKey,
     lockAttachment = false,
+    disabled = false,
     onPreview,
     previewLoading = false,
+    onRejectedFile,
+    onLockedRemove,
 }: {
     file: File | null;
     onFileChange: (f: File | null) => void;
@@ -156,10 +176,14 @@ function AddCandidateModalResumeCard({
     error?: string;
     inputKey: number;
     lockAttachment?: boolean;
+    disabled?: boolean;
     onPreview: () => void | Promise<void>;
     previewLoading?: boolean;
+    onRejectedFile?: (message: string) => void;
+    onLockedRemove?: () => void;
 }) {
     const inputRef = useRef<HTMLInputElement>(null);
+    const [isDraggingOver, setIsDraggingOver] = useState(false);
     const hasSavedShowing = Boolean(savedUrl && !stripSaved);
     const canPreview = Boolean(file || hasSavedShowing);
     const displayName = file?.name ?? (hasSavedShowing ? (savedUrl?.split('/').pop() || 'Saved resume') : null);
@@ -167,26 +191,64 @@ function AddCandidateModalResumeCard({
     const subtitle =
         stripSaved && savedUrl
             ? 'Marked for removal on save — attach a file to replace.'
-            : displayName ?? 'PDF, Word — attach a file';
+            : displayName ?? `${RESUME_ACCEPT_LABEL} — attach a file`;
+
+    const chooseFile = (nextFile: File | null) => {
+        if (disabled) return;
+        if (nextFile && !isAcceptedResumeFile(nextFile)) {
+            onRejectedFile?.(`Only ${RESUME_ACCEPT_LABEL} resumes are supported.`);
+            return;
+        }
+        onFileChange(nextFile);
+    };
 
     const handlePreview = () => {
         void onPreview();
     };
 
     const handleRemove = () => {
+        if (disabled) return;
         if (file) {
-            onFileChange(null);
+            chooseFile(null);
             return;
         }
         if (hasSavedShowing) onStripSaved();
     };
 
+    const dragEnabled = !lockAttachment && !disabled;
+
     return (
         <div className="w-full min-w-0 sm:w-[min(100%,17.5rem)] shrink-0">
             <div
+                onDragEnter={(e) => {
+                    if (!dragEnabled) return;
+                    e.preventDefault();
+                    setIsDraggingOver(true);
+                }}
+                onDragOver={(e) => {
+                    if (!dragEnabled) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'copy';
+                    setIsDraggingOver(true);
+                }}
+                onDragLeave={(e) => {
+                    if (!dragEnabled) return;
+                    e.preventDefault();
+                    const relatedTarget = e.relatedTarget;
+                    if (relatedTarget instanceof Node && e.currentTarget.contains(relatedTarget)) return;
+                    setIsDraggingOver(false);
+                }}
+                onDrop={(e) => {
+                    if (!dragEnabled) return;
+                    e.preventDefault();
+                    setIsDraggingOver(false);
+                    chooseFile(e.dataTransfer.files?.[0] ?? null);
+                }}
                 className={cn(
                     'rounded-xl border p-3 shadow-sm transition-colors',
-                    error
+                    isDraggingOver
+                        ? 'border-purple-300 bg-purple-50/60'
+                        : error
                         ? 'border-red-200 bg-red-50/40'
                         : 'border-gray-200/90 bg-gradient-to-b from-gray-50/90 to-white'
                 )}
@@ -222,37 +284,53 @@ function AddCandidateModalResumeCard({
 
                 <div className="mt-2.5 flex flex-wrap items-center gap-2">
                     {lockAttachment ? (
-                        <button
-                            type="button"
-                            onClick={handlePreview}
-                            disabled={!canPreview || previewLoading}
-                            title="Preview"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-600 shadow-sm hover:bg-gray-50 disabled:pointer-events-none disabled:opacity-35 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-1"
-                        >
-                            {previewLoading ? (
-                                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                            ) : (
-                                <Eye className="h-4 w-4" aria-hidden />
+                        <>
+                            <button
+                                type="button"
+                                onClick={handlePreview}
+                                disabled={!canPreview || previewLoading}
+                                title="Preview"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-600 shadow-sm hover:bg-gray-50 disabled:pointer-events-none disabled:opacity-35 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-1"
+                            >
+                                {previewLoading ? (
+                                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                                ) : (
+                                    <Eye className="h-4 w-4" aria-hidden />
+                                )}
+                                <span className="sr-only">Preview resume</span>
+                            </button>
+                            {onLockedRemove && (
+                                <button
+                                    type="button"
+                                    onClick={onLockedRemove}
+                                    disabled={disabled}
+                                    title="Skip this resume"
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-100 bg-white text-red-600 shadow-sm hover:bg-red-50 disabled:pointer-events-none disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:ring-offset-1"
+                                >
+                                    <Trash2 className="h-4 w-4" aria-hidden />
+                                    <span className="sr-only">Skip this resume</span>
+                                </button>
                             )}
-                            <span className="sr-only">Preview resume</span>
-                        </button>
+                        </>
                     ) : (
                         <>
                             <input
                                 key={inputKey}
                                 ref={inputRef}
                                 type="file"
-                                accept={DOC_ACCEPT}
+                                accept={RESUME_ACCEPT}
                                 className="sr-only"
+                                disabled={disabled}
                                 onChange={(e) => {
-                                    onFileChange(e.target.files?.[0] ?? null);
+                                    chooseFile(e.target.files?.[0] ?? null);
                                     e.target.value = '';
                                 }}
                             />
                             <button
                                 type="button"
                                 onClick={() => inputRef.current?.click()}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-purple-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-purple-700 shadow-sm hover:bg-purple-50/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-1"
+                                disabled={disabled}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-purple-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-purple-700 shadow-sm hover:bg-purple-50/80 disabled:pointer-events-none disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-1"
                             >
                                 <Upload className="h-3.5 w-3.5" aria-hidden />
                                 {hasAttachment ? 'Replace' : 'Attach file'}
@@ -276,7 +354,8 @@ function AddCandidateModalResumeCard({
                                     type="button"
                                     onClick={handleRemove}
                                     title="Remove"
-                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-100 bg-white text-red-600 shadow-sm hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:ring-offset-1"
+                                    disabled={disabled}
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-100 bg-white text-red-600 shadow-sm hover:bg-red-50 disabled:pointer-events-none disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:ring-offset-1"
                                 >
                                     <Trash2 className="h-4 w-4" aria-hidden />
                                     <span className="sr-only">Remove resume</span>
@@ -406,9 +485,39 @@ const SHOW_RESUME_CONFIDENCE = process.env.NEXT_PUBLIC_SHOW_RESUME_CONFIDENCE ==
 
 /** Must match apps.candidates.services.resume_service.AI_FALLBACK_USED_MESSAGE */
 const RESUME_WARNING_AI_ASSISTANCE_USED = 'AI assistance was used to complete missing fields.';
+const RESUME_WARNING_AI_UNAVAILABLE_PREFIX = 'AI assistance was attempted but returned no result';
+
+function isNonBlockingAiWarning(warning: string): boolean {
+    const upper = warning.toUpperCase();
+    const lower = warning.toLowerCase();
+    if (
+        upper.endsWith('_NOT_FOUND') ||
+        upper === 'SUSPICIOUS_NAME_DETECTED'
+    ) {
+        return true;
+    }
+    return (
+        warning.startsWith(RESUME_WARNING_AI_UNAVAILABLE_PREFIX) ||
+        lower.includes('quota') ||
+        lower.includes('gemini api quota')
+    );
+}
 
 /** Set to true to show the “AI assistance was used…” line in the autofill info banner. */
 const SHOW_AI_ASSISTANCE_BANNER_LINE = process.env.NEXT_PUBLIC_SHOW_RESUME_AI_ASSISTANCE_BANNER === 'true';
+const SHOW_RESUME_FLOW_DIAGNOSTICS = process.env.NEXT_PUBLIC_SHOW_RESUME_FLOW_DIAGNOSTICS === 'true';
+
+type ResumeFlowDiagnostics = {
+    parse_started_at?: string;
+    parse_finished_at?: string;
+    upload_started_at?: string;
+    upload_finished_at?: string;
+    parse_method?: string;
+    parse_duration_ms?: number;
+    upload_duration_ms?: number;
+    parse_failed?: boolean;
+    upload_failed?: boolean;
+};
 
 function buildResumeAutofillInfo(result: ResumeAutofillResult): string {
     const sourceParts: string[] = [];
@@ -424,12 +533,18 @@ function buildResumeAutofillInfo(result: ResumeAutofillResult): string {
     const displayWarnings = SHOW_AI_ASSISTANCE_BANNER_LINE
         ? rawWarnings
         : rawWarnings.filter((w) => w !== RESUME_WARNING_AI_ASSISTANCE_USED);
+    const actionableWarnings = displayWarnings.filter((w) => !isNonBlockingAiWarning(w));
+    const fieldCount = Object.keys(result.fields || {}).length;
+
+    if (fieldCount > 0) {
+        if (actionableWarnings.length > 0) {
+            return `${actionableWarnings[0]} (${sourceLabel}).${confidenceLabel}`;
+        }
+        return `Resume parsed. Review the suggested details before saving.${confidenceLabel}`;
+    }
 
     if (displayWarnings.length > 0) {
         return `${displayWarnings[0]} (${sourceLabel}).${confidenceLabel}`;
-    }
-    if (Object.keys(result.fields || {}).length > 0) {
-        return `Resume parsed ,Review the suggested details before saving.`;
     }
     return `No candidate details were detected from this resume.${confidenceLabel}`;
 }
@@ -495,8 +610,23 @@ export function AddCandidateModal({
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [detailDocUrls, setDetailDocUrls] = useState<{ resume?: string | null; offer_letter?: string | null }>({});
     const [resumeAutofillBaseForm, setResumeAutofillBaseForm] = useState<CreateCandidatePayload>(buildCandidateForm(initialData));
+    const [createdCandidateRetryId, setCreatedCandidateRetryId] = useState<number | string | null>(null);
     const resumeAutofilledFieldsRef = useRef<Partial<CreateCandidatePayload>>({});
     const resumeUserEditedFieldsRef = useRef<Set<keyof CreateCandidatePayload>>(new Set());
+    const resumeParseGenerationRef = useRef(0);
+    const resumeParseAbortRef = useRef<AbortController | null>(null);
+    const resumePreviewGenerationRef = useRef(0);
+    const mountedRef = useRef(true);
+    /** Avoid wiping in-progress autofill/edits when the init effect re-runs for the same add/edit session. */
+    const formInitSessionKeyRef = useRef<string | null>(null);
+    const lastBulkStepKeyRef = useRef<string | null>(null);
+    const backdropPointerDownRef = useRef(false);
+    const onCloseRef = useRef(onClose);
+    const bulkCancelRef = useRef(bulkContext?.onCancel);
+    onCloseRef.current = onClose;
+    bulkCancelRef.current = bulkContext?.onCancel;
+    const flowDiagnosticsRef = useRef<ResumeFlowDiagnostics>({});
+    const isBulkImport = Boolean(bulkContext);
 
     /** Inline resume iframe — blob URLs created here must be revoked on close/unmount */
     const resumePreviewRevokeRef = useRef<(() => void) | null>(null);
@@ -515,28 +645,54 @@ export function AddCandidateModal({
     const [manualJobId, setManualJobId] = useState<number | ''>('');
 
     const dismissResumePreview = useCallback(() => {
+        resumePreviewGenerationRef.current += 1;
         resumePreviewRevokeRef.current?.();
         resumePreviewRevokeRef.current = null;
         setResumePreviewUrl(null);
         setResumePreviewLoading(false);
     }, []);
 
+    const logFlowDiagnostics = useCallback(() => {
+        if (SHOW_RESUME_FLOW_DIAGNOSTICS) {
+            console.debug('resume_flow_diagnostics', flowDiagnosticsRef.current);
+        }
+    }, []);
+
+    const cancelResumeParse = useCallback(() => {
+        if (!parsingResume && !resumeParseAbortRef.current) return;
+        resumeParseGenerationRef.current += 1;
+        resumeParseAbortRef.current?.abort();
+        resumeParseAbortRef.current = null;
+        setParsingResume(false);
+        setResumeAutofillInfo(null);
+        setResumeAutofillError(null);
+    }, [parsingResume]);
+
     const closeOrCancel = useCallback(() => {
+        if (submitting) return;
+        if (parsingResume) {
+            cancelResumeParse();
+        }
         dismissResumePreview();
-        if (bulkContext) bulkContext.onCancel();
-        else onClose();
-    }, [bulkContext, dismissResumePreview, onClose]);
+        if (bulkCancelRef.current) bulkCancelRef.current();
+        else onCloseRef.current();
+    }, [cancelResumeParse, dismissResumePreview, parsingResume, submitting]);
 
     const openResumePreview = useCallback(async () => {
         const hasSaved = Boolean((detailDocUrls.resume ?? initialData?.resume) && !stripExistingResume);
         if (!resumeFile && !hasSaved) return;
 
         dismissResumePreview();
+        const previewGeneration = resumePreviewGenerationRef.current;
         setResumePreviewLoading(true);
 
         try {
             if (resumeFile) {
                 const url = URL.createObjectURL(resumeFile);
+                if (!mountedRef.current || resumePreviewGenerationRef.current !== previewGeneration) {
+                    URL.revokeObjectURL(url);
+                    return;
+                }
                 resumePreviewRevokeRef.current = () => URL.revokeObjectURL(url);
                 setResumePreviewUrl(url);
                 return;
@@ -545,11 +701,17 @@ export function AddCandidateModal({
             if (raw && !stripExistingResume) {
                 const abs = resolveMediaUrl(raw);
                 const { url, revoke } = await resolveDocumentPreviewObjectUrl(abs);
+                if (!mountedRef.current || resumePreviewGenerationRef.current !== previewGeneration) {
+                    revoke();
+                    return;
+                }
                 resumePreviewRevokeRef.current = revoke;
                 setResumePreviewUrl(url);
             }
         } finally {
-            setResumePreviewLoading(false);
+            if (mountedRef.current && resumePreviewGenerationRef.current === previewGeneration) {
+                setResumePreviewLoading(false);
+            }
         }
     }, [
         dismissResumePreview,
@@ -572,12 +734,15 @@ export function AddCandidateModal({
         }
     }, [detailDocUrls.resume, initialData?.resume, resumeFile, stripExistingResume]);
 
-    useEffect(
-        () => () => {
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+            resumeParseGenerationRef.current += 1;
+            resumeParseAbortRef.current?.abort();
             resumePreviewRevokeRef.current?.();
-        },
-        [],
-    );
+        };
+    }, []);
 
     useEffect(() => {
         const hasSaved = Boolean((detailDocUrls.resume ?? initialData?.resume) && !stripExistingResume);
@@ -593,7 +758,11 @@ export function AddCandidateModal({
     ]);
 
     useEffect(() => {
-        if (bulkContext) return;
+        if (isBulkImport) return;
+        const sessionKey = String(initialData?.id ?? 'new');
+        if (formInitSessionKeyRef.current === sessionKey) return;
+        formInitSessionKeyRef.current = sessionKey;
+
         const baseline = buildCandidateForm(initialData);
         setForm(baseline);
         setResumeAutofillBaseForm(baseline);
@@ -607,6 +776,10 @@ export function AddCandidateModal({
         setParsingResume(false);
         setResumeAutofillInfo(null);
         setResumeAutofillError(null);
+        setCreatedCandidateRetryId(null);
+        resumeParseGenerationRef.current += 1;
+        resumeParseAbortRef.current?.abort();
+        resumeParseAbortRef.current = null;
         resumeAutofilledFieldsRef.current = {};
         resumeUserEditedFieldsRef.current = new Set();
         setErrors({});
@@ -641,10 +814,10 @@ export function AddCandidateModal({
         return () => {
             cancelled = true;
         };
-    }, [initialData?.id, bulkContext]);
+    }, [initialData?.id, isBulkImport]);
 
     useEffect(() => {
-        if (bulkContext) return;
+        if (isBulkImport) return;
         let cancelled = false;
         setManualJobsLoading(true);
         setManualJobsError(null);
@@ -673,10 +846,14 @@ export function AddCandidateModal({
         return () => {
             cancelled = true;
         };
-    }, [bulkContext]);
+    }, [isBulkImport]);
 
     useEffect(() => {
         if (!bulkContext) return;
+        const stepKey = bulkContext.stepKey;
+        if (lastBulkStepKeyRef.current === stepKey) return;
+        lastBulkStepKeyRef.current = stepKey;
+
         // Snapshot before clearing: bulk nav reuses this modal instance, so iframe blob URL must match the active file.
         const hadResumePreviewOpen = resumePreviewUrl !== null || resumePreviewLoading;
 
@@ -696,6 +873,10 @@ export function AddCandidateModal({
         setParsingResume(false);
         setResumeAutofillInfo(bulkContext.parseInfoMessage);
         setResumeAutofillError(bulkContext.parseErrorBanner);
+        setCreatedCandidateRetryId(null);
+        resumeParseGenerationRef.current += 1;
+        resumeParseAbortRef.current?.abort();
+        resumeParseAbortRef.current = null;
         resumeAutofilledFieldsRef.current = {};
         resumeUserEditedFieldsRef.current = new Set();
         setErrors({});
@@ -711,10 +892,9 @@ export function AddCandidateModal({
                 resumePreviewRevokeRef.current = null;
             }
         }
-        // Intentionally only stepKey (+ stable dismissResumePreview): `bulkContext` is a new object every parent render,
-        // and we must not re-run when `resumePreviewUrl` toggles (would reset the whole form mid-preview).
+        // Intentionally only stepKey: `bulkContext` is a new object every parent render.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [bulkContext?.stepKey, dismissResumePreview]);
+    }, [bulkContext?.stepKey]);
 
     const bulkPrevStepKeyRef = useRef<string | undefined>(undefined);
 
@@ -859,13 +1039,27 @@ export function AddCandidateModal({
         if (v && !form.tags?.includes(v)) { upd('tags', [...(form.tags || []), v]); setTagInput(''); }
     };
 
-    const applyResumeAutofill = useCallback(async (file: File) => {
+    const applyResumeAutofill = useCallback(async (file: File, generation: number, signal?: AbortSignal) => {
+        const parseStarted = Date.now();
+        flowDiagnosticsRef.current = {
+            ...flowDiagnosticsRef.current,
+            parse_started_at: new Date(parseStarted).toISOString(),
+            parse_finished_at: undefined,
+            parse_method: 'parse-resume',
+            parse_duration_ms: undefined,
+            parse_failed: false,
+        };
         setParsingResume(true);
         setResumeAutofillError(null);
         setResumeAutofillInfo(null);
+        const ownsParseGeneration = () => resumeParseGenerationRef.current === generation;
+        const isActiveParse = () =>
+            mountedRef.current && ownsParseGeneration() && !signal?.aborted;
         try {
-            const result: ResumeAutofillResult = await candidateService.parseResume(file);
+            const result: ResumeAutofillResult = await candidateService.parseResume(file, { signal });
+            if (!isActiveParse()) return;
             setForm((prev) => {
+                if (!isActiveParse()) return prev;
                 const next: CreateCandidatePayload = { ...prev };
                 const mutableNext = next as unknown as Record<string, unknown>;
                 const applied: Partial<CreateCandidatePayload> = {};
@@ -928,11 +1122,28 @@ export function AddCandidateModal({
 
             setResumeAutofillInfo(buildResumeAutofillInfo(result));
         } catch (err) {
+            if (!isActiveParse()) return;
+            if (isAbortError(err)) return;
+            flowDiagnosticsRef.current = {
+                ...flowDiagnosticsRef.current,
+                parse_failed: true,
+            };
             setResumeAutofillError(getApiError(err) || 'Failed to parse resume. You can still fill the form manually.');
         } finally {
-            setParsingResume(false);
+            // Always clear the spinner for this generation — do not gate on mountedRef
+            // (Strict Mode remount leaves mountedRef false unless reset on mount).
+            if (ownsParseGeneration()) {
+                const parseFinished = Date.now();
+                flowDiagnosticsRef.current = {
+                    ...flowDiagnosticsRef.current,
+                    parse_finished_at: new Date(parseFinished).toISOString(),
+                    parse_duration_ms: parseFinished - parseStarted,
+                };
+                logFlowDiagnostics();
+                setParsingResume(false);
+            }
         }
-    }, [resumeAutofillBaseForm]);
+    }, [logFlowDiagnostics, resumeAutofillBaseForm]);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -975,6 +1186,14 @@ export function AddCandidateModal({
         }
         if (parsingResume) return;
         setSubmitting(true);
+        const uploadStarted = Date.now();
+        flowDiagnosticsRef.current = {
+            ...flowDiagnosticsRef.current,
+            upload_started_at: new Date(uploadStarted).toISOString(),
+            upload_finished_at: undefined,
+            upload_duration_ms: undefined,
+            upload_failed: false,
+        };
         try {
             const files =
                 resumeFile || offerLetterFile
@@ -999,33 +1218,83 @@ export function AddCandidateModal({
                     documentClears,
                 );
                 onSuccess(updated as Candidate, true);
+            } else if (createdCandidateRetryId) {
+                const updated = await candidateService.updateCandidate(
+                    createdCandidateRetryId,
+                    { ...form, ...manualJobLink },
+                    files,
+                );
+                setCreatedCandidateRetryId(null);
+                onSuccess(updated as Candidate, false);
             } else {
                 const created = await candidateService.createCandidate({ ...form, ...manualJobLink }, files);
+                setCreatedCandidateRetryId(null);
                 onSuccess(created as Candidate, false);
             }
             onClose();
         } catch (err) {
+            const createdId = (err as CandidateCreateUploadError)?.createdCandidateId;
+            if (createdId) {
+                setCreatedCandidateRetryId(createdId);
+                if (SHOW_RESUME_FLOW_DIAGNOSTICS) {
+                    console.warn('Candidate was created but document upload failed; retry will update existing candidate.', {
+                        candidateId: createdId,
+                    });
+                }
+            }
+            flowDiagnosticsRef.current = {
+                ...flowDiagnosticsRef.current,
+                upload_failed: true,
+            };
             const data = (err as { response?: { data?: unknown } })?.response?.data;
             const apiErrs: Record<string, string> = extractValidationFieldErrors(data);
             if (Object.keys(apiErrs).length === 0) {
-                apiErrs.general = getApiError(err) || 'Failed to save candidate.';
+                apiErrs.general = createdId
+                    ? 'Candidate was created, but document upload failed. Fix the issue and retry to update the same candidate.'
+                    : getApiError(err) || 'Failed to save candidate.';
             }
             setErrors(apiErrs);
         } finally {
+            const uploadFinished = Date.now();
+            flowDiagnosticsRef.current = {
+                ...flowDiagnosticsRef.current,
+                upload_finished_at: new Date(uploadFinished).toISOString(),
+                upload_duration_ms: uploadFinished - uploadStarted,
+            };
+            logFlowDiagnostics();
             setSubmitting(false);
         }
     };
 
     const showResumePreview = resumePreviewLoading || resumePreviewUrl !== null;
+    const hasActiveSubmit = submitting;
+
+    const blockImplicitSubmitOnEnter = (e: React.KeyboardEvent<HTMLFormElement>) => {
+        if (e.key !== 'Enter') return;
+        const target = e.target;
+        if (!(target instanceof HTMLElement)) return;
+        if (target instanceof HTMLTextAreaElement) return;
+        if (target instanceof HTMLButtonElement) return;
+        if (target instanceof HTMLInputElement) {
+            const type = target.type;
+            if (type === 'submit' || type === 'button') return;
+        }
+        e.preventDefault();
+    };
 
     return (
         <div
             className={cn(
                 'fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm',
-                showResumePreview ? 'p-1.5 sm:p-2 md:p-3' : 'p-4',
-                bulkContext?.bulkJobLink && !showResumePreview && 'pt-[4.75rem]'
+                showResumePreview ? 'p-1.5 sm:p-2 md:p-3' : 'p-4'
             )}
-            onClick={closeOrCancel}
+            onPointerDown={(e) => {
+                backdropPointerDownRef.current = e.target === e.currentTarget;
+            }}
+            onClick={(e) => {
+                if (e.target !== e.currentTarget || !backdropPointerDownRef.current) return;
+                closeOrCancel();
+            }}
         >
             <div
                 className={cn(
@@ -1053,7 +1322,8 @@ export function AddCandidateModal({
                     <button
                         type="button"
                         onClick={closeOrCancel}
-                        className="absolute right-4 top-4 rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2"
+                        disabled={hasActiveSubmit}
+                        className="absolute right-4 top-4 rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 disabled:pointer-events-none disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2"
                         aria-label="Close"
                     >
                         <X className="h-5 w-5" />
@@ -1075,12 +1345,13 @@ export function AddCandidateModal({
                                       : 'Fill in the details to create a candidate profile'}
                             </p>
                             {!bulkContext && (
-                                <div className="mt-4 space-y-2 border-t border-gray-100 pt-4">
-                                    <p className="text-xs font-semibold text-gray-800">Company and job (optional)</p>
-                                    <p className="text-xs text-gray-500">
+                                <div className="mt-3 space-y-1 border-t border-gray-100 pt-3">
+                                    <p className="text-[11px] font-semibold text-gray-800">Company and job (optional)</p>
+                                    <p className="text-[11px] text-gray-500">
                                         Link this candidate to a job posting when you save.
                                     </p>
                                     <BulkJobLinkSelectors
+                                        compact
                                         jobs={manualJobs}
                                         leadId={manualLeadId}
                                         jobDescriptionId={manualJobId}
@@ -1101,24 +1372,61 @@ export function AddCandidateModal({
                                     )}
                                 </div>
                             )}
+                            {bulkContext?.bulkJobLink && (
+                                <div className="mt-3 space-y-1 border-t border-gray-100 pt-3">
+                                    <p className="text-[11px] font-semibold text-gray-800">Company and job (optional)</p>
+                                    <p className="text-[11px] text-gray-500">
+                                        Link this candidate to a job posting when you save.
+                                    </p>
+                                    <BulkJobLinkSelectors
+                                        compact
+                                        jobs={bulkContext.bulkJobLink.availableJobs}
+                                        leadId={bulkLinkLeadId}
+                                        jobDescriptionId={bulkLinkJobId}
+                                        onLeadChange={setBulkLinkLeadId}
+                                        onJobChange={setBulkLinkJobId}
+                                        disabled={submitting || parsingResume}
+                                    />
+                                    {bulkContext.bulkJobLink.availableJobs.length === 0 && (
+                                        <p className="text-xs text-amber-700">
+                                            Loading jobs or none available — you can save without linking, or wait for the list to load.
+                                        </p>
+                                    )}
+                                </div>
+                            )}
                         </div>
                         <AddCandidateModalResumeCard
                             file={resumeFile}
                             lockAttachment={Boolean(bulkContext)}
+                            disabled={submitting}
                             onPreview={openResumePreview}
                             previewLoading={resumePreviewLoading}
+                            onLockedRemove={bulkContext ? bulkContext.onSkip : undefined}
+                            onRejectedFile={(message) => {
+                                setErrors((p) => ({ ...p, resume: message }));
+                            }}
                             onFileChange={(f) => {
                                 if (bulkContext) return;
+                                dismissResumePreview();
+                                resumeParseGenerationRef.current += 1;
+                                const generation = resumeParseGenerationRef.current;
+                                resumeParseAbortRef.current?.abort();
+                                resumeParseAbortRef.current = null;
                                 setResumeFile(f);
                                 if (f) setStripExistingResume(false);
                                 if (!f) {
                                     setResumeInputKey((k) => k + 1);
                                     clearResumeAutofill();
+                                    setParsingResume(false);
                                 }
                                 setResumeAutofillError(null);
                                 if (f) setResumeAutofillInfo(null);
                                 setErrors((p) => ({ ...p, resume: '' }));
-                                if (f) void applyResumeAutofill(f);
+                                if (f) {
+                                    const controller = new AbortController();
+                                    resumeParseAbortRef.current = controller;
+                                    void applyResumeAutofill(f, generation, controller.signal);
+                                }
                             }}
                             savedUrl={detailDocUrls.resume ?? initialData?.resume}
                             stripSaved={stripExistingResume}
@@ -1135,38 +1443,32 @@ export function AddCandidateModal({
                     id="add-candidate-form"
                     noValidate
                     onSubmit={handleSubmit}
+                    onKeyDownCapture={blockImplicitSubmitOnEnter}
                     className={cn(
                         'min-h-0 space-y-6 overflow-y-auto px-6 py-5',
                         showResumePreview ? 'min-w-0 row-start-2 lg:col-start-1 lg:row-start-2' : 'flex-1'
                     )}
                 >
-                    {errors.general && <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-600">{errors.general}</div>}
-                    {loadingDetail && <div className="p-3 bg-purple-50 border border-purple-100 rounded-lg text-sm text-purple-700">Loading full candidate details...</div>}
-                    {parsingResume && <div className="p-3 bg-purple-50 border border-purple-100 rounded-lg text-sm text-purple-700">Parsing resume and suggesting candidate details...</div>}
-                    {!parsingResume && resumeAutofillInfo && <div className="p-3 bg-purple-50 border border-purple-100 rounded-lg text-sm text-purple-700">{resumeAutofillInfo}</div>}
-                    {resumeAutofillError && <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-600">{resumeAutofillError}</div>}
-                    {bulkContext?.bulkJobLink && (
-                        <div className="rounded-lg border border-purple-100 bg-purple-50/60 p-4">
-                            <p className="mb-1 text-xs font-semibold text-gray-800">Link to job posting (this candidate)</p>
-                            <p className="mb-3 text-xs text-gray-600">
-                                Session defaults match the bulk import bar at the top. Adjust here before save if needed; no link is saved until you confirm this
-                                candidate.
-                            </p>
-                            <BulkJobLinkSelectors
-                                jobs={bulkContext.bulkJobLink.availableJobs}
-                                leadId={bulkLinkLeadId}
-                                jobDescriptionId={bulkLinkJobId}
-                                onLeadChange={setBulkLinkLeadId}
-                                onJobChange={setBulkLinkJobId}
-                                disabled={submitting || parsingResume}
-                            />
-                            {bulkContext.bulkJobLink.availableJobs.length === 0 && (
-                                <p className="mt-2 text-xs text-amber-700">
-                                    Loading jobs or none available — you can save without linking, or wait for the list to load.
-                                </p>
-                            )}
+                    {errors.general && <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-600">{errors.general}</div>}
+                    {loadingDetail && <div role="status" className="p-3 bg-purple-50 border border-purple-100 rounded-lg text-sm text-purple-700">Loading full candidate details...</div>}
+                    {parsingResume && (
+                        <div
+                            role="status"
+                            aria-live="polite"
+                            className="flex flex-col gap-2 p-3 bg-purple-50 border border-purple-100 rounded-lg text-sm text-purple-700 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                            <span>Parsing resume and suggesting candidate details…</span>
+                            <button
+                                type="button"
+                                onClick={cancelResumeParse}
+                                className="shrink-0 self-start rounded-md border border-purple-200 bg-white px-3 py-1.5 text-xs font-semibold text-purple-700 transition hover:bg-purple-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+                            >
+                                Stop parsing
+                            </button>
                         </div>
                     )}
+                    {!parsingResume && resumeAutofillInfo && <div role="status" className="p-3 bg-purple-50 border border-purple-100 rounded-lg text-sm text-purple-700">{resumeAutofillInfo}</div>}
+                    {resumeAutofillError && <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-600">{resumeAutofillError}</div>}
 
                     {/* Identity */}
                     <div>
@@ -1511,7 +1813,7 @@ export function AddCandidateModal({
                             <button
                                 type="button"
                                 onClick={closeOrCancel}
-                                disabled={submitting}
+                                disabled={hasActiveSubmit}
                                 className="min-w-[5rem] flex-1 py-2.5 border border-gray-200 text-sm font-medium text-gray-700 rounded-lg hover:bg-gray-50 transition disabled:opacity-50"
                             >
                                 Cancel
@@ -1561,7 +1863,8 @@ export function AddCandidateModal({
                             <button
                                 type="button"
                                 onClick={closeOrCancel}
-                                className="flex-1 py-2.5 border border-gray-200 text-sm font-medium text-gray-700 rounded-lg hover:bg-gray-50 transition"
+                                disabled={hasActiveSubmit}
+                                className="flex-1 py-2.5 border border-gray-200 text-sm font-medium text-gray-700 rounded-lg hover:bg-gray-50 transition disabled:opacity-50"
                             >
                                 Cancel
                             </button>
@@ -1577,7 +1880,7 @@ export function AddCandidateModal({
                                     </>
                                 ) : parsingResume ? (
                                     <>
-                                        <Loader2 className="w-4 h-4 animate-spin" /> Parsing resume...
+                                        <Loader2 className="w-4 h-4 animate-spin" /> Parsing resume…
                                     </>
                                 ) : loadingDetail ? (
                                     <>

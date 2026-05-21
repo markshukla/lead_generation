@@ -62,6 +62,19 @@ export const leadsService = {
         return leadsService.getLead(id);
     },
 
+    updateLeadWithMeta: async (id: number | string, data: LeadWritePayload) => {
+        const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const response = await apiClient.patch(API_ROUTES.leads.detail(id), data);
+        const finishedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const patched = unwrapApiResponse<LeadListItem>(response.data);
+        const lead = patched.id ? await leadsService.getLead(patched.id) : await leadsService.getLead(id);
+        return {
+            lead,
+            status: response.status,
+            durationMs: Math.round(finishedAt - startedAt),
+        };
+    },
+
     deleteLead: async (id: number | string) => {
         await apiClient.delete(API_ROUTES.leads.detail(id));
     },

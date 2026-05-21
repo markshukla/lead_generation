@@ -98,9 +98,11 @@ export interface Candidate {
     portfolio_url?: string;
     current_ctc?: number;
     expected_ctc?: number;
+    expected_salary?: number | string;
     notice_period?: string;
     /** ISO date (YYYY-MM-DD) from API */
     expected_joining?: string | null;
+    expected_joining_date?: string | null;
     /** Bulk import lifecycle; distinct from pipeline `status` */
     bulk_import_state?: string;
     skills?: string[];
@@ -215,6 +217,10 @@ export type ResumeAutofillResult = {
     source?: ResumeAutofillSource;
 };
 
+export type CandidateCreateUploadError = unknown & {
+    createdCandidateId?: number | string;
+};
+
 function normalizeResumeAutofillFields(fields: ResumeAutofillApiFields | undefined): Partial<CreateCandidatePayload> {
     if (!fields) return {};
     const normalized: Partial<CreateCandidatePayload> = { ...fields };
@@ -297,10 +303,12 @@ export const candidateService = {
         return normalizeCandidate(unwrapApiResponse<Candidate>(response.data), id);
     },
 
-    async parseResume(file: File): Promise<ResumeAutofillResult> {
+    async parseResume(file: File, config?: { signal?: AbortSignal }): Promise<ResumeAutofillResult> {
         const fd = new FormData();
         fd.append('resume', file);
-        const response = await apiClient.post(API_ROUTES.candidates.parseResume, fd);
+        const response = await apiClient.post(API_ROUTES.candidates.parseResume, fd, {
+            signal: config?.signal,
+        });
         const data = unwrapApiResponse<{
             fields?: ResumeAutofillApiFields;
             warnings?: string[];
@@ -353,7 +361,12 @@ export const candidateService = {
             };
         }
 
-        return uploadCandidateFiles(API_ROUTES.candidates.detail(created.id), files!);
+        try {
+            return await uploadCandidateFiles(API_ROUTES.candidates.detail(created.id), files!);
+        } catch (error) {
+            (error as CandidateCreateUploadError).createdCandidateId = created.id;
+            throw error;
+        }
     },
 
     async updateCandidate(

@@ -2,6 +2,8 @@
 import os
 import sys
 
+from core.multiprocessing_utils import configure_spawn_safe_multiprocessing
+
 def main():
     default_env = "dev"
     default_port = "8000"
@@ -27,6 +29,8 @@ def main():
         sys.argv = [sys.argv[0]] + default_command
     else:
         os.environ.setdefault("DJANGO_SETTINGS_MODULE", settings_map[default_env])
+
+    configure_spawn_safe_multiprocessing()
 
     from django.core.management import execute_from_command_line
     execute_from_command_line(sys.argv)

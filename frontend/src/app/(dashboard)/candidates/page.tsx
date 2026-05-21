@@ -331,6 +331,11 @@ function CandidatesPageInner() {
         return () => window.clearTimeout(handle);
     }, [textDraft]);
 
+    const openAddCandidateModal = () => {
+        setEditingCandidateData(null);
+        setShowAddModal(true);
+    };
+
     const openCandidateEditor = (candidate: Candidate) => {
         setSelectedCandidate(null);
         setInlineEditingCell(null);
@@ -717,7 +722,7 @@ function CandidatesPageInner() {
                         </label>
                         <button
                             type="button"
-                            onClick={() => setShowAddModal(true)}
+                            onClick={openAddCandidateModal}
                             className="inline-flex shrink-0 items-center gap-2 px-5 py-2.5 bg-[#7C3AED] hover:bg-purple-700 text-white text-sm font-semibold rounded-xl shadow-sm shadow-purple-200 transition-colors"
                         >
                             <Plus className="h-4 w-4" />
@@ -918,7 +923,7 @@ function CandidatesPageInner() {
                                                 <Search className="h-7 w-7 opacity-30" />
                                                 <p className="text-sm font-medium text-gray-500">No candidates found</p>
                                                 <p className="text-xs">Try adjusting your search or add a new candidate</p>
-                                                <button onClick={() => setShowAddModal(true)} className="mt-2 px-4 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition">
+                                                <button onClick={openAddCandidateModal} className="mt-2 px-4 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition">
                                                     <Plus className="h-3 w-3" /> Add First Candidate
                                                 </button>
                                             </div>

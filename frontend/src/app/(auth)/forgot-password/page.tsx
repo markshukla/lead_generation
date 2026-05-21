@@ -133,7 +133,7 @@ export default function ForgotPasswordPage() {
                             </div>
                             <div>
                                 <h3 className="text-white font-semibold text-lg mb-1">Unified Workspace</h3>
-                                <p className="text-purple-200 text-sm leading-relaxed">Manage candidates, leads, and freelancers in one powerful dashboard</p>
+                                <p className="text-purple-200 text-sm leading-relaxed">Manage candidates, clients, and freelancers in one powerful dashboard</p>
                             </div>
                         </div>
 

@@ -80,6 +80,21 @@ class JobDescription(BaseModel):
         blank=True,
         help_text="Internal tracking tags for this posting (e.g. Urgent, Priority).",
     )
+    mandatory_skills = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Structured must-have skills parsed or entered from the JD.",
+    )
+    optional_skills = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Structured nice-to-have skills parsed or entered from the JD.",
+    )
+    key_responsibilities = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Structured responsibilities parsed or entered from the JD.",
+    )
 
     class Meta:
         db_table       = "job_descriptions"

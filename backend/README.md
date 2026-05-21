@@ -177,7 +177,19 @@ pip install -r requirements.txt
 
 ### 3. Configure environment
 
-Create a `.env` file alongside `manage.py`:
+Copy the tracked template and fill in values **on each machine** (`.env` is not in git):
+
+```bash
+cd backend
+cp .env.example .env
+```
+
+Minimum for resume autofill on a new laptop:
+
+1. **Database** — set `DATABASE_*` and run `python manage.py migrate`
+2. **CORS** — keep `CORS_ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000`
+3. **Resume parsing** — rule-based PDF/DOCX parsing works after `pip install -r requirements/dev.txt` (includes `pdfplumber` + `pypdf`). Optional AI fallback: set `GEMINI_API_KEY` and `RESUME_LLM_PROVIDER=gemini` in `.env`, then restart Django.
+4. **Frontend** — in `frontend/`, run `cp .env.example .env.local` and set `NEXT_PUBLIC_API_URL=http://localhost:8000`
 
 ```env
 # For Development
@@ -186,16 +198,22 @@ DEBUG=True
 SECRET_KEY=your-secret-key-here
 ALLOWED_HOSTS=127.0.0.1,localhost
 
-# SQLite (default for dev)
-DATABASE_URL=sqlite:///db.sqlite3
+# PostgreSQL (see .env.example for full list)
+DATABASE_NAME=lead_generation
+DATABASE_USER=your_user
+DATABASE_PASSWORD=your_password
+DATABASE_HOST=localhost
+DATABASE_PORT=5432
 
-# For Production
-# DJANGO_SETTINGS_MODULE=config.settings.prod
-# DEBUG=False
-# DATABASE_URL=postgres://user:password@localhost:5432/lead_gen_db
+# Resume autofill — rules-only (no API key required)
+RESUME_LLM_PROVIDER=none
+
+# Optional AI fallback (copy GEMINI_API_KEY from https://aistudio.google.com/app/apikey)
+# RESUME_LLM_PROVIDER=gemini
+# GEMINI_API_KEY=your-key-here
 ```
 
-> ⚠️ Never commit `.env` to version control.
+> ⚠️ Never commit `.env` to version control. Copy secrets manually or use your team's password manager.
 
 ### 4. Apply migrations & create superuser
 

@@ -109,6 +109,18 @@ export function getApiError(err: unknown): string {
   return 'An unexpected error occurred. Please try again.';
 }
 
+/** True when a fetch/axios call was aborted via AbortSignal (user cancelled). */
+export function isAbortError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { name?: string; code?: string; message?: string };
+  return (
+    e.name === 'AbortError' ||
+    e.name === 'CanceledError' ||
+    e.code === 'ERR_CANCELED' ||
+    (typeof e.message === 'string' && /aborted|cancel/i.test(e.message))
+  );
+}
+
 /**
  * Map an API validation error to form `errors` state: per-field strings plus optional `general` banner.
  * Avoids duplicating a single field's message in both the banner and the field row.

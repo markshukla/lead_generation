@@ -843,3 +843,16 @@ def validate_supported_extension(filename: str) -> None:
     extension = _get_extension(filename)
     if extension not in get_supported_extensions():
         raise ResumeParseError(UNSUPPORTED_EXTENSION_MESSAGE)
+
+
+def validate_resume_upload_security(uploaded_file) -> None:
+    """
+    Serializer hook for resume upload preflight.
+
+    Legacy parser validates extension via :func:`validate_supported_extension`;
+    keep this as a stable no-op so API serializers do not require a separate
+    security module.
+    """
+    name = getattr(uploaded_file, "name", "") or ""
+    if name:
+        validate_supported_extension(name)
