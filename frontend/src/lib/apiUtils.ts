@@ -57,7 +57,7 @@ function isUnreachableOrNetworkError(err: unknown): boolean {
  * User-facing text for connection problems (no response from API).
  */
 function unreachableMessage(): string {
-  return "Can't connect to the server. If you're developing locally, make sure the API is running, then try again.";
+  return "Can't connect to the server. If you're developing locally, make sure the Server is running, then try again.";
 }
 
 /**

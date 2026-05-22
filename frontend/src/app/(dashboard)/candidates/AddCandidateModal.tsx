@@ -619,6 +619,8 @@ export function AddCandidateModal({
     const mountedRef = useRef(true);
     /** Avoid wiping in-progress autofill/edits when the init effect re-runs for the same add/edit session. */
     const formInitSessionKeyRef = useRef<string | null>(null);
+    /** Detail fetch finished for this session — allows retry after Strict Mode abort without re-resetting the form. */
+    const detailFetchCompletedRef = useRef<string | null>(null);
     const lastBulkStepKeyRef = useRef<string | null>(null);
     const backdropPointerDownRef = useRef(false);
     const onCloseRef = useRef(onClose);
@@ -760,33 +762,41 @@ export function AddCandidateModal({
     useEffect(() => {
         if (isBulkImport) return;
         const sessionKey = String(initialData?.id ?? 'new');
-        if (formInitSessionKeyRef.current === sessionKey) return;
-        formInitSessionKeyRef.current = sessionKey;
 
-        const baseline = buildCandidateForm(initialData);
-        setForm(baseline);
-        setResumeAutofillBaseForm(baseline);
-        setSecondaryEmailInput('');
-        setSkillInput('');
-        setTagInput('');
-        setResumeFile(null);
-        setOfferLetterFile(null);
-        setStripExistingResume(false);
-        setStripExistingOfferLetter(false);
-        setParsingResume(false);
-        setResumeAutofillInfo(null);
-        setResumeAutofillError(null);
-        setCreatedCandidateRetryId(null);
-        resumeParseGenerationRef.current += 1;
-        resumeParseAbortRef.current?.abort();
-        resumeParseAbortRef.current = null;
-        resumeAutofilledFieldsRef.current = {};
-        resumeUserEditedFieldsRef.current = new Set();
-        setErrors({});
-        setManualLeadId('');
-        setManualJobId('');
+        if (formInitSessionKeyRef.current !== sessionKey) {
+            formInitSessionKeyRef.current = sessionKey;
+            detailFetchCompletedRef.current = null;
+
+            const baseline = buildCandidateForm(initialData);
+            setForm(baseline);
+            setResumeAutofillBaseForm(baseline);
+            setSecondaryEmailInput('');
+            setSkillInput('');
+            setTagInput('');
+            setResumeFile(null);
+            setOfferLetterFile(null);
+            setStripExistingResume(false);
+            setStripExistingOfferLetter(false);
+            setParsingResume(false);
+            setResumeAutofillInfo(null);
+            setResumeAutofillError(null);
+            setCreatedCandidateRetryId(null);
+            resumeParseGenerationRef.current += 1;
+            resumeParseAbortRef.current?.abort();
+            resumeParseAbortRef.current = null;
+            resumeAutofilledFieldsRef.current = {};
+            resumeUserEditedFieldsRef.current = new Set();
+            setErrors({});
+            setManualLeadId('');
+            setManualJobId('');
+        }
 
         if (!initialData?.id) {
+            setLoadingDetail(false);
+            return;
+        }
+
+        if (detailFetchCompletedRef.current === sessionKey) {
             setLoadingDetail(false);
             return;
         }
@@ -801,9 +811,11 @@ export function AddCandidateModal({
                     const baseline = buildCandidateForm(c);
                     setForm(baseline);
                     setResumeAutofillBaseForm(baseline);
+                    detailFetchCompletedRef.current = sessionKey;
                 }
             } catch {
                 /* Keep lightweight row data if detail fetch fails */
+                if (!cancelled) detailFetchCompletedRef.current = sessionKey;
             } finally {
                 if (!cancelled) setLoadingDetail(false);
             }
