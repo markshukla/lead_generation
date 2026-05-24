@@ -29,9 +29,3 @@ def configure_spawn_safe_multiprocessing() -> str:
         method = "spawn"
     _CONFIGURED = True
     return method
-
-
-def get_spawn_context() -> multiprocessing.context.BaseContext:
-    """Return a multiprocessing context configured for spawn-safe workers."""
-    configure_spawn_safe_multiprocessing()
-    return multiprocessing.get_context("spawn")

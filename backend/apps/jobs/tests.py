@@ -1,8 +1,10 @@
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
 from rest_framework import status
 from rest_framework.test import APITestCase
+from unittest import mock
 
 from apps.jobs.models import JobDescription
 from apps.leads.models import Lead
@@ -123,6 +125,108 @@ class JobDescriptionParseApiTests(APITestCase):
         self.assertEqual(fields["optional_skills"], ["AWS", "Docker"])
         self.assertEqual(fields["key_responsibilities"], ["Build scalable APIs", "Own production monitoring"])
 
+    _AZURE_LIKE_JD_TEXT = """
+        Job Title: Azure Data Engineer
+        Key Responsibilities:
+        - Design, develop, and maintain scalable data pipelines on Azure
+        - Architect and implement data lake and warehouse solutions
+
+        - Collaborate with cross-functional teams on ETL/ELT workflows
+        Required Skills & Qualifications:
+        - Bachelor's or Master's degree in Computer Science, Statistics, or related field
+        - Strong proficiency in SQL, Python, and PySpark
+        - Experience with Azure Data Factory and Azure Synapse Analytics
+        - Microsoft Certified: Azure Data Engineer Associate (preferred)
+        - Understanding of modern data warehouse concepts, star/snowflake schema, ETL/ELT pipelines
+        """
+
+    def test_parse_jd_text_azure_like_layout(self):
+        response = self.client.post(
+            "/jobs/job-descriptions/parse-jd-text/",
+            {"jd_text": self._AZURE_LIKE_JD_TEXT},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        fields = response.data["data"]["fields"]
+        self.assertGreaterEqual(len(fields["key_responsibilities"]), 3)
+        self.assertIn(
+            "Design, develop, and maintain scalable data pipelines on Azure",
+            fields["key_responsibilities"],
+        )
+        self.assertIn(
+            "Collaborate with cross-functional teams on ETL/ELT workflows",
+            fields["key_responsibilities"],
+        )
+        self.assertGreaterEqual(len(fields["mandatory_skills"]), 3)
+        self.assertIn(
+            "Strong proficiency in SQL, Python, and PySpark",
+            fields["mandatory_skills"],
+        )
+        self.assertTrue(fields["optional_skills"])
+        self.assertTrue(
+            any("preferred" in item.lower() for item in fields["optional_skills"]),
+            fields["optional_skills"],
+        )
+
+    def test_parse_jd_upload_azure_like_layout(self):
+        upload = SimpleUploadedFile(
+            "azure-data-engineer-jd.txt",
+            self._AZURE_LIKE_JD_TEXT.encode("utf-8"),
+            content_type="text/plain",
+        )
+        response = self.client.post(
+            "/jobs/job-descriptions/parse-jd/",
+            {"jd_description": upload},
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        fields = response.data["data"]["fields"]
+        self.assertGreaterEqual(len(fields["key_responsibilities"]), 3)
+        self.assertGreaterEqual(len(fields["mandatory_skills"]), 3)
+        self.assertTrue(fields["optional_skills"])
+        self.assertIn(
+            "Strong proficiency in SQL, Python, and PySpark",
+            fields["mandatory_skills"],
+        )
+
+    @override_settings(RESUME_LLM_PROVIDER="gemini", GEMINI_API_KEY="fake-key")
+    @mock.patch(
+        "apps.jobs.services.jd_parser.parse_jd_with_llm",
+        return_value={
+            "mandatory_skills": ["Python"],
+            "key_responsibilities": ["Build APIs"],
+        },
+    )
+    def test_parse_jd_text_uses_ai_when_structured_fields_missing(self, _llm_mock):
+        response = self.client.post(
+            "/jobs/job-descriptions/parse-jd-text/",
+            {
+                "jd_text": """
+                Job Title: Backend Developer
+                Location: Remote
+                """,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        data = response.data["data"]
+        self.assertTrue(data["source"]["ai"])
+        self.assertEqual(data["fields"]["mandatory_skills"], ["Python"])
+        self.assertEqual(data["fields"]["key_responsibilities"], ["Build APIs"])
+
+    @mock.patch("apps.jobs.services.jd_parser.parse_jd_with_llm")
+    def test_parse_jd_text_skips_ai_when_rules_extract_skills(self, llm_mock):
+        response = self.client.post(
+            "/jobs/job-descriptions/parse-jd-text/",
+            {"jd_text": self._AZURE_LIKE_JD_TEXT},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        llm_mock.assert_not_called()
+        self.assertFalse(response.data["data"]["source"]["ai"])
+
     def test_parse_jd_text_returns_same_shape_as_upload(self):
         body = """
         Job Title: Senior Backend Developer
@@ -156,6 +260,179 @@ class JobDescriptionParseApiTests(APITestCase):
         )
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class JobDescriptionParseDocumentUploadTests(APITestCase):
+    """DOCX/PDF upload parity with resume parsing — full API flow, no parser mocks."""
+
+    _AZURE_LIKE_JD_LINES = [
+        "Job Title: Azure Data Engineer",
+        "Key Responsibilities:",
+        "- Design, develop, and maintain scalable data pipelines on Azure",
+        "- Architect and implement data lake and warehouse solutions",
+        "",
+        "- Collaborate with cross-functional teams on ETL/ELT workflows",
+        "Required Skills & Qualifications:",
+        "- Bachelor's or Master's degree in Computer Science, Statistics, or related field",
+        "- Strong proficiency in SQL, Python, and PySpark",
+        "- Experience with Azure Data Factory and Azure Synapse Analytics",
+        "- Microsoft Certified: Azure Data Engineer Associate (preferred)",
+        "- Understanding of modern data warehouse concepts, star/snowflake schema, ETL/ELT pipelines",
+    ]
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            email="jd-doc@example.com",
+            password="testpass123",
+        )
+        self.client.force_authenticate(user=self.user)
+
+    @staticmethod
+    def _build_docx_upload(name: str, paragraphs: list[str]) -> SimpleUploadedFile:
+        from io import BytesIO
+
+        from docx import Document
+
+        document = Document()
+        for paragraph in paragraphs:
+            document.add_paragraph(paragraph)
+        output = BytesIO()
+        document.save(output)
+        output.seek(0)
+        return SimpleUploadedFile(
+            name,
+            output.read(),
+            content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+
+    @staticmethod
+    def _build_pdf_upload(name: str, lines: list[str]) -> SimpleUploadedFile:
+        from io import BytesIO
+
+        def _escape_pdf_text(value: str) -> str:
+            return value.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+        ops = ["BT /F1 10 Tf 50 750 Td"]
+        first = True
+        for line in lines:
+            if not first:
+                ops.append("0 -14 Td")
+            ops.append(f"({_escape_pdf_text(line)}) Tj")
+            first = False
+        ops.append("ET")
+        stream = "\n".join(ops)
+        stream_bytes = stream.encode("latin-1")
+        header = (
+            b"%PDF-1.4\n"
+            b"1 0 obj<< /Type /Catalog /Pages 2 0 R >>endobj\n"
+            b"2 0 obj<< /Type /Pages /Kids [3 0 R] /Count 1 >>endobj\n"
+            b"3 0 obj<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            b"/Contents 4 0 R /Resources<< /Font<< /F1 5 0 R >> >> >>endobj\n"
+            b"4 0 obj<< /Length "
+            + str(len(stream_bytes)).encode()
+            + b" >>stream\n"
+        )
+        body = (
+            stream_bytes
+            + b"\nendstream\nendobj\n"
+            b"5 0 obj<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>endobj\n"
+            b"xref\n0 6\n"
+            b"0000000000 65535 f \n"
+            b"trailer<< /Size 6 /Root 1 0 R >>\n"
+            b"startxref\n0\n%%EOF\n"
+        )
+        return SimpleUploadedFile(name, header + body, content_type="application/pdf")
+
+    def _assert_parse_response_shape(self, response):
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["success"])
+        data = response.data["data"]
+        self.assertIn("fields", data)
+        self.assertIn("warnings", data)
+        self.assertIn("confidence", data)
+        self.assertIn("source", data)
+        self.assertIsInstance(data["fields"], dict)
+        self.assertIsInstance(data["warnings"], list)
+        self.assertIsInstance(data["confidence"], (int, float))
+        self.assertTrue(data["source"]["rules"])
+        for key in ("mandatory_skills", "optional_skills", "key_responsibilities"):
+            value = data["fields"].get(key, [])
+            self.assertIsInstance(value, list, msg=key)
+
+    def _post_parse_jd(self, upload: SimpleUploadedFile):
+        return self.client.post(
+            "/jobs/job-descriptions/parse-jd/",
+            {"jd_description": upload},
+            format="multipart",
+        )
+
+    def test_parse_jd_docx_azure_like_layout(self):
+        upload = self._build_docx_upload("azure-jd.docx", self._AZURE_LIKE_JD_LINES)
+        response = self._post_parse_jd(upload)
+        self._assert_parse_response_shape(response)
+        fields = response.data["data"]["fields"]
+        self.assertGreaterEqual(len(fields["key_responsibilities"]), 3)
+        self.assertIn(
+            "Design, develop, and maintain scalable data pipelines on Azure",
+            fields["key_responsibilities"],
+        )
+        self.assertGreaterEqual(len(fields["mandatory_skills"]), 3)
+        self.assertIn(
+            "Strong proficiency in SQL, Python, and PySpark",
+            fields["mandatory_skills"],
+        )
+        self.assertTrue(fields["optional_skills"])
+        self.assertFalse(response.data["data"]["source"]["ai"])
+
+    def test_parse_jd_pdf_azure_like_layout(self):
+        upload = self._build_pdf_upload("azure-jd.pdf", self._AZURE_LIKE_JD_LINES)
+        response = self._post_parse_jd(upload)
+        self._assert_parse_response_shape(response)
+        fields = response.data["data"]["fields"]
+        self.assertGreaterEqual(len(fields["key_responsibilities"]), 1)
+        self.assertGreaterEqual(len(fields["mandatory_skills"]), 1)
+        self.assertIsInstance(fields["optional_skills"], list)
+        self.assertFalse(response.data["data"]["source"]["ai"])
+
+    def test_parse_jd_docx_blank_line_and_long_bullets(self):
+        paragraphs = [
+            "Job Title: Platform Engineer",
+            "Key Responsibilities:",
+            "- Design, develop, and maintain scalable data pipelines on Azure including lakehouse ingestion, batch and streaming workloads, and observability dashboards for production operations teams",
+            "",
+            "- Collaborate with cross-functional teams on ETL/ELT workflows",
+            "Required Skills and Qualifications:",
+            "- Strong proficiency in SQL, Python, and PySpark",
+            "",
+            "- Experience with Azure Data Factory and Azure Synapse Analytics",
+        ]
+        upload = self._build_docx_upload("platform.docx", paragraphs)
+        response = self._post_parse_jd(upload)
+        self._assert_parse_response_shape(response)
+        fields = response.data["data"]["fields"]
+        self.assertGreaterEqual(len(fields["key_responsibilities"]), 2)
+        self.assertGreaterEqual(len(fields["mandatory_skills"]), 2)
+
+    def test_parse_jd_docx_inline_optional_headings(self):
+        paragraphs = [
+            "Job Title: Backend Developer",
+            "Required Skills:",
+            "- Python",
+            "- Django REST Framework",
+            "Optional Skills: AWS, Docker",
+            "Nice to Have:",
+            "- Kubernetes",
+            "Responsibilities:",
+            "- Build scalable APIs",
+            "- Own production monitoring",
+        ]
+        upload = self._build_docx_upload("backend-jd.docx", paragraphs)
+        response = self._post_parse_jd(upload)
+        self._assert_parse_response_shape(response)
+        fields = response.data["data"]["fields"]
+        self.assertIn("Python", fields["mandatory_skills"])
+        self.assertTrue(fields["optional_skills"])
+        self.assertIn("Build scalable APIs", fields["key_responsibilities"])
 
 
 class JobDescriptionClientJobIdApiTests(APITestCase):

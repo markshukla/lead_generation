@@ -16,6 +16,7 @@ from rest_framework import status
 
 from core import custom_pagination
 from core.mixins import SuccessResponseEnvelopeMixin
+from core.s3_helper import inferred_response_content_type
 from apps.jobs.models import JobDescription
 from apps.jobs import selectors as job_selectors
 from apps.jobs import services as job_services
@@ -172,21 +173,10 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
 
         name = getattr(field, "name", "") or ""
         basename = os.path.basename(name) or "job-description"
-        content_type, _ = mimetypes.guess_type(basename)
-        if not content_type or content_type == "application/octet-stream":
-            lower = name.lower()
-            if lower.endswith(".pdf"):
-                content_type = "application/pdf"
-            elif lower.endswith(".docx"):
-                content_type = (
-                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                )
-            elif lower.endswith(".doc"):
-                content_type = "application/msword"
-            elif lower.endswith(".txt"):
-                content_type = "text/plain"
-            else:
-                content_type = content_type or "application/octet-stream"
+        content_type = inferred_response_content_type(field)
+        if not content_type:
+            content_type, _ = mimetypes.guess_type(basename)
+        content_type = content_type or "application/octet-stream"
 
         file_obj = field.open("rb")
         response = FileResponse(file_obj, content_type=content_type, as_attachment=False)

@@ -1,0 +1,92 @@
+resume:
+  header_hints:
+    - professional
+    - personal
+    - work
+    - career
+    - technical
+    - educational
+    - academic
+    - contact
+    - additional
+    - other
+    - core
+    - key
+  suspicious_name_tokens:
+    - professional
+    - personal
+    - work
+    - career
+    - technical
+    - contact
+    - snapshot
+    - summary
+    - profile
+    - objective
+    - experience
+    - education
+    - skills
+    - projects
+    - qualifications
+    - qualification
+    - achievements
+    - certifications
+    - declaration
+    - references
+  experience_headings:
+    - work experience
+    - employment history
+    - professional experience
+    - career history
+    - experience
+
+jd:
+  mandatory_skill_headings:
+    - mandatory skills
+    - must have skills
+    - required skills
+    - required skills & qualifications
+    - required skills and qualifications
+    - skills & qualifications
+    - qualifications
+    - must have qualifications
+    - requirements
+    - technical skills
+    - skills required
+  optional_skill_headings:
+    - optional skills
+    - nice to have
+    - nice-to-have
+    - preferred skills
+    - good to have
+    - preferred qualifications
+    - desired skills
+    - additional skills
+    - bonus skills
+    - would be a plus
+    - pluses
+  key_responsibility_headings:
+    - key responsibilities
+    - responsibilities
+    - roles and responsibilities
+    - role responsibilities
+    - what you will do
+    - what you'll do
+    - duties
+    - job duties
+    - your role
+    - about the role
+  metadata_stop_headings:
+    - job title
+    - position title
+    - position
+    - role
+    - designation
+    - location
+    - job location
+    - work location
+    - employment type
+    - experience
+    - salary
+    - about us
+    - benefits

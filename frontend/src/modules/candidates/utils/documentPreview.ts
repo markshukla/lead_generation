@@ -133,6 +133,192 @@ export async function resolveDocumentPreviewObjectUrl(absoluteUrl: string): Prom
     }
 }
 
+export type DocumentPreviewKind = 'pdf' | 'docx' | 'txt' | 'other';
+
+export type EmbeddedDocumentPreview = {
+    url: string;
+    revoke: () => void;
+    sandboxed: boolean;
+};
+
+export function documentPreviewKind(
+    file: File | null,
+    savedHref: string | null | undefined,
+): DocumentPreviewKind {
+    const extOf = (name: string) => {
+        const base = name.split(/[?#]/)[0].toLowerCase();
+        if (base.endsWith('.docx')) return 'docx' as const;
+        if (base.endsWith('.txt')) return 'txt' as const;
+        if (base.endsWith('.pdf')) return 'pdf' as const;
+        return 'other' as const;
+    };
+    if (file) {
+        const type = file.type;
+        if (type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return 'docx';
+        if (type === 'text/plain') return 'txt';
+        if (type === 'application/pdf') return 'pdf';
+        return extOf(file.name);
+    }
+    if (savedHref) return extOf(savedHref);
+    return 'other';
+}
+
+export function escapeHtml(text: string): string {
+    return text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+/** Full HTML document for iframe / new-tab preview of DOCX (via mammoth) or TXT. */
+export function wrapDocumentPreviewHtmlDocument(innerBody: string): string {
+    return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><style>
+      body{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;line-height:1.55;padding:1rem 1.25rem;color:#111827;max-width:52rem;margin:0 auto}
+      table{border-collapse:collapse;width:100%;margin:1rem 0;font-size:0.925rem}
+      td,th{border:1px solid #e5e7eb;padding:.4rem .55rem;vertical-align:top}
+      img{max-width:100%;height:auto}
+      pre{white-space:pre-wrap;word-break:break-word;margin:0;font-size:0.9rem}
+    </style></head><body>${innerBody}</body></html>`;
+}
+
+/** Ensures PDF uploads open in-browser when the browser left `File.type` empty. */
+export function fileToPdfPreviewBlob(file: File): Blob {
+    const pdfByName = /\.pdf$/i.test(file.name);
+    const weakType = !file.type || file.type === 'application/octet-stream';
+    if (pdfByName && weakType) {
+        return new Blob([file], { type: 'application/pdf' });
+    }
+    return file;
+}
+
+async function loadDocumentBytes(options: {
+    file: File | null;
+    savedHref?: string | null;
+    savedAbsoluteUrl?: string;
+}): Promise<ArrayBuffer> {
+    if (options.file) {
+        return options.file.arrayBuffer();
+    }
+    const abs =
+        options.savedAbsoluteUrl ??
+        (options.savedHref ? resolveMediaUrl(options.savedHref) : null);
+    if (!abs) {
+        throw new Error('No document to preview');
+    }
+    return fetchDocumentArrayBuffer(abs);
+}
+
+export function pushHtmlPreviewToNewTab(innerBody: string): void {
+    const blob = new Blob([wrapDocumentPreviewHtmlDocument(innerBody)], {
+        type: 'text/html;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const opened = window.open(url, '_blank', 'noopener,noreferrer');
+    if (opened) {
+        window.setTimeout(() => URL.revokeObjectURL(url), 120_000);
+    } else {
+        URL.revokeObjectURL(url);
+    }
+}
+
+/**
+ * PDF open-parameters (navpanes) help Chromium hide the thumbnail pane for https PDFs.
+ * Never append `#...` to `blob:` URLs — Chrome then fails to embed the PDF and may show a Save dialog
+ * naming the blob UUID.
+ */
+export function pdfPreviewIframeSrc(
+    objectUrl: string,
+    file: File | null,
+    savedHref: string | null | undefined,
+): string {
+    const fromFile =
+        Boolean(file) && (file!.type === 'application/pdf' || /\.pdf$/i.test(file!.name));
+    const path = (savedHref ?? '').split(/[?#]/)[0].toLowerCase();
+    const fromSaved = !file && path.endsWith('.pdf');
+    if (!fromFile && !fromSaved) return objectUrl;
+    if (objectUrl.startsWith('blob:')) {
+        return objectUrl;
+    }
+    const frag = 'navpanes=0&pagemode=none';
+    return objectUrl.includes('#') ? `${objectUrl}&${frag}` : `${objectUrl}#${frag}`;
+}
+
+export async function buildEmbeddedDocumentPreview(options: {
+    file: File | null;
+    savedHref?: string | null;
+    savedAbsoluteUrl?: string;
+}): Promise<EmbeddedDocumentPreview> {
+    const savedHref = options.savedHref ?? null;
+    const kind = documentPreviewKind(options.file, savedHref);
+
+    if (kind === 'docx') {
+        const arrayBuffer = await loadDocumentBytes(options);
+        const mammoth = await import('mammoth');
+        const { value } = await mammoth.convertToHtml({ arrayBuffer });
+        const blob = new Blob([wrapDocumentPreviewHtmlDocument(value)], {
+            type: 'text/html;charset=utf-8',
+        });
+        const url = URL.createObjectURL(blob);
+        return { url, revoke: () => URL.revokeObjectURL(url), sandboxed: true };
+    }
+
+    if (kind === 'txt') {
+        const arrayBuffer = await loadDocumentBytes(options);
+        const text = new TextDecoder('utf-8', { fatal: false }).decode(arrayBuffer);
+        const blob = new Blob(
+            [wrapDocumentPreviewHtmlDocument(`<pre>${escapeHtml(text)}</pre>`)],
+            { type: 'text/html;charset=utf-8' },
+        );
+        const url = URL.createObjectURL(blob);
+        return { url, revoke: () => URL.revokeObjectURL(url), sandboxed: true };
+    }
+
+    if (options.file) {
+        const blob = fileToPdfPreviewBlob(options.file);
+        const url = URL.createObjectURL(blob);
+        return { url, revoke: () => URL.revokeObjectURL(url), sandboxed: false };
+    }
+
+    const abs = options.savedAbsoluteUrl ?? resolveMediaUrl(savedHref!);
+    const { url, revoke } = await resolveDocumentPreviewObjectUrl(abs);
+    return { url, revoke, sandboxed: false };
+}
+
+export async function openDocumentInNewTab(options: {
+    file: File | null;
+    savedHref?: string | null;
+    savedAbsoluteUrl?: string;
+}): Promise<void> {
+    const savedHref = options.savedHref ?? null;
+    const kind = documentPreviewKind(options.file, savedHref);
+
+    if (kind === 'docx') {
+        const arrayBuffer = await loadDocumentBytes(options);
+        const mammoth = await import('mammoth');
+        const { value } = await mammoth.convertToHtml({ arrayBuffer });
+        pushHtmlPreviewToNewTab(value);
+        return;
+    }
+
+    if (kind === 'txt') {
+        const arrayBuffer = await loadDocumentBytes(options);
+        const text = new TextDecoder('utf-8', { fatal: false }).decode(arrayBuffer);
+        pushHtmlPreviewToNewTab(`<pre>${escapeHtml(text)}</pre>`);
+        return;
+    }
+
+    if (options.file) {
+        const url = URL.createObjectURL(fileToPdfPreviewBlob(options.file));
+        const opened = window.open(url, '_blank', 'noopener,noreferrer');
+        if (!opened) URL.revokeObjectURL(url);
+        return;
+    }
+
+    const abs = options.savedAbsoluteUrl ?? resolveMediaUrl(savedHref!);
+    openSavedDocumentInNewTab(abs);
+}
+
 export function openSavedDocumentInNewTab(absoluteUrl: string) {
     if (!isApiHostedUrl(absoluteUrl)) {
         window.open(absoluteUrl, '_blank', 'noopener,noreferrer');

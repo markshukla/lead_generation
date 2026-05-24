@@ -65,11 +65,40 @@ function normalizeCandidate(candidate: Candidate, fallbackId?: number | string):
     };
 }
 
-async function uploadCandidateFiles(path: string, files: CandidateDocumentFiles): Promise<Candidate> {
+function buildCandidateFormData(payload: Partial<CreateCandidatePayload>): FormData {
     const fd = new FormData();
+    for (const [key, value] of Object.entries(payload)) {
+        if (value === undefined) continue;
+        if (value === null) {
+            if (key === 'expected_joining') {
+                fd.append(key, '');
+            }
+            continue;
+        }
+        if (typeof value === 'number' && Number.isNaN(value)) continue;
+        if (Array.isArray(value)) {
+            for (const item of value) {
+                fd.append(key, String(item));
+            }
+            continue;
+        }
+        fd.append(key, String(value));
+    }
+    return fd;
+}
+
+function appendCandidateFiles(fd: FormData, files: CandidateDocumentFiles): void {
     if (files.resume) fd.append('resume', files.resume);
     if (files.offer_letter) fd.append('offer_letter', files.offer_letter);
+}
 
+async function patchCandidateWithFiles(
+    path: string,
+    payload: Partial<CreateCandidatePayload>,
+    files: CandidateDocumentFiles,
+): Promise<Candidate> {
+    const fd = buildCandidateFormData(payload);
+    appendCandidateFiles(fd, files);
     const response = await apiClient.patch(path, fd);
     return normalizeCandidate(unwrapApiResponse<Candidate>(response.data));
 }
@@ -339,34 +368,17 @@ export const candidateService = {
 
     async createCandidate(data: CreateCandidatePayload, files?: CandidateDocumentFiles) {
         const payload = pickCandidatePayload(data) as CreateCandidatePayload;
-        const response = await apiClient.post(API_ROUTES.candidates.list, payload);
-        const created = normalizeCandidate(unwrapApiResponse<Candidate>(response.data));
-
         const hasUpload = Boolean(files?.resume || files?.offer_letter);
-        if (!hasUpload) {
-            if (created.id) return this.getCandidate(created.id);
-            return created;
+
+        if (hasUpload) {
+            const fd = buildCandidateFormData(payload);
+            appendCandidateFiles(fd, files!);
+            const response = await apiClient.post(API_ROUTES.candidates.list, fd);
+            return normalizeCandidate(unwrapApiResponse<Candidate>(response.data));
         }
 
-        if (!created.id) {
-            throw {
-                response: {
-                    data: {
-                        error: {
-                            message:
-                                'Candidate was created, but the follow-up document upload could not start. Refresh and try uploading the file again.',
-                        },
-                    },
-                },
-            };
-        }
-
-        try {
-            return await uploadCandidateFiles(API_ROUTES.candidates.detail(created.id), files!);
-        } catch (error) {
-            (error as CandidateCreateUploadError).createdCandidateId = created.id;
-            throw error;
-        }
+        const response = await apiClient.post(API_ROUTES.candidates.list, payload);
+        return normalizeCandidate(unwrapApiResponse<Candidate>(response.data));
     },
 
     async updateCandidate(
@@ -376,18 +388,27 @@ export const candidateService = {
         clears?: CandidateDocumentClears,
     ) {
         const payload = pickCandidatePayload(data);
-        const jsonBody: Record<string, unknown> = { ...payload };
-        if (clears?.clearResume && !files?.resume) jsonBody.resume = null;
-        if (clears?.clearOfferLetter && !files?.offer_letter) jsonBody.offer_letter = null;
-
         const url = API_ROUTES.candidates.detail(id);
-        await apiClient.patch(url, jsonBody);
-
         const hasUpload = Boolean(files?.resume || files?.offer_letter);
-        if (!hasUpload) return this.getCandidate(id);
+        const clearResume = Boolean(clears?.clearResume && !files?.resume);
+        const clearOfferLetter = Boolean(clears?.clearOfferLetter && !files?.offer_letter);
 
-        await uploadCandidateFiles(url, files!);
-        return this.getCandidate(id);
+        if (hasUpload) {
+            if (clearResume || clearOfferLetter) {
+                const clearBody: Record<string, null> = {};
+                if (clearResume) clearBody.resume = null;
+                if (clearOfferLetter) clearBody.offer_letter = null;
+                await apiClient.patch(url, clearBody);
+            }
+            return patchCandidateWithFiles(url, payload, files!);
+        }
+
+        const jsonBody: Record<string, unknown> = { ...payload };
+        if (clearResume) jsonBody.resume = null;
+        if (clearOfferLetter) jsonBody.offer_letter = null;
+
+        const response = await apiClient.patch(url, jsonBody);
+        return normalizeCandidate(unwrapApiResponse<Candidate>(response.data), id);
     },
 
     async deleteCandidate(id: number | string) {

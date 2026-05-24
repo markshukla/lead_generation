@@ -11,8 +11,9 @@ from rest_framework.test import APITestCase
 from docx import Document
 
 from apps.candidates.models import Candidate
-from apps.candidates.services import ai_parser, resume_pipeline, resume_service
+from apps.candidates.services import resume_parser, resume_pipeline, resume_service
 from apps.candidates.services.resume_service import parse_resume_upload
+from core.ai import get_last_error, parse_resume_with_llm
 
 
 def build_docx_upload(
@@ -39,6 +40,63 @@ def build_txt_upload(text: str, name: str = "resume.txt") -> SimpleUploadedFile:
 
 
 class ResumeServiceTests(APITestCase):
+    def test_parse_resume_extracts_company_when_title_line_between_company_and_dates(self):
+        text = "\n".join([
+            "SHORVEER SINGH",
+            "Senior Data Engineer",
+            "shoor_negi@hotmail.com",
+            "WORK EXPERIENCE",
+            "APPLE",
+            "DATA ARCHITECT | DATA LEAD",
+            "Jan 2020 - Present (5 years 11 months)",
+            "Built Apple's Global Leadership Dashboard",
+            "TO THE NEW",
+            "Jan 2018 - Jan 2020",
+        ])
+        fields = resume_parser.parse_candidate_fields_from_text(text)
+
+        self.assertEqual(fields["current_company"], "APPLE")
+
+    def test_extract_full_name_allows_skillset_without_false_banned_match(self):
+        parser = resume_parser.ResumeAutofillParser()
+        lines = ["Jane Skillset Doe", "jane@example.com"]
+
+        self.assertEqual(parser._extract_full_name(lines), "Jane Skillset Doe")
+
+    def test_extract_full_name_still_skips_section_header_tokens(self):
+        parser = resume_parser.ResumeAutofillParser()
+        lines = ["Professional Summary", "Jane Doe"]
+
+        self.assertEqual(parser._extract_full_name(lines), "Jane Doe")
+
+    def test_is_experience_section_stop_handles_decorated_headings(self):
+        parser = resume_parser.ResumeAutofillParser()
+
+        self.assertTrue(parser._is_experience_section_stop("Education & Certifications"))
+        self.assertTrue(parser._is_experience_section_stop("Skills (Technical)"))
+        self.assertTrue(parser._is_experience_section_stop("• Education"))
+        self.assertFalse(parser._is_experience_section_stop("Education First"))
+
+    def test_parse_resume_extracts_company_from_work_experience_section(self):
+        text = "\n".join([
+            "SHORVEER SINGH",
+            "Senior Data Engineer",
+            "shoor_negi@hotmail.com",
+            "CONTACT",
+            "9599479146",
+            "WORK EXPERIENCE",
+            "APPLE",
+            "Jan 2020 - Present (5 years 11 months)",
+            "DATA ARCHITECT | DATA LEAD",
+        ])
+        fields = resume_parser.parse_candidate_fields_from_text(text)
+
+        self.assertEqual(fields["full_name"], "SHORVEER SINGH")
+        self.assertEqual(fields["primary_email"], "shoor_negi@hotmail.com")
+        self.assertEqual(fields["phone"], "+91 9599479146")
+        self.assertEqual(fields["current_title"], "Senior Data Engineer")
+        self.assertEqual(fields["current_company"], "APPLE")
+
     def test_parse_resume_upload_extracts_candidate_fields(self):
         uploaded = build_docx_upload(
             paragraphs=[
@@ -53,7 +111,7 @@ class ResumeServiceTests(APITestCase):
             ]
         )
 
-        with mock.patch.object(ai_parser, "parse_with_llm", return_value={}) as llm_mock:
+        with mock.patch("apps.candidates.services.resume_pipeline.parse_resume_with_llm", return_value={}) as llm_mock:
             result = parse_resume_upload(uploaded)
 
         self.assertEqual(result["warnings"], [])
@@ -84,7 +142,7 @@ class ResumeServiceTests(APITestCase):
             ]
         )
 
-        with mock.patch.object(ai_parser, "parse_with_llm", return_value={}):
+        with mock.patch("apps.candidates.services.resume_pipeline.parse_resume_with_llm", return_value={}):
             response = self.client.post(
                 "/candidates/candidates/parse-resume/",
                 {"resume": uploaded},
@@ -112,7 +170,7 @@ class ResumeServiceTests(APITestCase):
             ])
         )
 
-        with mock.patch.object(ai_parser, "parse_with_llm", return_value={}):
+        with mock.patch("apps.candidates.services.resume_pipeline.parse_resume_with_llm", return_value={}):
             response = self.client.post(
                 "/candidates/candidates/parse-resume/",
                 {"resume": uploaded},
@@ -150,7 +208,7 @@ class ResumeServiceTests(APITestCase):
             ]
         )
 
-        with mock.patch.object(ai_parser, "parse_with_llm", return_value={}):
+        with mock.patch("apps.candidates.services.resume_pipeline.parse_resume_with_llm", return_value={}):
             result = parse_resume_upload(uploaded)
 
         self.assertEqual(result["fields"]["full_name"], "PIYUSH SHAHI")
@@ -169,7 +227,7 @@ class ResumeServiceTests(APITestCase):
             ])
         )
 
-        with mock.patch.object(ai_parser, "parse_with_llm", return_value={}):
+        with mock.patch("apps.candidates.services.resume_pipeline.parse_resume_with_llm", return_value={}):
             result = parse_resume_upload(uploaded)
 
         self.assertNotIn("years_of_experience", result["fields"])
@@ -187,7 +245,7 @@ class ResumeServiceTests(APITestCase):
             ])
         )
 
-        with mock.patch.object(ai_parser, "parse_with_llm", return_value={}):
+        with mock.patch("apps.candidates.services.resume_pipeline.parse_resume_with_llm", return_value={}):
             result = parse_resume_upload(uploaded)
 
         self.assertNotIn("years_of_experience", result["fields"])
@@ -204,7 +262,7 @@ class ResumeServiceTests(APITestCase):
             ]
         )
 
-        with mock.patch.object(ai_parser, "parse_with_llm", return_value={}):
+        with mock.patch("apps.candidates.services.resume_pipeline.parse_resume_with_llm", return_value={}):
             result = parse_resume_upload(uploaded)
 
         self.assertEqual(result["fields"]["full_name"], "Sanjay Gupta")
@@ -215,7 +273,7 @@ class ResumeServiceTests(APITestCase):
         a = build_txt_upload("Bob\nbob@example.com\n", name="a.txt")
         b = build_txt_upload("Carol\nc@example.com\n", name="b.txt")
 
-        with mock.patch.object(ai_parser, "parse_with_llm", return_value={}):
+        with mock.patch("apps.candidates.services.resume_pipeline.parse_resume_with_llm", return_value={}):
             response = self.client.post(
                 "/candidates/candidates/bulk-parse-resume/",
                 {"resumes": [a, b]},
@@ -326,8 +384,39 @@ class CandidateCreateApiTests(APITestCase):
         self.assertTrue(response.data["data"]["id"])
         self.assertEqual(response.data["data"]["full_name"], "Created Candidate")
 
+    def test_create_multipart_resume_single_request(self):
+        """Frontend create with resume uses one multipart POST (profile + file together)."""
+        user = get_user_model().objects.create_user(
+            email="single@example.com",
+            password="testpass123",
+        )
+        self.client.force_authenticate(user=user)
+
+        uploaded = SimpleUploadedFile(
+            "attachment.pdf",
+            b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF",
+            content_type="application/pdf",
+        )
+        response = self.client.post(
+            "/candidates/candidates/",
+            {
+                "full_name": "Single Request Resume",
+                "primary_email": "single.resume@example.com",
+                "source": "manual",
+                "status": "new",
+                "resume": uploaded,
+            },
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(response.data["success"])
+        cid = response.data["data"]["id"]
+        candidate = Candidate.objects.get(pk=cid)
+        self.assertTrue(candidate.resume)
+        self.assertIn("attachment", candidate.resume.name)
+
     def test_create_then_patch_resume_attaches_file(self):
-        """Mirrors frontend: JSON POST create, then multipart PATCH with resume (two-step save)."""
+        """Legacy two-step save (JSON POST + multipart PATCH) remains supported."""
         user = get_user_model().objects.create_user(
             email="attach@example.com",
             password="testpass123",
@@ -388,7 +477,7 @@ class ResumePipelineTests(APITestCase):
             ]
         )
 
-        with mock.patch.object(ai_parser, "parse_with_llm", return_value={}) as llm_mock:
+        with mock.patch("apps.candidates.services.resume_pipeline.parse_resume_with_llm", return_value={}) as llm_mock:
             result = resume_pipeline.run_resume_pipeline(uploaded)
 
         llm_mock.assert_not_called()
@@ -410,7 +499,7 @@ class ResumePipelineTests(APITestCase):
             "education_highlights": ["MBA, IIM Ahmedabad"],
             "key_achievements": ["Scaled product revenue by 3x"],
         }
-        with mock.patch.object(ai_parser, "parse_with_llm", return_value=llm_result) as llm_mock:
+        with mock.patch("apps.candidates.services.resume_pipeline.parse_resume_with_llm", return_value=llm_result) as llm_mock:
             result = resume_pipeline.run_resume_pipeline(uploaded)
 
         llm_mock.assert_called_once()
@@ -489,12 +578,12 @@ class ResumePipelineTests(APITestCase):
 
     @override_settings(RESUME_LLM_PROVIDER="none", GEMINI_API_KEY="")
     def test_ai_parser_returns_empty_when_disabled(self):
-        self.assertEqual(ai_parser.parse_with_llm("some resume text"), {})
+        self.assertEqual(parse_resume_with_llm("some resume text"), {})
 
     @override_settings(RESUME_LLM_PROVIDER="gemini", GEMINI_API_KEY="")
     def test_ai_parser_returns_empty_when_key_missing(self):
         # Provider enabled but no key -> graceful no-op.
-        self.assertEqual(ai_parser.parse_with_llm("some resume text"), {})
+        self.assertEqual(parse_resume_with_llm("some resume text"), {})
 
     def test_ai_parser_falls_back_to_secondary_model_on_503(self):
         # Primary model 503s -> fallback model returns a valid payload.
@@ -532,7 +621,7 @@ class ResumePipelineTests(APITestCase):
             "google.generativeai.GenerativeModel",
             side_effect=fake_generative_model,
         ), mock.patch("google.generativeai.configure"):
-            result = ai_parser.parse_with_llm("some resume text here")
+            result = parse_resume_with_llm("some resume text here")
 
         self.assertEqual(call_log, ["primary-model", "fallback-model"])
         self.assertEqual(result.get("full_name"), "Alice Ng")
@@ -541,7 +630,7 @@ class ResumePipelineTests(APITestCase):
         self.assertIn("Python", result.get("skills", []))
         self.assertEqual(result.get("education_highlights"), ["B.Tech"])
         self.assertEqual(result.get("key_achievements"), ["Built core platform"])
-        self.assertEqual(ai_parser.get_last_error(), "")
+        self.assertEqual(get_last_error(), "")
 
     def test_ai_parser_returns_empty_and_records_reason_when_all_models_fail(self):
         # Both primary and fallback fail with DeadlineExceeded -> parse_with_llm
@@ -566,10 +655,10 @@ class ResumePipelineTests(APITestCase):
             "google.generativeai.GenerativeModel",
             side_effect=always_timeout,
         ), mock.patch("google.generativeai.configure"):
-            result = ai_parser.parse_with_llm("some resume text here")
+            result = parse_resume_with_llm("some resume text here")
 
         self.assertEqual(result, {})
-        self.assertIn("DeadlineExceeded", ai_parser.get_last_error())
+        self.assertIn("DeadlineExceeded", get_last_error())
 
     def test_pipeline_skips_llm_when_title_and_company_missing(self):
         uploaded = build_txt_upload(
@@ -581,7 +670,7 @@ class ResumePipelineTests(APITestCase):
             ])
         )
 
-        with mock.patch.object(ai_parser, "parse_with_llm", return_value={}) as llm_mock:
+        with mock.patch("apps.candidates.services.resume_pipeline.parse_resume_with_llm", return_value={}) as llm_mock:
             result = resume_pipeline.run_resume_pipeline(uploaded)
 
         llm_mock.assert_not_called()
@@ -645,7 +734,7 @@ class ResumePipelineTests(APITestCase):
             ])
         )
 
-        with mock.patch.object(ai_parser, "parse_with_llm", return_value={}):
+        with mock.patch("apps.candidates.services.resume_pipeline.parse_resume_with_llm", return_value={}):
             result = parse_resume_upload(uploaded)
 
         self.assertEqual(result["fields"]["years_of_experience"], 6.0)
@@ -703,11 +792,11 @@ class ResumePipelineTests(APITestCase):
         second_upload = build_txt_upload(text)
 
         with mock.patch.object(
-            resume_service,
+            resume_parser,
             "extract_resume_text",
             return_value=text,
         ) as extract_mock, mock.patch.object(
-            resume_service,
+            resume_parser,
             "parse_candidate_fields_from_text",
             return_value=rule_fields,
         ):
@@ -735,11 +824,11 @@ class ResumePipelineTests(APITestCase):
         }
 
         with mock.patch.object(
-            resume_service,
+            resume_parser,
             "extract_resume_text",
             return_value=text,
         ) as extract_mock, mock.patch.object(
-            resume_service,
+            resume_parser,
             "parse_candidate_fields_from_text",
             return_value=rule_fields,
         ):
@@ -755,7 +844,7 @@ class ResumePdfFallbackTests(APITestCase):
     """Pdfplumber-first, pypdf-fallback behavior."""
 
     def test_pdf_extractor_falls_back_to_pypdf_when_pdfplumber_fails(self):
-        from apps.candidates.services.resume_service import _extract_pdf_text
+        from core.parsing.utils import _extract_pdf_text
 
         class DummyPage:
             def extract_text(self):
@@ -769,7 +858,7 @@ class ResumePdfFallbackTests(APITestCase):
         with mock.patch(
             "pdfplumber.open", side_effect=RuntimeError("boom")
         ), mock.patch(
-            "apps.candidates.services.resume_service.PdfReader", return_value=DummyReader()
+            "core.parsing.utils.PdfReader", return_value=DummyReader()
         ):
             text = _extract_pdf_text(uploaded)
 

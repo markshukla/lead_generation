@@ -55,7 +55,7 @@ def update_candidate(instance: Candidate, validated_data: dict) -> Candidate:
     new_status = validated_data.pop("status", _STATUS_NOT_IN_PAYLOAD)
     instance = update_instance(instance, validated_data)
     if new_status is not _STATUS_NOT_IN_PAYLOAD:
-        from apps.candidates.services.pipeline_status_service import sync_candidate_pipeline_status
+        from apps.candidates.services.candidate_status_pipeline import sync_candidate_pipeline_status
 
         sync_candidate_pipeline_status(
             candidate=instance,
@@ -139,18 +139,13 @@ def link_candidate_to_job_description(
 
 
 # ---------------------------------------------------------------------------
-# Bulk status actions (used by admin and API)
+# Status updates
 # ---------------------------------------------------------------------------
-
-def bulk_update_status(queryset, new_status: str) -> int:
-    """Update status for a queryset of candidates. Returns update count."""
-    return queryset.update(status=new_status)
-
 
 @transaction.atomic
 def update_candidate_status(*, instance: Candidate, new_status: str) -> Candidate:
     """Update a single candidate status (canonical pipeline field)."""
-    from apps.candidates.services.pipeline_status_service import sync_candidate_pipeline_status
+    from apps.candidates.services.candidate_status_pipeline import sync_candidate_pipeline_status
 
     return sync_candidate_pipeline_status(
         candidate=instance,
@@ -158,6 +153,10 @@ def update_candidate_status(*, instance: Candidate, new_status: str) -> Candidat
         source="candidate_update_status",
     )
 
+
+# ---------------------------------------------------------------------------
+# Bulk import completion
+# ---------------------------------------------------------------------------
 
 @transaction.atomic
 def resume_bulk_upload_drafts(*, user, candidate_ids: list) -> int:

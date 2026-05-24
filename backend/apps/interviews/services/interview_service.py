@@ -9,7 +9,7 @@ from typing import Optional
 from django.db import IntegrityError, transaction
 from rest_framework.exceptions import ValidationError
 
-from apps.candidates.services.pipeline_status_service import apply_candidate_status_from_interview_qna
+from apps.candidates.services.candidate_status_pipeline import apply_candidate_status_from_interview_qna
 from apps.interviews import selectors
 from apps.interviews.models import InterviewQnA
 from core.utils import update_instance

@@ -18,9 +18,9 @@ import {
 } from '@/modules/candidates/validation/candidateValidation';
 import { buildCandidateForm } from '@/modules/candidates/candidateFormUtils';
 import {
-    openSavedDocumentInNewTab,
-    resolveDocumentPreviewObjectUrl,
-    resolveMediaUrl,
+    buildEmbeddedDocumentPreview,
+    openDocumentInNewTab,
+    pdfPreviewIframeSrc,
 } from '@/modules/candidates/utils/documentPreview';
 import { cn } from '@/lib/utils';
 import { CANDIDATE_STATUS_OPTIONS } from '@/modules/candidates/candidateStatus';
@@ -92,16 +92,10 @@ function CandidateDocumentSlot({
     const displayName = file?.name ?? (hasSavedShowing ? (savedUrl?.split('/').pop() || 'Saved file') : null);
 
     const handlePreview = () => {
-        if (file) {
-            const u = URL.createObjectURL(file);
-            const opened = window.open(u, '_blank', 'noopener,noreferrer');
-            if (!opened) URL.revokeObjectURL(u);
-            /* Do not revoke while the preview tab may still be using the blob URL */
-            return;
-        }
-        if (savedUrl && !stripSaved) {
-            openSavedDocumentInNewTab(resolveMediaUrl(savedUrl));
-        }
+        void openDocumentInNewTab({
+            file,
+            savedHref: savedUrl && !stripSaved ? savedUrl : null,
+        });
     };
 
     const handleRemove = () => {
@@ -384,28 +378,6 @@ function AddCandidateModalResumeCard({
     );
 }
 
-/**
- * PDF open-parameters (navpanes) for https URLs. Do not use with blob: URLs (breaks embedding in Chrome).
- * See jdPreviewIframeSrc on jobs page.
- */
-function resumePreviewIframeSrc(
-    objectUrl: string,
-    resumeFile: File | null,
-    savedResumeHref: string | null | undefined,
-): string {
-    const fromFile =
-        Boolean(resumeFile) &&
-        (resumeFile!.type === 'application/pdf' || /\.pdf$/i.test(resumeFile!.name));
-    const path = (savedResumeHref ?? '').split(/[?#]/)[0].toLowerCase();
-    const fromSaved = !resumeFile && path.endsWith('.pdf');
-    if (!fromFile && !fromSaved) return objectUrl;
-    if (objectUrl.startsWith('blob:')) {
-        return objectUrl;
-    }
-    const frag = 'navpanes=0&pagemode=none';
-    return objectUrl.includes('#') ? `${objectUrl}&${frag}` : `${objectUrl}#${frag}`;
-}
-
 function SectionTitle({ title }: { title: string }) {
     return <h3 className="text-xs font-bold text-purple-700 uppercase tracking-wider mb-3 pb-1 border-b border-purple-100">{title}</h3>;
 }
@@ -633,6 +605,7 @@ export function AddCandidateModal({
     /** Inline resume iframe — blob URLs created here must be revoked on close/unmount */
     const resumePreviewRevokeRef = useRef<(() => void) | null>(null);
     const [resumePreviewUrl, setResumePreviewUrl] = useState<string | null>(null);
+    const [resumePreviewSandboxed, setResumePreviewSandboxed] = useState(false);
     const [resumePreviewLoading, setResumePreviewLoading] = useState(false);
 
     /** Per-row job link (bulk import); re-seeded when advancing to another candidate step */
@@ -651,6 +624,7 @@ export function AddCandidateModal({
         resumePreviewRevokeRef.current?.();
         resumePreviewRevokeRef.current = null;
         setResumePreviewUrl(null);
+        setResumePreviewSandboxed(false);
         setResumePreviewLoading(false);
     }, []);
 
@@ -681,34 +655,31 @@ export function AddCandidateModal({
     }, [cancelResumeParse, dismissResumePreview, parsingResume, submitting]);
 
     const openResumePreview = useCallback(async () => {
-        const hasSaved = Boolean((detailDocUrls.resume ?? initialData?.resume) && !stripExistingResume);
-        if (!resumeFile && !hasSaved) return;
+        const savedHref =
+            (detailDocUrls.resume ?? initialData?.resume) && !stripExistingResume
+                ? (detailDocUrls.resume ?? initialData?.resume ?? null)
+                : null;
+        if (!resumeFile && !savedHref) return;
 
         dismissResumePreview();
         const previewGeneration = resumePreviewGenerationRef.current;
         setResumePreviewLoading(true);
 
         try {
-            if (resumeFile) {
-                const url = URL.createObjectURL(resumeFile);
-                if (!mountedRef.current || resumePreviewGenerationRef.current !== previewGeneration) {
-                    URL.revokeObjectURL(url);
-                    return;
-                }
-                resumePreviewRevokeRef.current = () => URL.revokeObjectURL(url);
-                setResumePreviewUrl(url);
+            const preview = await buildEmbeddedDocumentPreview({
+                file: resumeFile,
+                savedHref,
+            });
+            if (!mountedRef.current || resumePreviewGenerationRef.current !== previewGeneration) {
+                preview.revoke();
                 return;
             }
-            const raw = detailDocUrls.resume ?? initialData?.resume;
-            if (raw && !stripExistingResume) {
-                const abs = resolveMediaUrl(raw);
-                const { url, revoke } = await resolveDocumentPreviewObjectUrl(abs);
-                if (!mountedRef.current || resumePreviewGenerationRef.current !== previewGeneration) {
-                    revoke();
-                    return;
-                }
-                resumePreviewRevokeRef.current = revoke;
-                setResumePreviewUrl(url);
+            resumePreviewRevokeRef.current = preview.revoke;
+            setResumePreviewSandboxed(preview.sandboxed);
+            setResumePreviewUrl(preview.url);
+        } catch {
+            if (mountedRef.current && resumePreviewGenerationRef.current === previewGeneration) {
+                setResumeAutofillError('Could not preview this resume. Try opening it in a new tab.');
             }
         } finally {
             if (mountedRef.current && resumePreviewGenerationRef.current === previewGeneration) {
@@ -724,16 +695,14 @@ export function AddCandidateModal({
     ]);
 
     const openResumeInNewTabFallback = useCallback(() => {
-        if (resumeFile) {
-            const u = URL.createObjectURL(resumeFile);
-            const opened = window.open(u, '_blank', 'noopener,noreferrer');
-            if (!opened) URL.revokeObjectURL(u);
-            return;
-        }
-        const raw = detailDocUrls.resume ?? initialData?.resume;
-        if (raw && !stripExistingResume) {
-            openSavedDocumentInNewTab(resolveMediaUrl(raw));
-        }
+        const savedHref =
+            (detailDocUrls.resume ?? initialData?.resume) && !stripExistingResume
+                ? (detailDocUrls.resume ?? initialData?.resume ?? null)
+                : null;
+        void openDocumentInNewTab({
+            file: resumeFile,
+            savedHref,
+        });
     }, [detailDocUrls.resume, initialData?.resume, resumeFile, stripExistingResume]);
 
     useEffect(() => {
@@ -896,13 +865,19 @@ export function AddCandidateModal({
         setDetailDocUrls({});
 
         if (hadResumePreviewOpen && bulkContext.fixedResumeFile) {
-            try {
-                const url = URL.createObjectURL(bulkContext.fixedResumeFile);
-                resumePreviewRevokeRef.current = () => URL.revokeObjectURL(url);
-                setResumePreviewUrl(url);
-            } catch {
-                resumePreviewRevokeRef.current = null;
-            }
+            void buildEmbeddedDocumentPreview({ file: bulkContext.fixedResumeFile })
+                .then((preview) => {
+                    if (!mountedRef.current) {
+                        preview.revoke();
+                        return;
+                    }
+                    resumePreviewRevokeRef.current = preview.revoke;
+                    setResumePreviewSandboxed(preview.sandboxed);
+                    setResumePreviewUrl(preview.url);
+                })
+                .catch(() => {
+                    resumePreviewRevokeRef.current = null;
+                });
         }
         // Intentionally only stepKey: `bulkContext` is a new object every parent render.
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1798,13 +1773,14 @@ export function AddCandidateModal({
                             {resumePreviewUrl && (
                                 <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md bg-white shadow-md ring-1 ring-white/10">
                                     <iframe
-                                        src={resumePreviewIframeSrc(
+                                        src={pdfPreviewIframeSrc(
                                             resumePreviewUrl,
                                             resumeFile,
                                             detailDocUrls.resume ?? initialData?.resume,
                                         )}
                                         title="Resume preview document"
                                         className="h-full min-h-[min(52dvh,560px)] w-full flex-1 border-0 bg-white lg:min-h-0"
+                                        sandbox={resumePreviewSandboxed ? '' : undefined}
                                     />
                                 </div>
                             )}

@@ -8,8 +8,6 @@ Rich admin interface for the Candidate model with:
   - CSV export action
 """
 
-import csv
-
 from django.contrib import admin
 from django.http import HttpResponse
 from django.utils.html import format_html

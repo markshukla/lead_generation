@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from django.db import transaction
 
-from apps.candidates.choices import CandidateJobStage, CandidateStatus
+from apps.candidates.choices import CandidateStatus
 from apps.interviews.choices import InterviewStage, InterviewStatus
 
 if TYPE_CHECKING:
@@ -48,41 +48,6 @@ def sync_candidate_pipeline_status(
         source,
     )
     return candidate
-
-
-def map_candidate_job_stage_to_candidate_status(stage: str | None) -> str | None:
-    """
-    Map :class:`CandidateJobStage` to :class:`CandidateStatus` when values align.
-
-    ``matched`` / ``withdrawn`` / ``on_hold`` do not map to a global status.
-    """
-    if not stage:
-        return None
-    stage = str(stage).strip().lower()
-    return {
-        CandidateJobStage.SHORTLISTED: CandidateStatus.SHORTLISTED,
-        CandidateJobStage.INTERVIEWING: CandidateStatus.INTERVIEWING,
-        CandidateJobStage.OFFER: CandidateStatus.OFFER,
-        CandidateJobStage.HIRED: CandidateStatus.HIRED,
-        CandidateJobStage.REJECTED: CandidateStatus.REJECTED,
-    }.get(stage)
-
-
-def sync_candidate_status_from_job_link_stage(
-    *,
-    candidate: Candidate,
-    stage: str,
-    source: str = "candidate_job_link",
-) -> Candidate | None:
-    """
-    When a CandidateJobCorelation (or similar) stage advances, mirror onto Candidate.status.
-
-    Returns the updated candidate, or None when no global status applies.
-    """
-    target = map_candidate_job_stage_to_candidate_status(stage)
-    if target is None:
-        return None
-    return sync_candidate_pipeline_status(candidate=candidate, target_status=target, source=source)
 
 
 def _answer_stages(qna: InterviewQnA) -> list[str]:

@@ -28,9 +28,9 @@ import { buildFormErrorsFromApiError, getApiError } from '@/lib/apiUtils';
 import { cn } from '@/lib/utils';
 import { API_ROUTES } from '@/services/apiRoutes';
 import {
-    fetchDocumentArrayBuffer,
-    openSavedDocumentInNewTab,
-    resolveDocumentPreviewObjectUrl,
+    buildEmbeddedDocumentPreview,
+    openDocumentInNewTab,
+    pdfPreviewIframeSrc,
     resolveMediaUrl,
 } from '@/modules/candidates/utils/documentPreview';
 
@@ -185,105 +185,6 @@ type InlineJobDraft = {
     job_type: string;
     status: string;
 };
-
-/** Ensures PDF uploads open in-browser when the browser left `File.type` empty. */
-function jdFileToPreviewBlob(file: File): Blob {
-    const pdfByName = /\.pdf$/i.test(file.name);
-    const weakType = !file.type || file.type === 'application/octet-stream';
-    if (pdfByName && weakType) {
-        return new Blob([file], { type: 'application/pdf' });
-    }
-    return file;
-}
-
-function jdPreviewKind(jdFile: File | null, savedHref: string | null): 'pdf' | 'docx' | 'txt' | 'other' {
-    const extOf = (name: string) => {
-        const base = name.split(/[?#]/)[0].toLowerCase();
-        if (base.endsWith('.docx')) return 'docx' as const;
-        if (base.endsWith('.txt')) return 'txt' as const;
-        if (base.endsWith('.pdf')) return 'pdf' as const;
-        return 'other' as const;
-    };
-    if (jdFile) {
-        const t = jdFile.type;
-        if (t === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return 'docx';
-        if (t === 'text/plain') return 'txt';
-        if (t === 'application/pdf') return 'pdf';
-        return extOf(jdFile.name);
-    }
-    if (savedHref) return extOf(savedHref);
-    return 'other';
-}
-
-function escapeHtml(text: string): string {
-    return text
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-}
-
-/** Full HTML document for iframe / new-tab preview of DOCX (via mammoth) or TXT. */
-function wrapJdPreviewHtmlDocument(innerBody: string): string {
-    return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><style>
-      body{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;line-height:1.55;padding:1rem 1.25rem;color:#111827;max-width:52rem;margin:0 auto}
-      table{border-collapse:collapse;width:100%;margin:1rem 0;font-size:0.925rem}
-      td,th{border:1px solid #e5e7eb;padding:.4rem .55rem;vertical-align:top}
-      img{max-width:100%;height:auto}
-      pre{white-space:pre-wrap;word-break:break-word;margin:0;font-size:0.9rem}
-    </style></head><body>${innerBody}</body></html>`;
-}
-
-async function loadJobJdBytes(options: {
-    jdFile: File | null;
-    savedJdHref: string | null;
-    jobId: number | undefined | null;
-}): Promise<ArrayBuffer> {
-    if (options.jdFile) {
-        return options.jdFile.arrayBuffer();
-    }
-    if (!options.savedJdHref) {
-        throw new Error('No job description file');
-    }
-    const abs =
-        options.jobId != null
-            ? resolveMediaUrl(API_ROUTES.jobs.jdFile(options.jobId))
-            : resolveMediaUrl(options.savedJdHref);
-    return fetchDocumentArrayBuffer(abs);
-}
-
-function pushHtmlPreviewToNewTab(innerBody: string): void {
-    const blob = new Blob([wrapJdPreviewHtmlDocument(innerBody)], { type: 'text/html;charset=utf-8' });
-    const u = URL.createObjectURL(blob);
-    const w = window.open(u, '_blank', 'noopener,noreferrer');
-    if (w) {
-        window.setTimeout(() => URL.revokeObjectURL(u), 120_000);
-    } else {
-        URL.revokeObjectURL(u);
-    }
-}
-
-/**
- * PDF open-parameters (navpanes) help Chromium hide the thumbnail pane for https PDFs.
- * Never append `#...` to `blob:` URLs — Chrome then fails to embed the PDF and may show a Save dialog
- * naming the blob UUID.
- */
-function jdPreviewIframeSrc(
-    objectUrl: string,
-    jdFile: File | null,
-    savedJdHref: string | null | undefined,
-): string {
-    const fromFile =
-        Boolean(jdFile) && (jdFile!.type === 'application/pdf' || /\.pdf$/i.test(jdFile!.name));
-    const path = (savedJdHref ?? '').split(/[?#]/)[0].toLowerCase();
-    const fromSaved = !jdFile && path.endsWith('.pdf');
-    if (!fromFile && !fromSaved) return objectUrl;
-    if (objectUrl.startsWith('blob:')) {
-        return objectUrl;
-    }
-    const frag = 'navpanes=0&pagemode=none';
-    return objectUrl.includes('#') ? `${objectUrl}&${frag}` : `${objectUrl}#${frag}`;
-}
 
 function normalizeStringList(values: string[] | undefined | null): string[] {
     const out: string[] = [];
@@ -738,58 +639,18 @@ function PostNewJobModal({
         setJdInputMode('upload');
         setJdPreviewLoading(true);
 
-        const kind = jdPreviewKind(jdFile, savedJdHref);
-
         try {
-            if (kind === 'docx') {
-                const ab = await loadJobJdBytes({
-                    jdFile,
-                    savedJdHref,
-                    jobId: initialData?.id,
-                });
-                const mammoth = await import('mammoth');
-                const { value } = await mammoth.convertToHtml({ arrayBuffer: ab });
-                const blob = new Blob([wrapJdPreviewHtmlDocument(value)], { type: 'text/html;charset=utf-8' });
-                const url = URL.createObjectURL(blob);
-                jdPreviewRevokeRef.current = () => URL.revokeObjectURL(url);
-                setJdPreviewSandboxed(true);
-                setJdPreviewUrl(url);
-                return;
-            }
-            if (kind === 'txt') {
-                const ab = await loadJobJdBytes({
-                    jdFile,
-                    savedJdHref,
-                    jobId: initialData?.id,
-                });
-                const text = new TextDecoder('utf-8', { fatal: false }).decode(ab);
-                const blob = new Blob([wrapJdPreviewHtmlDocument(`<pre>${escapeHtml(text)}</pre>`)], {
-                    type: 'text/html;charset=utf-8',
-                });
-                const url = URL.createObjectURL(blob);
-                jdPreviewRevokeRef.current = () => URL.revokeObjectURL(url);
-                setJdPreviewSandboxed(true);
-                setJdPreviewUrl(url);
-                return;
-            }
-
-            setJdPreviewSandboxed(false);
-            if (jdFile) {
-                const blob = jdFileToPreviewBlob(jdFile);
-                const url = URL.createObjectURL(blob);
-                jdPreviewRevokeRef.current = () => URL.revokeObjectURL(url);
-                setJdPreviewUrl(url);
-                return;
-            }
-            if (savedJdHref) {
-                const abs =
-                    initialData?.id != null
+            const preview = await buildEmbeddedDocumentPreview({
+                file: jdFile,
+                savedHref: savedJdHref,
+                savedAbsoluteUrl:
+                    !jdFile && savedJdHref && initialData?.id != null
                         ? resolveMediaUrl(API_ROUTES.jobs.jdFile(initialData.id))
-                        : resolveMediaUrl(savedJdHref);
-                const { url, revoke } = await resolveDocumentPreviewObjectUrl(abs);
-                jdPreviewRevokeRef.current = revoke;
-                setJdPreviewUrl(url);
-            }
+                        : undefined,
+            });
+            jdPreviewRevokeRef.current = preview.revoke;
+            setJdPreviewSandboxed(preview.sandboxed);
+            setJdPreviewUrl(preview.url);
         } catch (err) {
             setErrors((p) => ({
                 ...p,
@@ -801,50 +662,19 @@ function PostNewJobModal({
     }, [dismissJdPreview, initialData?.id, jdFile, savedJdHref]);
 
     const openJdInNewTabFallback = useCallback(() => {
-        void (async () => {
-            const kind = jdPreviewKind(jdFile, savedJdHref);
-            try {
-                if (kind === 'docx') {
-                    const ab = await loadJobJdBytes({
-                        jdFile,
-                        savedJdHref,
-                        jobId: initialData?.id,
-                    });
-                    const mammoth = await import('mammoth');
-                    const { value } = await mammoth.convertToHtml({ arrayBuffer: ab });
-                    pushHtmlPreviewToNewTab(value);
-                    return;
-                }
-                if (kind === 'txt') {
-                    const ab = await loadJobJdBytes({
-                        jdFile,
-                        savedJdHref,
-                        jobId: initialData?.id,
-                    });
-                    const text = new TextDecoder('utf-8', { fatal: false }).decode(ab);
-                    pushHtmlPreviewToNewTab(`<pre>${escapeHtml(text)}</pre>`);
-                    return;
-                }
-                if (jdFile) {
-                    const u = URL.createObjectURL(jdFileToPreviewBlob(jdFile));
-                    const opened = window.open(u, '_blank', 'noopener,noreferrer');
-                    if (!opened) URL.revokeObjectURL(u);
-                    return;
-                }
-                if (savedJdHref) {
-                    const abs =
-                        initialData?.id != null
-                            ? resolveMediaUrl(API_ROUTES.jobs.jdFile(initialData.id))
-                            : resolveMediaUrl(savedJdHref);
-                    openSavedDocumentInNewTab(abs);
-                }
-            } catch (err) {
-                setErrors((p) => ({
-                    ...p,
-                    jd_description: getApiError(err) || 'Could not open this document.',
-                }));
-            }
-        })();
+        void openDocumentInNewTab({
+            file: jdFile,
+            savedHref: savedJdHref,
+            savedAbsoluteUrl:
+                !jdFile && savedJdHref && initialData?.id != null
+                    ? resolveMediaUrl(API_ROUTES.jobs.jdFile(initialData.id))
+                    : undefined,
+        }).catch((err) => {
+            setErrors((p) => ({
+                ...p,
+                jd_description: getApiError(err) || 'Could not open this document.',
+            }));
+        });
     }, [initialData?.id, jdFile, savedJdHref]);
 
     useEffect(() => {
@@ -1452,7 +1282,7 @@ function PostNewJobModal({
                                     {jdPreviewUrl ? (
                                         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md bg-white shadow-md ring-1 ring-white/10">
                                             <iframe
-                                                src={jdPreviewIframeSrc(jdPreviewUrl, jdFile, savedJdHref ?? undefined)}
+                                                src={pdfPreviewIframeSrc(jdPreviewUrl, jdFile, savedJdHref ?? undefined)}
                                                 title="Job description document preview"
                                                 className="h-full min-h-[min(52dvh,560px)] w-full flex-1 border-0 bg-white lg:min-h-0"
                                                 sandbox={jdPreviewSandboxed ? '' : undefined}

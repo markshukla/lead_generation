@@ -53,11 +53,11 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
         "export_candidates_csv",
     ),
     "sync_candidate_pipeline_status": (
-        "apps.candidates.services.pipeline_status_service",
+        "apps.candidates.services.candidate_status_pipeline",
         "sync_candidate_pipeline_status",
     ),
     "apply_candidate_status_from_interview_qna": (
-        "apps.candidates.services.pipeline_status_service",
+        "apps.candidates.services.candidate_status_pipeline",
         "apply_candidate_status_from_interview_qna",
     ),
     "parse_resume_upload": ("apps.candidates.services.resume_service", "parse_resume_upload"),

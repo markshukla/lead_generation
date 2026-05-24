@@ -397,14 +397,6 @@ def get_candidate_queryset(*, user=None) -> QuerySet[Candidate]:
     return get_candidate_visibility_queryset(user=user)
 
 
-def get_candidate_or_none(*, pk: int) -> Candidate | None:
-    """Return a candidate by primary key or None."""
-    try:
-        return Candidate.objects.get(pk=pk)
-    except Candidate.DoesNotExist:
-        return None
-
-
 def candidate_primary_email_exists(*, email: str, exclude_pk: int | None = None) -> bool:
     """Return True when another active candidate already uses the email."""
     qs = Candidate.objects.filter(primary_email__iexact=email)
