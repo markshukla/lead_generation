@@ -97,12 +97,12 @@ class GmailService(BaseEmailService):
             "sent_at": sent_at,
         }
 
-    def process_email(self, parsed_data: Dict[str, Any]) -> Optional[Any]:
+    def process_email(self, parsed_data: Dict[str, Any]) -> tuple[Any, bool]:
         # Override process_email to handle attachments AFTER creation
-        email_log = super().process_email(parsed_data)
+        email_log, created = super().process_email(parsed_data)
         if email_log and isinstance(email_log.attachments, list) and email_log.attachments:
             self._process_attachments(email_log, email_log.message_id, email_log.attachments)
-        return email_log
+        return email_log, created
 
     def send_email(self, recipient: str, subject: str, body: str, **kwargs) -> bool:
         # TODO: Implement Gmail API send email

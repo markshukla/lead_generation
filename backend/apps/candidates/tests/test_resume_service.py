@@ -4,7 +4,7 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import override_settings
+from django.test import SimpleTestCase, override_settings
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -455,6 +455,80 @@ class CandidateCreateApiTests(APITestCase):
         self.assertIn("attachment", candidate.resume.name)
 
 
+def _strong_confidence_fields(**overrides: object) -> dict:
+    fields = {
+        "full_name": "Jane Doe",
+        "primary_email": "jane@example.com",
+        "phone": "+91 9876543210",
+        "current_title": "Senior Developer",
+        "current_company": "Acme Corp",
+        "skills": ["Python", "Django", "PostgreSQL"],
+        "years_of_experience": 8,
+        "industry": "SaaS",
+    }
+    fields.update(overrides)
+    return fields
+
+
+class ResumeConfidenceQualityTests(SimpleTestCase):
+    """Focused tests for quality-aware _confidence() scoring."""
+
+    def test_confidence_strong_resume_high(self):
+        score = resume_pipeline._confidence(_strong_confidence_fields())
+        self.assertGreaterEqual(score, 0.85)
+
+    def test_confidence_malformed_email_lowers_score(self):
+        baseline = resume_pipeline._confidence(_strong_confidence_fields())
+        malformed = resume_pipeline._confidence(
+            _strong_confidence_fields(primary_email="not-an-email")
+        )
+        self.assertLess(malformed, baseline)
+
+    def test_confidence_suspicious_placeholder_name(self):
+        score = resume_pipeline._confidence({
+            "full_name": "Professional Summary",
+            "primary_email": "jane@example.com",
+            "phone": "+91 9876543210",
+            "current_title": "Developer",
+        })
+        self.assertLess(score, 0.5)
+
+    def test_confidence_noisy_title_or_company(self):
+        baseline = resume_pipeline._confidence(_strong_confidence_fields())
+        noisy_title = resume_pipeline._confidence(
+            _strong_confidence_fields(current_title="###@@@ Experience")
+        )
+        placeholder_company = resume_pipeline._confidence(
+            _strong_confidence_fields(current_company="N/A")
+        )
+        self.assertLess(noisy_title, baseline)
+        self.assertLess(placeholder_company, baseline)
+
+    def test_confidence_weak_incomplete_resume(self):
+        score = resume_pipeline._confidence({
+            "full_name": "Jane Doe",
+            "primary_email": "jane@example.com",
+        })
+        self.assertLess(score, 0.35)
+
+    def test_confidence_invalid_phone_partial_credit(self):
+        baseline = resume_pipeline._confidence(_strong_confidence_fields())
+        invalid_phone = resume_pipeline._confidence(
+            _strong_confidence_fields(phone="123")
+        )
+        self.assertLess(invalid_phone, baseline)
+
+    def test_confidence_consistency_title_equals_company(self):
+        distinct = resume_pipeline._confidence(_strong_confidence_fields())
+        same = resume_pipeline._confidence(
+            _strong_confidence_fields(
+                current_title="Acme Corp",
+                current_company="Acme Corp",
+            )
+        )
+        self.assertLess(same, distinct)
+
+
 class ResumePipelineTests(APITestCase):
     """Focused tests for pipeline orchestration / merge / confidence."""
 
@@ -544,36 +618,34 @@ class ResumePipelineTests(APITestCase):
 
     def test_confidence_reflects_populated_critical_fields(self):
         self.assertEqual(resume_pipeline._confidence({}), 0.0)
-        self.assertEqual(
-            resume_pipeline._confidence({
-                "full_name": "Jane Doe",
-                "primary_email": "a@b.com",
-                "phone": "+911",
-                "current_title": "Dev",
-                "current_company": "Acme",
-                "skills": ["x"],
-            }),
-            0.75,
-        )
+        score = resume_pipeline._confidence({
+            "full_name": "Jane Doe",
+            "primary_email": "jane@example.com",
+            "phone": "+91 9876543210",
+            "current_title": "Developer",
+            "current_company": "Acme",
+            "skills": ["Python", "Django"],
+        })
+        self.assertGreaterEqual(score, 0.7)
 
     def test_confidence_includes_years_and_industry(self):
         base_fields = {
             "full_name": "Jane Doe",
-            "primary_email": "a@b.com",
-            "phone": "+911",
-            "current_title": "Dev",
+            "primary_email": "jane@example.com",
+            "phone": "+91 9876543210",
+            "current_title": "Developer",
             "current_company": "Acme",
-            "skills": ["x"],
+            "skills": ["Python", "Django"],
         }
 
-        self.assertEqual(resume_pipeline._confidence(base_fields), 0.75)
-        self.assertEqual(
+        self.assertGreaterEqual(resume_pipeline._confidence(base_fields), 0.7)
+        self.assertGreaterEqual(
             resume_pipeline._confidence({
                 **base_fields,
                 "years_of_experience": 8,
                 "industry": "SaaS",
             }),
-            1.0,
+            0.95,
         )
 
     @override_settings(RESUME_LLM_PROVIDER="none", GEMINI_API_KEY="")

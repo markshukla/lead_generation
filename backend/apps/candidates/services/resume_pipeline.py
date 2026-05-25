@@ -11,8 +11,8 @@ Orchestrates the end-to-end resume autofill flow:
        AI fills gaps for fuzzy fields (name, title, company, location, skills).
     5. **Normalize** — reuse candidate validators so autofill data is
        immediately acceptable to the create/update serializer.
-    6. **Confidence Score** — simple heuristic the frontend can use to
-       decide how confidently to pre-fill the form.
+    6. **Confidence Score** — quality-aware heuristic (completeness + validity)
+       the frontend can use to decide how confidently to pre-fill the form.
 
 Keeping this orchestration in its own module lets us unit-test the merge /
 confidence logic independently of the (slow) LLM call.
@@ -29,10 +29,11 @@ from typing import Any
 from django.conf import settings
 from django.core.cache import cache
 
+from apps.candidates import candidate_validation
 from apps.candidates.services import resume_parser, resume_service
 from core.ai import get_last_error, is_provider_configured, parse_resume_with_llm
 from core.parsing.config_loader import load_resume_section_headers
-from core.parsing.utils import field_confidence, is_populated
+from core.parsing.utils import is_populated
 
 
 logger = logging.getLogger(__name__)
@@ -423,8 +424,226 @@ def _text_key(value: Any) -> str:
     return " ".join(re.findall(r"[A-Za-z0-9]+", value.lower()))
 
 
+# ----------------------------------------------------------------------------
+# Quality-aware confidence scoring (deterministic; no I/O or AI)
+# ----------------------------------------------------------------------------
+
+_CONFIDENCE_FULL = 1.0
+_CONFIDENCE_PARTIAL = 0.35
+_CONFIDENCE_LOW = 0.2
+_CONFIDENCE_ZERO = 0.0
+_MAX_CONSISTENCY_PENALTY = 0.15
+_PENALTY_TITLE_EQUALS_COMPANY = 0.05
+_PENALTY_BOTH_HEADER_LIKE = 0.05
+_PENALTY_INVALID_YEARS = 0.05
+_PENALTY_MEANINGLESS_SKILLS = 0.05
+_NOISE_SYMBOL_RATIO_THRESHOLD = 0.4
+_MIN_MEANINGFUL_SKILL_LEN = 3
+_MIN_NOISE_CHECK_LEN = 4
+_MIN_ALPHA_CHARS = 2
+
+_LOW_QUALITY_PLACEHOLDERS: frozenset[str] = frozenset({
+    "n/a",
+    "na",
+    "none",
+    "null",
+    "unknown",
+    "not available",
+    "experience",
+    "professional summary",
+    "resume",
+    "cv",
+    "summary",
+    "skills",
+    "objective",
+    "profile",
+})
+
+
+def _normalize_text_key(value: Any) -> str:
+    return _text_key(value)
+
+
+def _is_placeholder_text(value: Any) -> bool:
+    if not isinstance(value, str) or not value.strip():
+        return False
+    normalized = " ".join(value.lower().split())
+    if normalized in _LOW_QUALITY_PLACEHOLDERS:
+        return True
+    tokens = re.findall(r"[a-z]+", normalized)
+    return bool(tokens) and all(token in _LOW_QUALITY_PLACEHOLDERS for token in tokens)
+
+
+def _is_noisy_text(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    stripped = value.strip()
+    if not stripped:
+        return False
+    alpha_chars = sum(ch.isalpha() for ch in stripped)
+    if alpha_chars < _MIN_ALPHA_CHARS:
+        return True
+    if len(stripped) >= _MIN_NOISE_CHECK_LEN:
+        non_alnum = sum(not ch.isalnum() and not ch.isspace() for ch in stripped)
+        if non_alnum / len(stripped) > _NOISE_SYMBOL_RATIO_THRESHOLD:
+            return True
+    return False
+
+
+def _is_section_header_like(value: Any) -> bool:
+    """
+    Lightweight section-heading check for confidence scoring only.
+
+    Intentionally simplified mirror of resume_parser section-header heuristics —
+    not a full duplicate of parser logic.
+    """
+    if not isinstance(value, str) or not value.strip():
+        return False
+    if _is_placeholder_text(value):
+        return True
+    tokens = [token.lower() for token in re.findall(r"[A-Za-z]+", value) if token]
+    if any(token in _SUSPICIOUS_NAME_TOKENS for token in tokens):
+        return True
+    if value.isupper() and len(tokens) == 2:
+        return any(token in _SUSPICIOUS_NAME_TOKENS for token in tokens)
+    return False
+
+
+def _is_meaningful_skill(skill: str) -> bool:
+    trimmed = skill.strip()
+    if len(trimmed) < _MIN_MEANINGFUL_SKILL_LEN:
+        return False
+    if not re.search(r"[A-Za-z0-9]", trimmed):
+        return False
+    return not _is_placeholder_text(trimmed)
+
+
+def _meaningful_skills(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [skill for skill in value if isinstance(skill, str) and _is_meaningful_skill(skill)]
+
+
+def _score_email(value: Any) -> float:
+    if not is_populated(value):
+        return _CONFIDENCE_ZERO
+    if not isinstance(value, str):
+        return _CONFIDENCE_PARTIAL
+    email = value.strip().lower()
+    if not email:
+        return _CONFIDENCE_ZERO
+    try:
+        candidate_validation.validate_primary_email_format(email)
+    except ValueError:
+        return _CONFIDENCE_PARTIAL
+    return _CONFIDENCE_FULL
+
+
+def _score_phone(value: Any) -> float:
+    if not is_populated(value):
+        return _CONFIDENCE_ZERO
+    if not isinstance(value, str):
+        return _CONFIDENCE_PARTIAL
+    try:
+        candidate_validation.validate_phone_optional(value)
+    except ValueError:
+        return _CONFIDENCE_PARTIAL
+    return _CONFIDENCE_FULL
+
+
+def _score_full_name(value: Any) -> float:
+    if not is_populated(value):
+        return _CONFIDENCE_ZERO
+    if not isinstance(value, str):
+        return _CONFIDENCE_PARTIAL
+    if _is_suspicious_name(value) or _is_placeholder_text(value) or _is_noisy_text(value):
+        return _CONFIDENCE_LOW
+    try:
+        candidate_validation.validate_full_name(value)
+    except ValueError:
+        return _CONFIDENCE_PARTIAL
+    return _CONFIDENCE_FULL
+
+
+def _score_text_field(value: Any) -> float:
+    if not is_populated(value):
+        return _CONFIDENCE_ZERO
+    if not isinstance(value, str) or not value.strip():
+        return _CONFIDENCE_LOW
+    if _is_placeholder_text(value) or _is_noisy_text(value) or _is_section_header_like(value):
+        return _CONFIDENCE_LOW
+    return _CONFIDENCE_FULL
+
+
+def _score_skills(value: Any) -> float:
+    if not is_populated(value):
+        return _CONFIDENCE_ZERO
+    meaningful = _meaningful_skills(value)
+    if len(meaningful) >= 2:
+        return _CONFIDENCE_FULL
+    if len(meaningful) == 1:
+        return _CONFIDENCE_PARTIAL
+    return _CONFIDENCE_LOW
+
+
+def _score_years(value: Any) -> float:
+    if not is_populated(value):
+        return _CONFIDENCE_ZERO
+    try:
+        candidate_validation.validate_years_of_experience_optional(value)
+    except ValueError:
+        return _CONFIDENCE_LOW
+    return _CONFIDENCE_FULL
+
+
+def _score_critical_field(key: str, value: Any, _fields: dict[str, Any]) -> float:
+    scorers = {
+        "full_name": _score_full_name,
+        "primary_email": _score_email,
+        "phone": _score_phone,
+        "current_title": _score_text_field,
+        "current_company": _score_text_field,
+        "skills": _score_skills,
+        "years_of_experience": _score_years,
+        "industry": _score_text_field,
+    }
+    scorer = scorers.get(key)
+    if scorer is None:
+        return _CONFIDENCE_ZERO
+    return scorer(value)
+
+
+def _consistency_penalty(fields: dict[str, Any]) -> float:
+    penalty = _CONFIDENCE_ZERO
+
+    title = fields.get("current_title")
+    company = fields.get("current_company")
+    title_key = _normalize_text_key(title)
+    company_key = _normalize_text_key(company)
+    if title_key and title_key == company_key:
+        penalty += _PENALTY_TITLE_EQUALS_COMPANY
+    if _is_section_header_like(title) and _is_section_header_like(company):
+        penalty += _PENALTY_BOTH_HEADER_LIKE
+
+    years = fields.get("years_of_experience")
+    if is_populated(years):
+        try:
+            candidate_validation.validate_years_of_experience_optional(years)
+        except ValueError:
+            penalty += _PENALTY_INVALID_YEARS
+
+    skills = fields.get("skills")
+    if is_populated(skills) and not _meaningful_skills(skills):
+        penalty += _PENALTY_MEANINGLESS_SKILLS
+
+    return min(penalty, _MAX_CONSISTENCY_PENALTY)
+
+
 def _confidence(fields: dict[str, Any]) -> float:
-    """Fraction of the critical fields that were populated, clamped to [0, 1]."""
+    """Quality-aware confidence from critical field scores minus consistency penalties."""
     if not fields:
-        return 0.0
-    return field_confidence(fields, list(CRITICAL_FIELDS))
+        return _CONFIDENCE_ZERO
+    scores = [_score_critical_field(key, fields.get(key), fields) for key in CRITICAL_FIELDS]
+    raw = sum(scores) / len(CRITICAL_FIELDS)
+    adjusted = raw - _consistency_penalty(fields)
+    return round(min(_CONFIDENCE_FULL, max(_CONFIDENCE_ZERO, adjusted)), 2)

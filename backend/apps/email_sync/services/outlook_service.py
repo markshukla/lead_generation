@@ -108,14 +108,14 @@ class OutlookService(BaseEmailService):
             "_raw_has_attachments": raw_payload.get("hasAttachments", False)
         }
 
-    def process_email(self, parsed_data: Dict[str, Any]) -> Optional[Any]:
+    def process_email(self, parsed_data: Dict[str, Any]) -> tuple[Any, bool]:
         has_atts = parsed_data.pop("_raw_has_attachments", False)
-        
-        email_log = super().process_email(parsed_data)
+
+        email_log, created = super().process_email(parsed_data)
         if email_log and (has_atts or isinstance(email_log.attachments, list) and email_log.attachments):
             if self.current_auth_headers:
                 self._process_attachments(email_log, email_log.message_id, self.current_auth_headers)
-        return email_log
+        return email_log, created
 
     def _process_attachments(self, email_log, message_id, headers):
         attachments_data = self.client.fetch_attachment_bytes(message_id, headers)

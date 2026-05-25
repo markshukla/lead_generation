@@ -200,14 +200,11 @@ function normalizeStringList(values: string[] | undefined | null): string[] {
     return out;
 }
 
-function splitTagInputValue(value: string): string[] {
-    return value
-        .split(',')
-        .map((part) => part.trim())
-        .filter(Boolean);
+function splitPlainTextList(value: string): string[] {
+    return value.split(/\r?\n/);
 }
 
-function TagInput({
+function PlainTextListInput({
     label,
     recommended,
     value,
@@ -222,17 +219,7 @@ function TagInput({
     helpText?: string;
     onChange: (next: string[]) => void;
 }) {
-    const [draft, setDraft] = useState('');
-
-    const commit = useCallback(
-        (raw: string) => {
-            const parts = splitTagInputValue(raw);
-            if (!parts.length) return;
-            onChange(normalizeStringList([...(value ?? []), ...parts]));
-            setDraft('');
-        },
-        [onChange, value],
-    );
+    const textValue = (value ?? []).join('\n');
 
     return (
         <div>
@@ -240,57 +227,14 @@ function TagInput({
                 {label}
                 {recommended && <span className="text-red-500">*</span>}
             </label>
-            <div className="min-h-[42px] rounded-lg border border-gray-200 bg-white px-2 py-1.5 focus-within:ring-2 focus-within:ring-purple-500">
-                <div className="flex flex-wrap items-center gap-1.5">
-                    {value.map((item, index) => (
-                        <span
-                            key={`${item}-${index}`}
-                            className="inline-flex max-w-full items-center gap-1 rounded-md border border-gray-200 bg-gray-50 px-2 py-1 text-xs font-medium text-gray-700"
-                        >
-                            <span className="max-w-[180px] truncate">{item}</span>
-                            <button
-                                type="button"
-                                onClick={() => onChange(value.filter((_, i) => i !== index))}
-                                className="rounded p-0.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
-                                aria-label={`Remove ${item}`}
-                            >
-                                <X className="h-3 w-3" aria-hidden />
-                            </button>
-                        </span>
-                    ))}
-                    <input
-                        type="text"
-                        value={draft}
-                        onChange={(e) => {
-                            const next = e.target.value;
-                            if (next.includes(',')) {
-                                commit(next);
-                            } else {
-                                setDraft(next);
-                            }
-                        }}
-                        onPaste={(e) => {
-                            const text = e.clipboardData.getData('text');
-                            if (text.includes(',')) {
-                                e.preventDefault();
-                                commit(text);
-                            }
-                        }}
-                        onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ',') {
-                                e.preventDefault();
-                                commit(draft);
-                            } else if (e.key === 'Backspace' && !draft && value.length) {
-                                e.preventDefault();
-                                onChange(value.slice(0, -1));
-                            }
-                        }}
-                        onBlur={() => commit(draft)}
-                        placeholder={value.length ? '' : placeholder}
-                        className="min-w-[150px] flex-1 bg-transparent px-1 py-1 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none"
-                    />
-                </div>
-            </div>
+            <textarea
+                value={textValue}
+                onChange={(e) => onChange(splitPlainTextList(e.target.value))}
+                onBlur={(e) => onChange(normalizeStringList(splitPlainTextList(e.target.value)))}
+                placeholder={placeholder}
+                rows={6}
+                className="min-h-[132px] w-full resize-y rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500"
+            />
             {helpText && <p className="mt-1 text-[11px] text-gray-500">{helpText}</p>}
         </div>
     );
@@ -1150,18 +1094,17 @@ function PostNewJobModal({
 
                     <div className="space-y-3">
                         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-                            <TagInput
+                            <PlainTextListInput
                                 label="Mandatory Skills"
                                 recommended
                                 value={form.mandatory_skills ?? []}
-                                placeholder="Add mandatory skills"
-                                helpText="Recommended for stronger ATS matching."
+                                placeholder={'e.g. Azure Data Factory\nSQL and T-SQL\nData modeling'}
                                 onChange={(next) => upd('mandatory_skills', next)}
                             />
-                            <TagInput
+                            <PlainTextListInput
                                 label="Optional / Good to Have Skills"
                                 value={form.optional_skills ?? []}
-                                placeholder="Add optional skills"
+                                placeholder={'e.g. Databricks\nPower BI'}
                                 onChange={(next) => upd('optional_skills', next)}
                             />
                         </div>

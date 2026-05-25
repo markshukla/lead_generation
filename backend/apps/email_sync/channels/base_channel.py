@@ -28,13 +28,16 @@ class BaseEmailChannel:
             
             for raw_email in raw_emails:
                 parsed_data = self.service.parse_payload(raw_email)
-                if parsed_data:
-                    email_log = self.service.process_email(parsed_data)
-                    if email_log:
-                        saved_count += 1
+                if not parsed_data:
+                    continue
+                email_log, created = self.service.process_email(parsed_data)
+                if created:
+                    saved_count += 1
                         
             logger.info(f"{self.provider_name} sync completed. Saved {saved_count} new emails.")
             return saved_count
+        except ValueError:
+            raise
         except Exception as e:
             logger.error(f"{self.provider_name} sync failed: {e}")
             return 0
