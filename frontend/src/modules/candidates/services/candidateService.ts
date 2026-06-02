@@ -232,18 +232,55 @@ export type CandidateDocumentClears = {
 type ResumeAutofillSource = {
     rules?: boolean;
     ai?: boolean;
+    ai_attempted?: boolean;
+    llm_configured?: boolean;
     cv_verified?: boolean;
 };
 
-type ResumeAutofillApiFields = Partial<CreateCandidatePayload> & {
-    industry?: string;
+export type ResumeAutofillFieldMeta = {
+    value: unknown;
+    source: string;
+    confidence: number;
+};
+
+export type ResumeAutofillLlmError = {
+    code: string;
+    title: string;
+    message: string;
+    detail?: string;
+};
+
+export type ResumeAutofillDiagnostics = {
+    parse_strength?: 'weak' | 'strong';
+    weak_reason?: string | null;
+    weak_reason_label?: string | null;
+    llm?: {
+        configured?: boolean;
+        attempted?: boolean;
+        succeeded?: boolean;
+        provider?: string | null;
+        skip_reason?: string | null;
+        error?: ResumeAutofillLlmError | null;
+    };
+    extracted_by_rules?: string[];
+    missing_critical_fields?: string[];
+    confidence_breakdown?: Record<string, number>;
+    confidence_percent?: number;
+    summary?: string;
+    user_message?: string;
 };
 
 export type ResumeAutofillResult = {
     fields: Partial<CreateCandidatePayload>;
     warnings: string[];
     confidence?: number;
+    field_metadata?: Partial<Record<string, ResumeAutofillFieldMeta>>;
+    diagnostics?: ResumeAutofillDiagnostics;
     source?: ResumeAutofillSource;
+};
+
+type ResumeAutofillApiFields = Partial<CreateCandidatePayload> & {
+    industry?: string;
 };
 
 export type CandidateCreateUploadError = unknown & {
@@ -268,6 +305,8 @@ export type BulkParseResumeResultRow =
           fields: ResumeAutofillApiFields;
           warnings: string[];
           confidence?: number;
+          field_metadata?: Partial<Record<string, ResumeAutofillFieldMeta>>;
+          diagnostics?: ResumeAutofillDiagnostics;
           source?: ResumeAutofillSource;
       }
     | {
@@ -285,12 +324,16 @@ export function resumeAutofillResultFromApiPayload(data: {
     fields?: ResumeAutofillApiFields;
     warnings?: string[];
     confidence?: number;
+    field_metadata?: Partial<Record<string, ResumeAutofillFieldMeta>>;
+    diagnostics?: ResumeAutofillDiagnostics;
     source?: ResumeAutofillSource;
 }): ResumeAutofillResult {
     return {
         fields: normalizeResumeAutofillFields(data.fields),
         warnings: Array.isArray(data.warnings) ? data.warnings : [],
         confidence: typeof data.confidence === 'number' ? data.confidence : undefined,
+        field_metadata: data.field_metadata,
+        diagnostics: data.diagnostics,
         source: data.source,
     };
 }
@@ -342,6 +385,8 @@ export const candidateService = {
             fields?: ResumeAutofillApiFields;
             warnings?: string[];
             confidence?: number;
+            field_metadata?: Partial<Record<string, ResumeAutofillFieldMeta>>;
+            diagnostics?: ResumeAutofillDiagnostics;
             source?: ResumeAutofillSource;
         }>(response.data);
         return resumeAutofillResultFromApiPayload(data);

@@ -1,50 +1,218 @@
 """
 Outlook Email Service
 =====================
-Implements BaseEmailService to fetch and parse emails from Microsoft Graph API.
+Microsoft Graph delta sync with batched bulk_create (Phase 1 production-ready).
 """
 
 import logging
-import base64
-import os
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
+from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 
-from apps.leads import selectors as lead_selectors
+from apps.leads.models import Lead
+from apps.email_sync import selectors as email_selectors
+from apps.email_sync.providers.outlook_client import (
+    DeltaTokenExpiredError,
+    MicrosoftGraphClient,
+)
 from apps.email_sync.services.base_service import BaseEmailService
-from apps.email_sync.providers.outlook_client import MicrosoftGraphClient
-from apps.email_sync.services.attachment_service import AttachmentParserService
-from core.enums import DirectionChoice, EmailProviderChoice
-from core.s3_helper import upload_attachment_to_s3, mark_attachment_uploaded, ALLOWED_ATTACHMENT_TYPES
+from apps.email_sync.services.candidate_email_matcher import CandidateEmailMatcher
+from apps.email_sync.services.sync_result import SyncResult
+from apps.email_sync.services.thread_aggregate import ThreadAggregateService
+from apps.email_sync.services.thread_resolver import ThreadResolver
 from apps.email_sync.utils import (
     extract_all_recipients,
-    get_email_body_text,
-    has_attachments,
     extract_ip_and_location,
+    get_email_body_text,
     safe_ip,
-    resolve_geo,
 )
+from apps.email_sync.utils.email_identity import (
+    extract_participant_emails,
+    get_outlook_inbox_folder,
+    normalize_email,
+    parse_internet_message_headers,
+    resolve_message_direction,
+)
+from core.enums import EmailProviderChoice
 
 logger = logging.getLogger(__name__)
+
+
+def _is_removed_item(raw_payload: Dict[str, Any]) -> bool:
+    return bool(raw_payload.get("@removed"))
+
 
 class OutlookService(BaseEmailService):
     provider_name = EmailProviderChoice.OUTLOOK
 
-    def __init__(self, user, direction=DirectionChoice.INBOUND):
+    def __init__(self, user, direction=None):
         self.user = user
-        self.direction = direction
         self.client = MicrosoftGraphClient()
-        self.current_auth_headers = None
+        self.mailbox = self.client.mailbox
 
-    def fetch_emails(self, folder="Inbox", max_pages=None) -> List[Dict[str, Any]]:
-        """Yields raw email payloads from Outlook via MS Graph."""
-        for payload, headers in self.client.fetch_message_stream(folder=folder, max_pages=max_pages):
-            self.current_auth_headers = headers
-            yield payload
+    def fetch_emails(self, folder=None, max_pages=None):
+        """Legacy full fetch — retained for compatibility; prefer run_delta_sync."""
+        folder = folder or get_outlook_inbox_folder()
+        max_pages = max_pages or getattr(settings, "DEFAULT_SYNC_MAX_PAGES", 5)
+        yield from self.client.fetch_message_stream(folder=folder, max_pages=max_pages)
 
-    def parse_payload(self, raw_payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    def run_delta_sync(
+        self,
+        *,
+        folder: str | None = None,
+        mode: str = "incremental",
+        max_pages: int | None = None,
+    ) -> SyncResult:
+        """
+        Incremental Outlook sync via Microsoft Graph delta API.
+
+        ``mode``: ``incremental`` (default) or ``full`` (clears cursors, re-bootstrap).
+        """
+        folder = (folder or get_outlook_inbox_folder()).strip()
+        max_pages = max_pages if max_pages is not None else getattr(
+            settings, "OUTLOOK_MAX_PAGES_PER_SYNC", 2
+        )
+        page_size = getattr(settings, "OUTLOOK_PAGE_SIZE", 25)
+        snippet_len = getattr(settings, "SYNC_BODY_SNIPPET_LENGTH", 2000)
+
+        matcher = CandidateEmailMatcher()
+        matcher.load_index(user=self.user)
+
+        thread_resolver = ThreadResolver()
+        candidate_ids = list({c.pk for c in matcher._email_to_candidate.values()})  # noqa: SLF001
+        thread_resolver.preload_for_candidates(candidate_ids)
+
+        state = email_selectors.get_or_create_sync_state(
+            provider=self.provider_name,
+            mailbox=self.mailbox,
+            folder=folder,
+            user=self.user,
+        )
+
+        if mode == "full":
+            email_selectors.clear_sync_cursors(state)
+            state.refresh_from_db()
+
+        result = SyncResult(mode=mode)
+        start_delta = state.delta_link if mode == "incremental" else None
+        start_next = state.next_link
+
+        def _run_round(delta_link: str | None, next_link: str | None) -> tuple[bool, str | None, str | None]:
+            """Returns (token_expired, final_delta_link, final_next_link)."""
+            token_expired = False
+            final_delta: str | None = None
+            final_next: str | None = None
+            latest_received = state.last_message_received_at
+
+            try:
+                pages = self.client.iter_delta_message_pages(
+                    folder=folder,
+                    delta_link=delta_link,
+                    next_link=next_link,
+                    max_pages=max_pages,
+                    page_size=page_size,
+                )
+            except DeltaTokenExpiredError:
+                return True, None, None
+
+            for page in pages:
+                active_raw: List[Dict[str, Any]] = []
+                removed_ids: List[str] = []
+
+                for item in page.messages:
+                    if not isinstance(item, dict):
+                        continue
+                    if _is_removed_item(item):
+                        mid = item.get("id")
+                        if mid:
+                            removed_ids.append(mid)
+                    else:
+                        active_raw.append(item)
+
+                parsed_batch: List[Dict[str, Any]] = []
+                for raw in active_raw:
+                    parsed = self.parse_payload_lightweight(
+                        raw,
+                        folder=folder,
+                        max_body_length=snippet_len,
+                        matcher=matcher,
+                        thread_resolver=thread_resolver,
+                    )
+                    if parsed:
+                        parsed_batch.append(parsed)
+
+                with transaction.atomic():
+                    deleted = self.bulk_delete_by_message_ids(removed_ids)
+                    created, updated, skipped = self.bulk_process_emails(parsed_batch)
+                    thread_ids = ThreadAggregateService.collect_thread_ids_from_parsed(
+                        parsed_batch
+                    )
+                    if thread_ids:
+                        ThreadAggregateService.refresh_threads(thread_ids=thread_ids)
+
+                result.fetched += len(active_raw) + len(removed_ids)
+                result.created += created
+                result.updated += updated
+                result.skipped += skipped
+                result.deleted += deleted
+
+                for p in parsed_batch:
+                    sent = p.get("sent_at")
+                    if sent and (latest_received is None or sent > latest_received):
+                        latest_received = sent
+
+                if page.delta_link:
+                    final_delta = page.delta_link
+                    final_next = None
+                elif page.next_link:
+                    final_delta = None
+                    final_next = page.next_link
+
+            if final_delta or final_next is not None:
+                email_selectors.save_sync_cursor(
+                    state,
+                    delta_link=final_delta,
+                    next_link=final_next,
+                    last_message_received_at=latest_received,
+                    status="ok",
+                    error=None,
+                )
+                result.delta_link_updated = bool(final_delta)
+                result.next_page_pending = bool(final_next)
+                result.last_synced_at = state.last_synced_at
+
+            return token_expired, final_delta, final_next
+
+        token_expired, _, _ = _run_round(start_delta, start_next)
+
+        if token_expired and mode == "incremental":
+            logger.warning("Outlook delta token expired — re-bootstrapping full delta round.")
+            email_selectors.clear_sync_cursors(state)
+            state.refresh_from_db()
+            result.mode = "incremental_rebootstrap"
+            _run_round(None, None)
+
+        result.message = (
+            f"Outlook {folder} sync ({result.mode}): "
+            f"{result.created} created, {result.updated} updated, "
+            f"{result.skipped} skipped, {result.deleted} deleted."
+        )
+        logger.info("%s", result.message)
+        return result
+
+    def parse_payload_lightweight(
+        self,
+        raw_payload: Dict[str, Any],
+        *,
+        folder: str | None = None,
+        max_body_length: int | None = None,
+        matcher: CandidateEmailMatcher | None = None,
+        thread_resolver: ThreadResolver | None = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Metadata-only parse for sync — candidate match + per-message direction."""
         message_id = raw_payload.get("id")
         if not message_id:
             return None
@@ -55,18 +223,8 @@ class OutlookService(BaseEmailService):
             return None
 
         to_list, cc_list, header_bcc_list = extract_all_recipients(raw_payload)
-        body_text = get_email_body_text(raw_payload, max_length=50000)
-
-        attachments_meta = [
-            {
-                "id": att.get("id"), 
-                "name": att.get("name"), 
-                "size": att.get("size"), 
-                "content_type": att.get("contentType"), 
-                "stored_path": None
-            } 
-            for att in raw_payload.get("attachments", [])
-        ]
+        snippet_len = max_body_length or getattr(settings, "SYNC_BODY_SNIPPET_LENGTH", 2000)
+        body_text = get_email_body_text(raw_payload, max_length=snippet_len)
 
         timestamp_str = raw_payload.get("receivedDateTime") or raw_payload.get("sentDateTime")
         sent_at = timezone.now()
@@ -79,71 +237,113 @@ class OutlookService(BaseEmailService):
         headers_list = raw_payload.get("internetMessageHeaders", []) or []
         raw_ip, location = extract_ip_and_location(headers_list)
         ip_addr = safe_ip(raw_ip)
-        geo = resolve_geo(ip_addr) if ip_addr else None
 
-        lead = lead_selectors.get_lead_by_email(email=sender_email)
+        participants = extract_participant_emails(raw_payload, folder=folder)
+        candidate = matcher.match_candidate(participants) if matcher else None
+        direction = resolve_message_direction(sender_email=sender_email)
+
+        headers = parse_internet_message_headers(raw_payload.get("internetMessageHeaders"))
+        conversation_id = (raw_payload.get("conversationId") or "").strip()
+        is_read = bool(raw_payload.get("isRead", False))
+
+        thread = None
+        if thread_resolver and candidate:
+            thread = thread_resolver.resolve_or_create_thread(
+                candidate=candidate,
+                mailbox=self.mailbox or "",
+                provider=self.provider_name,
+                subject=(raw_payload.get("subject") or "(No Subject)")[:255],
+                sent_at=sent_at,
+                body_preview=body_text[:500] if body_text else "",
+                direction=direction,
+                internet_message_id=headers.get("message_id", ""),
+                in_reply_to=headers.get("in_reply_to", ""),
+                references=headers.get("references", ""),
+                conversation_id=conversation_id,
+            )
 
         return {
             "user": self.user,
-            "lead": lead,
+            "lead": None,
+            "candidate": candidate,
+            "thread": thread,
             "message_id": message_id,
-            "direction": self.direction,
-            "sender": sender_email,
+            "internet_message_id": headers.get("message_id", ""),
+            "in_reply_to": headers.get("in_reply_to", ""),
+            "references": headers.get("references", ""),
+            "conversation_id": conversation_id,
+            "is_read": is_read,
+            "sync_version": 1,
+            "metadata": {},
+            "direction": direction,
+            "sender": normalize_email(sender_email) or sender_email,
             "recipient": ",".join(to_list),
             "cc": ",".join(cc_list),
             "bcc": ",".join(header_bcc_list),
-            "subject": raw_payload.get("subject") or "(No Subject)",
+            "subject": (raw_payload.get("subject") or "(No Subject)")[:255],
             "body_text": body_text,
-            "attachments": attachments_meta,
+            "attachments": [],
             "sent_at": sent_at,
             "ip_address": ip_addr,
             "location": location or "",
-            "ip_country": geo.get("country") if geo else None,
-            "ip_region": geo.get("region") if geo else None,
-            "ip_city": geo.get("city") if geo else None,
-            "ip_postal_code": geo.get("postal") if geo else None,
-            "ip_latitude": geo.get("latitude") if geo else None,
-            "ip_longitude": geo.get("longitude") if geo else None,
-            "ip_timezone": geo.get("timezone") if geo else None,
-            "_raw_has_attachments": raw_payload.get("hasAttachments", False)
+            "mailbox": self.mailbox or "",
+            "ip_country": None,
+            "ip_region": None,
+            "ip_city": None,
+            "ip_postal_code": None,
+            "ip_latitude": None,
+            "ip_longitude": None,
+            "ip_timezone": None,
         }
 
-    def process_email(self, parsed_data: Dict[str, Any]) -> tuple[Any, bool]:
-        has_atts = parsed_data.pop("_raw_has_attachments", False)
+    def parse_payload(self, raw_payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Full parse for legacy single-email paths."""
+        matcher = CandidateEmailMatcher()
+        matcher.load_index(user=self.user)
+        parsed = self.parse_payload_lightweight(
+            raw_payload,
+            folder=get_outlook_inbox_folder(),
+            max_body_length=getattr(settings, "MAX_EMAIL_BODY_LENGTH", 50_000),
+            matcher=matcher,
+        )
+        if not parsed:
+            return None
 
-        email_log, created = super().process_email(parsed_data)
-        if email_log and (has_atts or isinstance(email_log.attachments, list) and email_log.attachments):
-            if self.current_auth_headers:
-                self._process_attachments(email_log, email_log.message_id, self.current_auth_headers)
-        return email_log, created
+        from apps.leads import selectors as lead_selectors
 
-    def _process_attachments(self, email_log, message_id, headers):
-        attachments_data = self.client.fetch_attachment_bytes(message_id, headers)
-        for att in attachments_data:
-            att_id = att.get("id")
-            name = att.get("name") or "unnamed"
-            content_bytes = att.get("contentBytes")
-            
-            if not content_bytes:
-                continue
+        sender_email = parsed.get("sender")
+        if sender_email:
+            parsed["lead"] = lead_selectors.get_lead_by_email(email=sender_email)
 
-            ext = os.path.splitext(name)[1].lower()
-            if ext not in ALLOWED_ATTACHMENT_TYPES:
-                continue
+        if raw_payload.get("hasAttachments"):
+            parsed["attachments"] = [
+                {
+                    "id": None,
+                    "name": None,
+                    "size": None,
+                    "content_type": None,
+                    "stored_path": None,
+                    "enrichment_pending": True,
+                }
+            ]
+        return parsed
 
-            try:
-                file_bytes = base64.b64decode(content_bytes)
+    @transaction.atomic
+    def bulk_process_emails(self, parsed_list: List[Dict[str, Any]]) -> tuple[int, int, int]:
+        """Bulk insert/update with batched lead resolution."""
+        if not parsed_list:
+            return 0, 0, 0
 
-                s3_url = upload_attachment_to_s3(file_bytes, name)
-                
-                if s3_url:
-                    mark_attachment_uploaded(email_log, att_id, s3_url)
+        senders = {p["sender"].lower() for p in parsed_list if p.get("sender")}
+        leads_by_email: Dict[str, Lead] = {}
+        if senders:
+            for lead in Lead.objects.filter(email__in=senders):
+                if lead.email:
+                    leads_by_email[lead.email.lower()] = lead
 
-                if ext in {".csv", ".xlsx", ".xls"}:
-                    try:
-                        AttachmentParserService.process_linkedin_attachment(email_log, file_bytes, name)
-                    except Exception as e:
-                        logger.exception(f"[OutlookService] LinkedIn Parse failed for {name}: {e}")
+        for parsed in parsed_list:
+            sender = (parsed.get("sender") or "").lower()
+            if sender and sender in leads_by_email:
+                parsed["lead"] = leads_by_email[sender]
 
-            except Exception as e:
-                logger.exception(f"[OutlookService] Failed to process attachment {name}: {e}")
+        return super().bulk_process_emails(parsed_list)

@@ -13,6 +13,12 @@ export const candidateKeys = {
     detail: (id: number | string) => [...candidateKeys.all, 'detail', id] as const,
 };
 
+export const candidateNotesKeys = {
+    all: ['candidateNotes'] as const,
+    lists: () => [...candidateNotesKeys.all, 'list'] as const,
+    list: (candidateId: number | string) => [...candidateNotesKeys.lists(), String(candidateId)] as const,
+};
+
 /**
  * Invalidate and refetch all candidate-related queries (including inactive observers).
  * Use after QnA / pipeline updates so Best Match & list views pick up `candidate.status`.

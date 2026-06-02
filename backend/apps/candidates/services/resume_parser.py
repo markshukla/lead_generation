@@ -23,6 +23,12 @@ from core.parsing.config_loader import (
     load_title_keywords,
 )
 from core.parsing.exceptions import UnsupportedDocumentError
+from core.parsing.name_normalization import (
+    contains_objective_token,
+    format_display_name,
+    looks_like_person_name_core,
+    strip_contact_fragments,
+)
 from core.parsing.regex_patterns import EMAIL_RE, PHONE_RE, URL_RE
 from core.parsing.utils import clean_text, extract_document_text, get_extension, meaningful_lines
 
@@ -99,7 +105,7 @@ class ResumeParserConfig:
 
 DEFAULT_RESUME_PARSER_CONFIG = ResumeParserConfig(
     supported_extensions=frozenset({".pdf", ".docx", ".txt"}),
-    name_scan_limit=8,
+    name_scan_limit=15,
     title_scan_limit=12,
     location_scan_limit=10,
     max_email_candidates=5,
@@ -271,27 +277,55 @@ class ResumeAutofillParser:
         stripped = self._strip_list_prefix(line)
         return stripped.isupper() and len(words) <= 5
 
+    def _prepare_name_candidate_line(self, line: str) -> str:
+        """
+        Strip contact fragments (email/phone/URL) before name heuristics.
+
+        Keeps honorifics and suffixes on the remaining text so military /
+        professional CV headers remain intact in the display value.
+        """
+        return strip_contact_fragments(line)
+
+    def _name_candidates_from_line(self, line: str) -> list[str]:
+        prepared = self._prepare_name_candidate_line(line)
+        if not prepared:
+            return []
+
+        segments = [prepared]
+        if "|" in prepared:
+            segments.extend(
+                segment.strip()
+                for segment in prepared.split("|")
+                if segment.strip()
+            )
+
+        candidates: list[str] = []
+        seen: set[str] = set()
+        for segment in segments:
+            candidate = format_display_name(segment)
+            key = candidate.lower()
+            if not candidate or key in seen:
+                continue
+            seen.add(key)
+            candidates.append(candidate)
+        return candidates
+
     def _extract_full_name(self, lines: list[str]) -> str | None:
         for line in lines[: self.config.name_scan_limit]:
-            if self._contains_banned_token(line, self.config.name_banned_words):
-                continue
-            if EMAIL_RE.search(line) or URL_RE.search(line):
-                continue
-            if any(ch.isdigit() for ch in line):
-                continue
-            tokens = [token for token in re.split(r"\s+", line) if token]
-            if not 2 <= len(tokens) <= 4:
-                continue
-            candidate = re.sub(r"[^A-Za-z .'-]", "", line).strip()
-            if len(candidate) < 4:
-                continue
-            if self._looks_like_job_title(candidate):
-                continue
-            if self._looks_like_section_header(candidate):
-                continue
-            if not self._looks_like_person_name(candidate):
-                continue
-            return candidate
+            for candidate in self._name_candidates_from_line(line):
+                if self._contains_banned_token(candidate, self.config.name_banned_words):
+                    continue
+                if any(ch.isdigit() for ch in candidate):
+                    continue
+                if len(candidate) < 4:
+                    continue
+                if self._looks_like_job_title(candidate):
+                    continue
+                if self._looks_like_section_header(candidate):
+                    continue
+                if not self._looks_like_person_name(candidate):
+                    continue
+                return candidate
         return None
 
     def _looks_like_section_header(self, value: str) -> bool:
@@ -309,6 +343,9 @@ class ResumeAutofillParser:
         banned = self.config.name_banned_words
         return any(token in _SECTION_HEADER_HINTS or token in banned for token in tokens)
 
+    def _looks_like_objective_line(self, line: str) -> bool:
+        return contains_objective_token(line)
+
     def _extract_title_and_company(self, lines: list[str], full_name: str | None) -> tuple[str | None, str | None]:
         title: str | None = None
         company: str | None = None
@@ -320,6 +357,8 @@ class ResumeAutofillParser:
             if EMAIL_RE.search(line) or URL_RE.search(line):
                 continue
             if self._contains_banned_token(line, _TITLE_SECTION_SKIP_WORDS):
+                continue
+            if self._looks_like_objective_line(line):
                 continue
             if len(line) > 80:
                 continue
@@ -469,15 +508,10 @@ class ResumeAutofillParser:
         return any(token in self.config.title_keywords for token in tokens)
 
     def _looks_like_person_name(self, value: str) -> bool:
-        cleaned = re.sub(r"[^A-Za-z .'-]", " ", value).strip()
-        tokens = [token for token in cleaned.split() if token]
-        if not 2 <= len(tokens) <= 4:
-            return False
-        if any(token.lower() in self.config.title_keywords for token in tokens):
-            return False
-        if any(len(token) == 1 for token in tokens):
-            return False
-        return all(re.fullmatch(r"[A-Za-z][A-Za-z'-]*", token) for token in tokens)
+        return looks_like_person_name_core(
+            value,
+            title_keywords=self.config.title_keywords,
+        )
 
     def _extract_location(self, text: str, lines: list[str]) -> str | None:
         labeled_location = self._extract_labeled_field("current_location", text)

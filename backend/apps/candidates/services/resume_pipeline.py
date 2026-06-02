@@ -31,8 +31,13 @@ from django.core.cache import cache
 
 from apps.candidates import candidate_validation
 from apps.candidates.services import resume_parser, resume_service
+from apps.candidates.services.resume_parse_diagnostics import (
+    build_actionable_warning,
+    build_parse_diagnostics,
+)
 from core.ai import get_last_error, is_provider_configured, parse_resume_with_llm
 from core.parsing.config_loader import load_resume_section_headers
+from core.parsing.name_normalization import NAME_PREFIX_TOKENS
 from core.parsing.utils import is_populated
 
 
@@ -74,32 +79,18 @@ CRITICAL_FIELDS: tuple[str, ...] = (
 
 MIN_FIELDS_FOR_STRONG_RESULT = 3
 
+_FIELD_METADATA_KEYS: tuple[str, ...] = (
+    "full_name",
+    "primary_email",
+    "phone",
+    "current_title",
+    "current_company",
+    "skills",
+)
+
 _SUSPICIOUS_NAME_TOKENS = load_resume_section_headers()["suspicious_name_tokens"]
 
-_HONORIFIC_TOKENS: frozenset[str] = frozenset({
-    "mr",
-    "mrs",
-    "ms",
-    "miss",
-    "dr",
-    "prof",
-    "capt",
-    "captain",
-    "lt",
-    "lieutenant",
-    "col",
-    "colonel",
-    "maj",
-    "major",
-    "cmdr",
-    "commander",
-    "brig",
-    "brigadier",
-    "gen",
-    "general",
-    "air",
-    "marshal",
-})
+_HONORIFIC_TOKENS: frozenset[str] = NAME_PREFIX_TOKENS
 
 
 def run_resume_pipeline(uploaded_file) -> dict[str, Any]:
@@ -131,18 +122,41 @@ def run_resume_pipeline(uploaded_file) -> dict[str, Any]:
 
     # 2. Rule-based
     rule_fields = resume_parser.parse_candidate_fields_from_text(text)
+    logger.debug(
+        "resume_parse rule_fields=%s",
+        {key: rule_fields.get(key) for key in sorted(rule_fields)},
+    )
 
     # 3. AI fallback (conditional) — only when the operator configured credentials
     # for the selected provider (avoids noisy UI warnings on every weak parse in dev).
     used_llm = False
     llm_attempted = False
+    llm_fields: dict[str, Any] = {}
     merged = rule_fields
-    if _is_weak(rule_fields) and is_provider_configured():
+    is_weak, weak_reason = evaluate_parse_strength(rule_fields)
+    llm_configured = is_provider_configured()
+    logger.debug(
+        "resume_parse strength weak=%s reason=%s llm_configured=%s",
+        is_weak,
+        weak_reason,
+        llm_configured,
+    )
+    if is_weak and llm_configured:
         llm_attempted = True
         llm_fields = parse_resume_with_llm(text)
         if llm_fields:
             used_llm = True
+            logger.debug(
+                "resume_parse llm_fields=%s",
+                {key: llm_fields.get(key) for key in sorted(llm_fields)},
+            )
         merged = _merge(rule_fields, llm_fields)
+        logger.debug(
+            "resume_parse merge_decisions=%s",
+            _merge_source_summary(rule_fields, llm_fields, merged),
+        )
+    elif not is_weak:
+        logger.debug("resume_parse llm_skipped reason=%s", weak_reason)
 
     # 4. Normalize (validators + length caps, reused from rule parser)
     normalized = resume_service.normalize_autofill_payload(merged)
@@ -154,24 +168,52 @@ def run_resume_pipeline(uploaded_file) -> dict[str, Any]:
     if used_llm:
         warnings.append(resume_service.AI_FALLBACK_USED_MESSAGE)
     elif llm_attempted and is_provider_configured():
-        # The pipeline decided the rule output was weak AND the operator has a
-        # provider configured with credentials, yet the AI call yielded nothing.
-        # Surface this — plus the actual provider error if we have one — so the
-        # user isn't left guessing why autofill is thin.
-        reason = get_last_error()
-        if reason:
-            warnings.append(f"{resume_service.AI_FALLBACK_UNAVAILABLE_MESSAGE} Reason: {reason}")
-        else:
-            warnings.append(resume_service.AI_FALLBACK_UNAVAILABLE_MESSAGE)
+        actionable = build_actionable_warning(
+            llm_attempted=llm_attempted,
+            llm_succeeded=used_llm,
+            llm_error_raw=get_last_error(),
+            fallback_unavailable_message=resume_service.AI_FALLBACK_UNAVAILABLE_MESSAGE,
+        )
+        if actionable:
+            warnings.append(actionable)
 
     # 6. Confidence
     confidence = _confidence(normalized)
+    confidence_breakdown = _confidence_breakdown(normalized)
+    field_metadata = _build_field_metadata(
+        normalized,
+        rule_fields=rule_fields,
+        ai_fields=llm_fields,
+    )
+    llm_provider = str(getattr(settings, "RESUME_LLM_PROVIDER", "") or "").strip() or "none"
+    diagnostics = build_parse_diagnostics(
+        rule_fields=rule_fields,
+        normalized_fields=normalized,
+        critical_fields=CRITICAL_FIELDS,
+        is_weak=is_weak,
+        weak_reason=weak_reason,
+        llm_configured=llm_configured,
+        llm_attempted=llm_attempted,
+        llm_succeeded=used_llm,
+        llm_provider=llm_provider,
+        llm_error_raw=get_last_error() if llm_attempted and not used_llm else "",
+        confidence=confidence,
+        confidence_breakdown=confidence_breakdown,
+    )
 
     result = {
         "fields": normalized,
         "warnings": warnings,
         "confidence": confidence,
-        "source": {"rules": True, "ai": used_llm, "cv_verified": used_llm},
+        "field_metadata": field_metadata,
+        "diagnostics": diagnostics,
+        "source": {
+            "rules": True,
+            "ai": used_llm,
+            "ai_attempted": llm_attempted,
+            "llm_configured": llm_configured,
+            "cv_verified": used_llm,
+        },
     }
     _cache_resume_result(cache_key, result)
     return result
@@ -186,7 +228,33 @@ def _empty_result(warnings: list[str]) -> dict[str, Any]:
         "fields": {},
         "warnings": warnings,
         "confidence": 0.0,
-        "source": {"rules": True, "ai": False, "cv_verified": False},
+        "field_metadata": {},
+        "diagnostics": {
+            "parse_strength": "weak",
+            "weak_reason": "empty_rule_fields",
+            "weak_reason_label": "No candidate details were detected",
+            "llm": {
+                "configured": is_provider_configured(),
+                "attempted": False,
+                "succeeded": False,
+                "provider": None,
+                "skip_reason": "empty_rule_fields",
+                "error": None,
+            },
+            "extracted_by_rules": [],
+            "missing_critical_fields": list(CRITICAL_FIELDS),
+            "confidence_breakdown": {key: 0.0 for key in CRITICAL_FIELDS},
+            "confidence_percent": 0,
+            "summary": " ".join(warnings) if warnings else "No candidate details were detected.",
+            "user_message": warnings[0] if warnings else "No candidate details were detected from this resume.",
+        },
+        "source": {
+            "rules": True,
+            "ai": False,
+            "ai_attempted": False,
+            "llm_configured": is_provider_configured(),
+            "cv_verified": False,
+        },
     }
 
 
@@ -239,7 +307,9 @@ def _build_resume_cache_key(uploaded_file: Any) -> str | None:
         str(getattr(settings, "RESUME_LLM_MODEL", "")),
         str(getattr(settings, "RESUME_LLM_FALLBACK_MODEL", "")),
         str(getattr(settings, "RESUME_LLM_MAX_INPUT_CHARS", "")),
-        "weak-skip-title-v1",
+        "weak-missing-name-v2",
+        "name-normalization-v1",
+        "parse-diagnostics-v1",
         "company-present-lookback-v2",
     ])
     config_hash = hashlib.sha256(config_signature.encode("utf-8")).hexdigest()[:12]
@@ -276,32 +346,42 @@ def _is_suspicious_name(value: Any) -> bool:
     return any(token in _SUSPICIOUS_NAME_TOKENS for token in content_tokens)
 
 
-def _is_weak(rule_fields: dict[str, Any]) -> bool:
+def evaluate_parse_strength(rule_fields: dict[str, Any]) -> tuple[bool, str]:
     """
-    Rule output is 'weak' (LLM-worthy) when critical contact/content is missing.
+    Decide whether rule output is weak enough to invoke the LLM fallback.
 
-    Missing ``current_title`` / ``current_company`` alone does **not** trigger
-    the LLM — that was causing ~15s Gemini calls on otherwise good parses.
+    Returns ``(is_weak, reason_code)`` for structured logging and tests.
     """
     if not rule_fields:
-        return True
+        return True, "empty_rule_fields"
     if not rule_fields.get("primary_email"):
-        return True
+        return True, "missing_primary_email"
+
+    full_name = rule_fields.get("full_name")
+    if not is_populated(full_name):
+        return True, "missing_full_name"
+    if _is_suspicious_name(full_name):
+        return True, "suspicious_full_name"
 
     populated_critical = sum(
         1 for key in CRITICAL_FIELDS if is_populated(rule_fields.get(key))
     )
-    full_name = rule_fields.get("full_name")
-    if full_name and _is_suspicious_name(full_name):
-        return populated_critical < MIN_FIELDS_FOR_STRONG_RESULT
-
     if populated_critical >= MIN_FIELDS_FOR_STRONG_RESULT:
-        return False
+        return False, "strong_parse"
 
-    if not full_name:
-        return True
+    return True, "insufficient_critical_fields"
 
-    return populated_critical < MIN_FIELDS_FOR_STRONG_RESULT
+
+def _is_weak(rule_fields: dict[str, Any]) -> bool:
+    """
+    Rule output is 'weak' (LLM-worthy) when critical contact/content is missing.
+
+    Missing ``full_name`` is **always** weak — email + phone + skills alone must
+    not skip Gemini. Missing ``current_title`` / ``current_company`` alone does
+    **not** trigger the LLM when name and other critical fields are present.
+    """
+    is_weak, _reason = evaluate_parse_strength(rule_fields)
+    return is_weak
 
 
 def _merge(rule_fields: dict[str, Any], ai_fields: dict[str, Any]) -> dict[str, Any]:
@@ -422,6 +502,85 @@ def _text_key(value: Any) -> str:
     if not isinstance(value, str):
         return ""
     return " ".join(re.findall(r"[A-Za-z0-9]+", value.lower()))
+
+
+def _resolve_field_source(
+    key: str,
+    merged_value: Any,
+    *,
+    rule_fields: dict[str, Any],
+    ai_fields: dict[str, Any],
+) -> str:
+    rule_value = rule_fields.get(key)
+    ai_value = ai_fields.get(key)
+    merged_key = _text_key(merged_value)
+
+    if key == "skills":
+        rule_skills = _meaningful_skills(rule_value)
+        ai_skills = _meaningful_skills(ai_value)
+        if ai_skills and not rule_skills:
+            return "ai"
+        if rule_skills:
+            return "rules"
+        if ai_skills:
+            return "ai"
+        return "unknown"
+
+    if key == "full_name" and _is_suspicious_name(rule_value) and is_populated(ai_value):
+        return "ai"
+    if is_populated(rule_value) and _text_key(rule_value) == merged_key:
+        if not (key == "full_name" and _is_suspicious_name(rule_value)):
+            return "rules"
+    if is_populated(ai_value) and _text_key(ai_value) == merged_key:
+        return "ai"
+    if is_populated(rule_value):
+        return "rules"
+    if is_populated(ai_value):
+        return "ai"
+    return "unknown"
+
+
+def _merge_source_summary(
+    rule_fields: dict[str, Any],
+    ai_fields: dict[str, Any],
+    merged_fields: dict[str, Any],
+) -> dict[str, str]:
+    summary: dict[str, str] = {}
+    for key in sorted(set(rule_fields) | set(ai_fields) | set(merged_fields)):
+        if not is_populated(merged_fields.get(key)):
+            continue
+        summary[key] = _resolve_field_source(
+            key,
+            merged_fields.get(key),
+            rule_fields=rule_fields,
+            ai_fields=ai_fields,
+        )
+    return summary
+
+
+def _build_field_metadata(
+    fields: dict[str, Any],
+    *,
+    rule_fields: dict[str, Any],
+    ai_fields: dict[str, Any],
+) -> dict[str, dict[str, Any]]:
+    metadata: dict[str, dict[str, Any]] = {}
+    for key in _FIELD_METADATA_KEYS:
+        value = fields.get(key)
+        if not is_populated(value):
+            continue
+        source = _resolve_field_source(
+            key,
+            value,
+            rule_fields=rule_fields,
+            ai_fields=ai_fields,
+        )
+        metadata[key] = {
+            "value": value,
+            "source": source,
+            "confidence": _score_critical_field(key, value, fields),
+        }
+    return metadata
 
 
 # ----------------------------------------------------------------------------
@@ -637,6 +796,13 @@ def _consistency_penalty(fields: dict[str, Any]) -> float:
         penalty += _PENALTY_MEANINGLESS_SKILLS
 
     return min(penalty, _MAX_CONSISTENCY_PENALTY)
+
+
+def _confidence_breakdown(fields: dict[str, Any]) -> dict[str, float]:
+    return {
+        key: _score_critical_field(key, fields.get(key), fields)
+        for key in CRITICAL_FIELDS
+    }
 
 
 def _confidence(fields: dict[str, Any]) -> float:

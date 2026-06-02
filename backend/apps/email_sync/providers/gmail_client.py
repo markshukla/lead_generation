@@ -1,5 +1,7 @@
 import base64
 import logging
+
+from django.conf import settings
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
@@ -31,10 +33,11 @@ class GmailAPIClient:
                 break
 
             try:
+                page_size = getattr(settings, "GMAIL_MESSAGE_PAGE_SIZE", 50)
                 results = self.service.users().messages().list(
-                    userId='me', 
-                    labelIds=label_ids, 
-                    maxResults=50, 
+                    userId='me',
+                    labelIds=label_ids,
+                    maxResults=page_size,
                     pageToken=next_page_token
                 ).execute()
 

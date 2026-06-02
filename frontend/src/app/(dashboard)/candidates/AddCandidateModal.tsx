@@ -459,7 +459,13 @@ const SHOW_RESUME_CONFIDENCE = process.env.NEXT_PUBLIC_SHOW_RESUME_CONFIDENCE ==
 const RESUME_WARNING_AI_ASSISTANCE_USED = 'AI assistance was used to complete missing fields.';
 const RESUME_WARNING_AI_UNAVAILABLE_PREFIX = 'AI assistance was attempted but returned no result';
 
-function isNonBlockingAiWarning(warning: string): boolean {
+function isNonBlockingAiWarning(warning: string, result?: ResumeAutofillResult): boolean {
+    const missingName = result?.diagnostics?.missing_critical_fields?.includes('full_name')
+        || !result?.fields?.full_name;
+    if (missingName) {
+        return false;
+    }
+
     const upper = warning.toUpperCase();
     const lower = warning.toLowerCase();
     if (
@@ -491,26 +497,53 @@ type ResumeFlowDiagnostics = {
     upload_failed?: boolean;
 };
 
+function resolveResumeAutofillBanners(result: ResumeAutofillResult): { info: string | null; error: string | null } {
+    const diagnostics = result.diagnostics;
+    const missingName =
+        diagnostics?.missing_critical_fields?.includes('full_name') ||
+        !result.fields?.full_name?.trim();
+    const llmFailed = Boolean(diagnostics?.llm?.attempted && !diagnostics?.llm?.succeeded);
+
+    if (missingName && llmFailed) {
+        const errorMessage =
+            diagnostics?.user_message?.trim() ||
+            result.warnings.find((warning) => !isNonBlockingAiWarning(warning, result)) ||
+            'Name could not be extracted. AI fallback failed — check Gemini configuration.';
+        return { info: null, error: errorMessage };
+    }
+
+    return { info: buildResumeAutofillInfo(result), error: null };
+}
+
 function buildResumeAutofillInfo(result: ResumeAutofillResult): string {
+    const diagnostics = result.diagnostics;
+    if (diagnostics?.user_message?.trim()) {
+        return diagnostics.user_message.trim();
+    }
+
     const sourceParts: string[] = [];
     if (result.source?.ai) sourceParts.push('AI-assisted');
+    if (result.source?.ai_attempted && !result.source?.ai) sourceParts.push('AI attempted');
     if (result.source?.rules) sourceParts.push('rule-based');
     const sourceLabel = sourceParts.length > 0 ? sourceParts.join(' + ') : 'parser';
     const confidenceLabel =
-        SHOW_RESUME_CONFIDENCE && typeof result.confidence === 'number'
-            ? ` Confidence: ${Math.round(result.confidence * 100)}%.`
+        typeof result.confidence === 'number'
+            ? ` Confidence: ${diagnostics?.confidence_percent ?? Math.round(result.confidence * 100)}%.`
             : '';
 
     const rawWarnings = result.warnings ?? [];
     const displayWarnings = SHOW_AI_ASSISTANCE_BANNER_LINE
         ? rawWarnings
         : rawWarnings.filter((w) => w !== RESUME_WARNING_AI_ASSISTANCE_USED);
-    const actionableWarnings = displayWarnings.filter((w) => !isNonBlockingAiWarning(w));
+    const actionableWarnings = displayWarnings.filter((w) => !isNonBlockingAiWarning(w, result));
     const fieldCount = Object.keys(result.fields || {}).length;
 
     if (fieldCount > 0) {
         if (actionableWarnings.length > 0) {
             return `${actionableWarnings[0]} (${sourceLabel}).${confidenceLabel}`;
+        }
+        if (diagnostics?.summary?.trim()) {
+            return `${diagnostics.summary.trim()}${confidenceLabel}`;
         }
         return `Resume parsed. Review the suggested details before saving.${confidenceLabel}`;
     }
@@ -1107,7 +1140,12 @@ export function AddCandidateModal({
                 return next;
             });
 
-            setResumeAutofillInfo(buildResumeAutofillInfo(result));
+            const banners = resolveResumeAutofillBanners(result);
+            setResumeAutofillInfo(banners.info);
+            setResumeAutofillError(banners.error);
+            if (SHOW_RESUME_FLOW_DIAGNOSTICS && result.diagnostics) {
+                console.info('[resume-parse diagnostics]', result.diagnostics);
+            }
         } catch (err) {
             if (!isActiveParse()) return;
             if (isAbortError(err)) return;

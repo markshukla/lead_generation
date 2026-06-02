@@ -242,6 +242,8 @@ def parse_resumes_bulk(files: list) -> list[dict[str, Any]]:
                     "fields": payload["fields"],
                     "warnings": payload["warnings"],
                     "confidence": payload["confidence"],
+                    "field_metadata": payload.get("field_metadata", {}),
+                    "diagnostics": payload.get("diagnostics", {}),
                     "source": payload["source"],
                 }
             )

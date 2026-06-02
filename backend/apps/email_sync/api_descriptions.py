@@ -1,10 +1,4 @@
 from drf_spectacular.utils import extend_schema
-from apps.email_sync.serializers import EmailLogSerializer
-
-from drf_spectacular.utils import extend_schema
-
-from apps.email_sync.serializers import EmailLogSerializer
-
 
 EMAIL_LOG_VIEWSET_SCHEMA = {
 

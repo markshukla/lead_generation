@@ -1,137 +1,319 @@
 """
-Outlook API Client
-==================
-Handles MSAL Authentication and Graph API HTTP requests.
+Outlook / Microsoft Graph API client.
+
+Client-credentials auth + mailbox-scoped endpoints (/users/{mailbox}/...).
 """
 
-import logging
-from pathlib import Path
+from __future__ import annotations
 
-import msal
+import logging
+import time
+from dataclasses import dataclass
+from typing import Any, Iterator
+from urllib.parse import quote
+
 import requests
 from django.conf import settings
 
+from apps.email_sync.constants import (
+    GRAPH_API_BASE_URL,
+    GRAPH_DELTA_SELECT_FIELDS,
+    GRAPH_MAX_RETRIES,
+    GRAPH_REQUEST_TIMEOUT,
+    GRAPH_RETRYABLE_STATUS_CODES,
+)
+from apps.email_sync.providers.base import BaseMailProvider
+from apps.email_sync.providers.outlook_auth import (
+    OutlookAuthenticationError,
+    OutlookClientCredentialsAuth,
+)
+from apps.email_sync.utils.email_identity import get_outlook_inbox_folder
+
 logger = logging.getLogger(__name__)
 
-
-class OutlookAuthenticationError(ValueError):
-    """Raised when Microsoft Graph auth cannot be obtained from the local token cache."""
+__all__ = [
+    "MicrosoftGraphClient",
+    "OutlookAuthenticationError",
+    "OutlookGraphAPIError",
+    "DeltaTokenExpiredError",
+    "DeltaPageResult",
+]
 
 
 class OutlookGraphAPIError(ValueError):
     """Raised when Microsoft Graph returns a non-success response."""
 
 
-class MicrosoftGraphClient:
-    BASE_URL = "https://graph.microsoft.com/v1.0"
-    TOKEN_FILE = str(Path(settings.BASE_DIR) / "token_cache.json")
+class DeltaTokenExpiredError(OutlookGraphAPIError):
+    """Raised when a stored deltaLink is no longer valid (HTTP 410)."""
 
-    def __init__(self):
-        self.client_id = getattr(settings, "AZURE_CLIENT_ID", None)
-        self.authority = getattr(settings, "AZURE_AUTHORITY", "https://login.microsoftonline.com/consumers")
-        
-        if not self.client_id:
-            logger.warning("AZURE_CLIENT_ID is not set in Django settings.")
 
-        self.scopes = [
-            "User.Read",
-            "Mail.ReadWrite",
-            "Mail.Send",
-            "Calendars.Read",
-            "Calendars.ReadWrite",
-        ]
+@dataclass
+class DeltaPageResult:
+    """One page from a Graph delta sync."""
 
-    def get_token_cache(self):
-        cache = msal.SerializableTokenCache()
-        token_path = Path(self.TOKEN_FILE)
-        if token_path.is_file():
+    messages: list[Any]
+    next_link: str | None = None
+    delta_link: str | None = None
+
+
+class MicrosoftGraphClient(BaseMailProvider):
+    def __init__(
+        self,
+        auth: OutlookClientCredentialsAuth | None = None,
+        mailbox: str | None = None,
+        base_url: str | None = None,
+    ):
+        self.auth = auth or OutlookClientCredentialsAuth()
+        self.mailbox = (mailbox or getattr(settings, "OUTLOOK_MAILBOX", "") or "").strip()
+        self.base_url = base_url or getattr(settings, "GRAPH_API_BASE_URL", GRAPH_API_BASE_URL)
+
+    def get_access_token(self) -> str:
+        return self.auth.get_access_token()
+
+    def _user_prefix(self) -> str:
+        if not self.mailbox:
+            raise OutlookAuthenticationError(
+                "OUTLOOK_MAILBOX is not configured. Set the shared mailbox UPN or object ID in .env."
+            )
+        return f"/users/{quote(self.mailbox, safe='@.')}"
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict | None = None,
+        json: dict | None = None,
+        expected_status: int | tuple[int, ...] = 200,
+    ) -> requests.Response:
+        url = f"{self.base_url}/{path.lstrip('/')}"
+        expected = (expected_status,) if isinstance(expected_status, int) else expected_status
+        last_response: requests.Response | None = None
+
+        for attempt in range(GRAPH_MAX_RETRIES):
+            headers = {"Authorization": f"Bearer {self.get_access_token()}"}
             try:
-                cache.deserialize(token_path.read_text(encoding="utf-8"))
-            except Exception as e:
-                logger.warning(f"Failed to read token cache: {e}")
-        return cache
+                response = requests.request(
+                    method,
+                    url,
+                    headers=headers,
+                    params=params,
+                    json=json,
+                    timeout=GRAPH_REQUEST_TIMEOUT,
+                )
+            except requests.RequestException as exc:
+                if attempt >= GRAPH_MAX_RETRIES - 1:
+                    raise OutlookGraphAPIError(f"Network error calling Graph API: {exc}") from exc
+                time.sleep(2**attempt)
+                continue
 
-    def save_token_cache(self, cache):
-        try:
-            if cache.has_state_changed:
-                with open(self.TOKEN_FILE, "w") as f:
-                    f.write(cache.serialize())
-                logger.debug("Token cache saved successfully.")
-        except Exception as e:
-            logger.error(f"Failed to save token cache: {e}")
+            last_response = response
 
-    def get_access_token(self):
-        cache = self.get_token_cache()
-        app = msal.PublicClientApplication(
-            self.client_id,
-            authority=self.authority,
-            token_cache=cache
-        )
+            if response.status_code == 401 and attempt == 0:
+                logger.warning("Graph returned 401 — invalidating token and retrying once.")
+                self.auth.invalidate()
+                continue
 
-        accounts = app.get_accounts()
-        result = app.acquire_token_silent(self.scopes, account=accounts[0]) if accounts else None
+            if response.status_code == 429:
+                retry_after = int(response.headers.get("Retry-After", min(2**attempt, 30)))
+                logger.warning("Graph throttled (429). Retrying in %ss.", retry_after)
+                time.sleep(retry_after)
+                continue
 
-        if not result or "access_token" not in result:
-            error_detail = ""
-            if isinstance(result, dict):
-                error_detail = result.get("error_description") or result.get("error") or ""
-            message = "Auth Required: Token not found or expired. Please re-authenticate manually."
-            if error_detail:
-                message = f"{message} ({error_detail})"
-            raise OutlookAuthenticationError(message)
+            if response.status_code in GRAPH_RETRYABLE_STATUS_CODES and attempt < GRAPH_MAX_RETRIES - 1:
+                time.sleep(2**attempt)
+                continue
 
-        self.save_token_cache(cache)
-        return result["access_token"]
+            if response.status_code in expected:
+                return response
 
-    def fetch_message_stream(self, folder="Inbox", max_pages=None):
-        token = self.get_access_token()
+            detail = response.text[:500] if response.text else response.reason
+            logger.error("Graph API error %s for %s %s: %s", response.status_code, method, path, detail)
+            raise OutlookGraphAPIError(
+                f"Microsoft Graph API error {response.status_code}: {detail}"
+            )
 
-        headers = {"Authorization": f"Bearer {token}"}
+        if last_response is not None:
+            detail = last_response.text[:500] if last_response.text else last_response.reason
+            raise OutlookGraphAPIError(
+                f"Microsoft Graph API error {last_response.status_code}: {detail}"
+            )
+        raise OutlookGraphAPIError("Microsoft Graph API request failed after retries.")
+
+    def _get(self, path_or_url: str) -> requests.Response:
+        """GET with retry/throttle handling. Accepts relative paths or absolute @odata.nextLink URLs."""
+        if path_or_url.startswith("http"):
+            return self._request_absolute("GET", path_or_url)
+        return self._request("GET", path_or_url)
+
+    def _request_absolute(self, method: str, url: str) -> requests.Response:
+        last_response: requests.Response | None = None
+        for attempt in range(GRAPH_MAX_RETRIES):
+            headers = {"Authorization": f"Bearer {self.get_access_token()}"}
+            try:
+                response = requests.request(
+                    method,
+                    url,
+                    headers=headers,
+                    timeout=GRAPH_REQUEST_TIMEOUT,
+                )
+            except requests.RequestException as exc:
+                if attempt >= GRAPH_MAX_RETRIES - 1:
+                    raise OutlookGraphAPIError(f"Network error calling Graph API: {exc}") from exc
+                time.sleep(2**attempt)
+                continue
+
+            last_response = response
+
+            if response.status_code == 401 and attempt == 0:
+                self.auth.invalidate()
+                continue
+            if response.status_code == 429:
+                retry_after = int(response.headers.get("Retry-After", min(2**attempt, 30)))
+                time.sleep(retry_after)
+                continue
+            if response.status_code in GRAPH_RETRYABLE_STATUS_CODES and attempt < GRAPH_MAX_RETRIES - 1:
+                time.sleep(2**attempt)
+                continue
+            if response.status_code == 410:
+                detail = response.text[:500] if response.text else "Delta token expired"
+                raise DeltaTokenExpiredError(
+                    f"Microsoft Graph delta token expired (410): {detail}"
+                )
+            if response.status_code == 200:
+                return response
+
+            detail = response.text[:500] if response.text else response.reason
+            raise OutlookGraphAPIError(f"Microsoft Graph API error {response.status_code}: {detail}")
+
+        if last_response is not None:
+            detail = last_response.text[:500] if last_response.text else last_response.reason
+            raise OutlookGraphAPIError(f"Microsoft Graph API error {last_response.status_code}: {detail}")
+        raise OutlookGraphAPIError("Microsoft Graph API request failed after retries.")
+
+    def fetch_message_stream(self, folder: str | None = None, max_pages: int | None = None) -> Iterator[Any]:
         select_fields = (
             "internetMessageHeaders,from,toRecipients,ccRecipients,bccRecipients,"
             "subject,body,receivedDateTime,sentDateTime,attachments,id,hasAttachments"
         )
-        base_query = f"?$select={select_fields}&$expand=attachments&$top=50&$orderby=receivedDateTime desc"
-        folder_id = (folder or "Inbox").strip()
-        url = f"{self.BASE_URL}/me/mailFolders/{folder_id}/messages{base_query}"
-
-        next_url = url
+        page_size = getattr(settings, "GRAPH_MESSAGE_PAGE_SIZE", 50)
+        base_query = (
+            f"?$select={select_fields}&$expand=attachments&$top={page_size}"
+            f"&$orderby=receivedDateTime desc"
+        )
+        folder_id = (folder or get_outlook_inbox_folder()).strip()
+        next_target = f"{self._user_prefix()}/mailFolders/{folder_id}/messages{base_query}"
         page = 0
 
-        while next_url:
+        while next_target:
             if max_pages is not None and page >= int(max_pages):
                 break
 
-            try:
-                resp = requests.get(next_url, headers=headers, timeout=15)
-                if resp.status_code != 200:
-                    detail = resp.text[:500] if resp.text else resp.reason
-                    logger.error(f"Graph API error {resp.status_code}: {detail}")
-                    raise OutlookGraphAPIError(
-                        f"Microsoft Graph API error {resp.status_code}: {detail}"
-                    )
-                
-                payload = resp.json()
-                emails = payload.get("value", [])
-                
-                for email in emails:
-                    yield email, headers
-                
-                next_url = payload.get("@odata.nextLink")
-                page += 1
-                
-            except requests.RequestException as e:
-                logger.error(f"Network error fetching emails: {e}")
-                raise OutlookGraphAPIError(f"Network error fetching Outlook messages: {e}") from e
+            response = self._get(next_target)
+            payload = response.json()
+            for email in payload.get("value", []):
+                yield email
 
-    def fetch_attachment_bytes(self, message_id, headers):
-        url = f"{self.BASE_URL}/me/messages/{message_id}/attachments"
+            next_target = payload.get("@odata.nextLink") or None
+            page += 1
+
+    def _delta_bootstrap_url(self, folder: str, page_size: int) -> str:
+        folder_id = (folder or get_outlook_inbox_folder()).strip()
+        query = f"?$select={GRAPH_DELTA_SELECT_FIELDS}&$top={page_size}"
+        return f"{self._user_prefix()}/mailFolders/{folder_id}/messages/delta{query}"
+
+    def iter_delta_message_pages(
+        self,
+        folder: str | None = None,
+        *,
+        delta_link: str | None = None,
+        next_link: str | None = None,
+        max_pages: int | None = None,
+        page_size: int | None = None,
+    ) -> Iterator[DeltaPageResult]:
+        """
+        Iterate Graph delta pages. Yields DeltaPageResult per page.
+
+        Resume order: next_link (mid-round) > delta_link (incremental) > bootstrap URL.
+        """
+        page_size = page_size or getattr(settings, "OUTLOOK_PAGE_SIZE", 25)
+        if next_link:
+            target = next_link
+        elif delta_link:
+            target = delta_link
+        else:
+            target = self._delta_bootstrap_url(folder, page_size)
+
+        pages_fetched = 0
+        while target:
+            if max_pages is not None and pages_fetched >= int(max_pages):
+                break
+
+            response = self._get(target)
+            payload = response.json()
+            messages = payload.get("value") or []
+            page_delta = payload.get("@odata.deltaLink")
+            page_next = payload.get("@odata.nextLink")
+
+            yield DeltaPageResult(
+                messages=messages,
+                next_link=page_next if not page_delta else None,
+                delta_link=page_delta,
+            )
+
+            pages_fetched += 1
+            if page_delta:
+                break
+            target = page_next
+            if not target:
+                break
+
+    def fetch_attachment_bytes(self, message_id: str) -> list[dict]:
+        path = f"{self._user_prefix()}/messages/{message_id}/attachments"
         try:
-            resp = requests.get(url, headers=headers, timeout=15)
-            if resp.status_code != 200:
-                logger.error(f"Attachment fetch failed for msg {message_id}: {resp.text}")
-                return []
-            return resp.json().get("value", [])
-        except requests.RequestException as e:
-            logger.error(f"Network error fetching attachments: {e}")
+            response = self._request("GET", path)
+            return response.json().get("value", [])
+        except OutlookGraphAPIError as exc:
+            logger.error("Attachment fetch failed for msg %s: %s", message_id, exc)
             return []
+
+    def send_mail(self, message: dict, *, save_to_sent: bool = True) -> None:
+        """POST /users/{mailbox}/sendMail — returns 202 Accepted."""
+        path = f"{self._user_prefix()}/sendMail"
+        body = {"message": message, "saveToSentItems": save_to_sent}
+        self._request("POST", path, json=body, expected_status=(200, 202, 204))
+
+    def create_reply_draft(self, graph_message_id: str, *, reply_all: bool = False) -> str:
+        action = "createReplyAll" if reply_all else "createReply"
+        path = f"{self._user_prefix()}/messages/{graph_message_id}/{action}"
+        response = self._request("POST", path, json={}, expected_status=(200, 201))
+        return (response.json() or {}).get("id", "")
+
+    def update_message_body(self, graph_message_id: str, *, body_html: str, body_text: str = "") -> None:
+        content = body_html or body_text or ""
+        content_type = "HTML" if body_html else "Text"
+        path = f"{self._user_prefix()}/messages/{graph_message_id}"
+        self._request(
+            "PATCH",
+            path,
+            json={"body": {"contentType": content_type, "content": content}},
+            expected_status=(200, 204),
+        )
+
+    def send_draft(self, graph_message_id: str) -> None:
+        path = f"{self._user_prefix()}/messages/{graph_message_id}/send"
+        self._request("POST", path, expected_status=(200, 202, 204))
+
+    def post_json(self, path: str, payload: dict, *, expected_status: int = 201) -> bool:
+        """Generic Graph POST helper (Teams notifications, future send-mail)."""
+        try:
+            self._request("POST", path, json=payload, expected_status=expected_status)
+            return True
+        except (OutlookGraphAPIError, OutlookAuthenticationError) as exc:
+            logger.error("Graph POST %s failed: %s", path, exc)
+            return False
+
+    def get_json(self, path: str) -> dict:
+        response = self._request("GET", path)
+        return response.json()

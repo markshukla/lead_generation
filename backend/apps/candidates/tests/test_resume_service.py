@@ -39,6 +39,80 @@ def build_txt_upload(text: str, name: str = "resume.txt") -> SimpleUploadedFile:
     return SimpleUploadedFile(name, text.encode("utf-8"), content_type="text/plain")
 
 
+class ResumeParserNameExtractionTests(SimpleTestCase):
+    def test_extract_colonel_sanjay_gupta(self):
+        fields = resume_parser.parse_candidate_fields_from_text(
+            "\n".join([
+                "Colonel Sanjay Gupta",
+                "sanjaygupta.20646@gmail.com",
+                "+91 98745 31293",
+            ])
+        )
+        self.assertEqual(fields["full_name"], "Colonel Sanjay Gupta")
+
+    def test_extract_col_sanjay_gupta_retd(self):
+        fields = resume_parser.parse_candidate_fields_from_text(
+            "\n".join([
+                "Col. Sanjay Gupta (Retd)",
+                "sanjaygupta.20646@gmail.com",
+            ])
+        )
+        self.assertEqual(fields["full_name"], "Col. Sanjay Gupta")
+
+    def test_extract_brigadier_r_k_sharma(self):
+        fields = resume_parser.parse_candidate_fields_from_text(
+            "\n".join([
+                "Brigadier R K Sharma",
+                "rk.sharma@example.com",
+            ])
+        )
+        self.assertEqual(fields["full_name"], "Brigadier R K Sharma")
+
+    def test_extract_dr_amit_kumar_phd(self):
+        fields = resume_parser.parse_candidate_fields_from_text(
+            "\n".join([
+                "Dr Amit Kumar PhD",
+                "amit.kumar@example.com",
+            ])
+        )
+        self.assertEqual(fields["full_name"], "Dr Amit Kumar PhD")
+
+    def test_extract_name_with_phone_on_same_line(self):
+        fields = resume_parser.parse_candidate_fields_from_text(
+            "\n".join([
+                "Colonel Sanjay Gupta +91 98745 31293",
+                "sanjaygupta.20646@gmail.com",
+            ])
+        )
+        self.assertEqual(fields["full_name"], "Colonel Sanjay Gupta")
+        self.assertEqual(fields["phone"], "+91 98745 31293")
+
+    def test_extract_name_with_email_on_same_line(self):
+        fields = resume_parser.parse_candidate_fields_from_text(
+            "\n".join([
+                "Colonel Sanjay Gupta sanjaygupta.20646@gmail.com",
+                "+91 98745 31293",
+            ])
+        )
+        self.assertEqual(fields["full_name"], "Colonel Sanjay Gupta")
+        self.assertEqual(fields["primary_email"], "sanjaygupta.20646@gmail.com")
+
+    def test_extract_name_from_ocr_merged_header_line(self):
+        fields = resume_parser.parse_candidate_fields_from_text(
+            "\n".join([
+                "COLONEL SANJAY GUPTA | Defence Consultant | sanjaygupta.20646@gmail.com | +91 98745 31293",
+                "Professional Summary",
+            ])
+        )
+        self.assertEqual(fields["full_name"], "COLONEL SANJAY GUPTA")
+
+    def test_objective_line_is_not_extracted_as_name(self):
+        fields = resume_parser.parse_candidate_fields_from_text(
+            "Experienced professional seeking new opportunities."
+        )
+        self.assertNotIn("full_name", fields)
+
+
 class ResumeServiceTests(APITestCase):
     def test_parse_resume_extracts_company_when_title_line_between_company_and_dates(self):
         text = "\n".join([
@@ -126,7 +200,10 @@ class ResumeServiceTests(APITestCase):
         self.assertIn("Python", result["fields"]["skills"])
         self.assertIn("confidence", result)
         self.assertGreaterEqual(result["confidence"], 0.5)
-        self.assertEqual(result["source"], {"rules": True, "ai": False, "cv_verified": False})
+        self.assertEqual(result["source"]["rules"], True)
+        self.assertEqual(result["source"]["ai"], False)
+        self.assertEqual(result["source"]["cv_verified"], False)
+        self.assertIn("diagnostics", result)
         llm_mock.assert_not_called()
 
     def test_parse_resume_endpoint_returns_autofill_fields(self):
@@ -756,8 +833,8 @@ class ResumePipelineTests(APITestCase):
             "full_name": "PROFESSIONAL SNAPSHOT",
             "primary_email": "a@b.com",
         }))
-        # Enough critical fields → skip LLM even if name looks like a header.
-        self.assertFalse(resume_pipeline._is_weak({
+        # Suspicious name stays weak even when other critical fields are populated.
+        self.assertTrue(resume_pipeline._is_weak({
             "full_name": "PROFESSIONAL SNAPSHOT",
             "primary_email": "a@b.com",
             "phone": "+911",
@@ -772,6 +849,60 @@ class ResumePipelineTests(APITestCase):
             "current_company": "Acme",
             "skills": ["Python"],
         }))
+
+    def test_is_weak_missing_name_with_three_other_fields(self):
+        """Regression: email + phone + skills must still trigger LLM when name is empty."""
+        rule_fields = {
+            "primary_email": "sanjaygupta.20646@gmail.com",
+            "phone": "+91 98745 31293",
+            "skills": ["Python", "Leadership"],
+        }
+        self.assertTrue(resume_pipeline._is_weak(rule_fields))
+        is_weak, reason = resume_pipeline.evaluate_parse_strength(rule_fields)
+        self.assertTrue(is_weak)
+        self.assertEqual(reason, "missing_full_name")
+
+    def test_pipeline_triggers_llm_when_name_missing_despite_contact_fields(self):
+        uploaded = build_txt_upload(
+            "\n".join([
+                "sanjaygupta.20646@gmail.com",
+                "+91 98745 31293",
+                "Skills: Python, Leadership, Strategy",
+                "Defence Consultant",
+            ])
+        )
+
+        llm_result = {"full_name": "Colonel Sanjay Gupta"}
+        with mock.patch(
+            "apps.candidates.services.resume_pipeline.parse_resume_with_llm",
+            return_value=llm_result,
+        ) as llm_mock:
+            result = resume_pipeline.run_resume_pipeline(uploaded)
+
+        llm_mock.assert_called_once()
+        self.assertTrue(result["source"]["ai"])
+        self.assertEqual(result["fields"]["full_name"], "Colonel Sanjay Gupta")
+        self.assertEqual(
+            result["field_metadata"]["full_name"]["source"],
+            "ai",
+        )
+
+    def test_field_metadata_populated_for_rule_extracted_name(self):
+        uploaded = build_txt_upload(
+            "\n".join([
+                "Colonel Sanjay Gupta",
+                "sanjaygupta.20646@gmail.com",
+                "+91 98745 31293",
+            ])
+        )
+
+        with mock.patch("apps.candidates.services.resume_pipeline.parse_resume_with_llm", return_value={}):
+            result = resume_pipeline.run_resume_pipeline(uploaded)
+
+        self.assertEqual(result["fields"]["full_name"], "Colonel Sanjay Gupta")
+        self.assertIn("full_name", result["field_metadata"])
+        self.assertEqual(result["field_metadata"]["full_name"]["source"], "rules")
+        self.assertGreater(result["field_metadata"]["full_name"]["confidence"], 0)
 
     def test_merge_replaces_suspicious_full_name_with_ai(self):
         rule_fields = {
@@ -910,6 +1041,69 @@ class ResumePipelineTests(APITestCase):
                 resume_pipeline.run_resume_pipeline(build_txt_upload(text))
 
         self.assertEqual(extract_mock.call_count, 2)
+
+    def test_parse_response_includes_diagnostics_for_missing_name_llm_failure(self):
+        uploaded = build_txt_upload(
+            "\n".join([
+                "sanjaygupta.20646@gmail.com",
+                "+91 98745 31293",
+            ])
+        )
+        suspended_error = (
+            "PermissionDenied: 403 Permission denied: Consumer 'api_key:AIzaSySecretKey123' "
+            "has been suspended. [reason: \"CONSUMER_SUSPENDED\"]"
+        )
+
+        with mock.patch(
+            "apps.candidates.services.resume_pipeline.parse_resume_with_llm",
+            return_value={},
+        ), mock.patch(
+            "apps.candidates.services.resume_pipeline.get_last_error",
+            return_value=suspended_error,
+        ), mock.patch(
+            "apps.candidates.services.resume_pipeline.is_provider_configured",
+            return_value=True,
+        ):
+            result = resume_pipeline.run_resume_pipeline(uploaded)
+
+        diagnostics = result["diagnostics"]
+        self.assertEqual(diagnostics["parse_strength"], "weak")
+        self.assertEqual(diagnostics["weak_reason"], "missing_full_name")
+        self.assertTrue(diagnostics["llm"]["attempted"])
+        self.assertFalse(diagnostics["llm"]["succeeded"])
+        self.assertEqual(diagnostics["llm"]["error"]["code"], "CONSUMER_SUSPENDED")
+        self.assertIn("***REDACTED***", diagnostics["llm"]["error"]["detail"])
+        self.assertNotIn("AIzaSySecretKey123", str(result))
+        self.assertIn("full_name", diagnostics["missing_critical_fields"])
+        self.assertEqual(diagnostics["confidence_percent"], 25)
+        self.assertIn("confidence_breakdown", diagnostics)
+        self.assertEqual(diagnostics["confidence_breakdown"]["primary_email"], 1.0)
+        self.assertTrue(result["source"]["ai_attempted"])
+        self.assertFalse(result["source"]["ai"])
+        self.assertIn("Gemini API key suspended", result["warnings"][0])
+
+    def test_confidence_breakdown_matches_overall_confidence(self):
+        fields = {
+            "primary_email": "sanjaygupta.20646@gmail.com",
+            "phone": "+91 98745 31293",
+        }
+        breakdown = resume_pipeline._confidence_breakdown(fields)
+        self.assertEqual(breakdown["primary_email"], 1.0)
+        self.assertEqual(breakdown["phone"], 1.0)
+        self.assertEqual(breakdown["full_name"], 0.0)
+        self.assertEqual(resume_pipeline._confidence(fields), 0.25)
+
+
+class ResumeParseDiagnosticsTests(SimpleTestCase):
+    def test_classify_consumer_suspended_error(self):
+        from apps.candidates.services.resume_parse_diagnostics import classify_llm_error
+
+        error = classify_llm_error(
+            "PermissionDenied: 403 Consumer 'api_key:AIzaSySecretKey123' has been suspended. "
+            "[reason: \"CONSUMER_SUSPENDED\"]"
+        )
+        self.assertEqual(error["code"], "CONSUMER_SUSPENDED")
+        self.assertIn("***REDACTED***", error["detail"])
 
 
 class ResumePdfFallbackTests(APITestCase):

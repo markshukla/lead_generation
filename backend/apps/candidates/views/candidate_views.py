@@ -44,6 +44,16 @@ from apps.candidates.serializers import (
     ResumeBulkUploadSerializer,
     ResumeParseUploadSerializer,
 )
+from apps.email_sync import selectors as email_selectors
+from apps.email_sync.serializers import (
+    CandidateEmailLogSerializer,
+    ConversationThreadSummarySerializer,
+    SendCandidateEmailSerializer,
+    ThreadMessageSerializer,
+)
+from apps.email_sync.services.outlook_mail_sender import OutlookMailSender
+from core.enums import DirectionChoice
+from core.pagination.cursor import clamp_limit
 from core.mixins import SuccessResponseEnvelopeMixin
 
 logger = logging.getLogger(__name__)
@@ -201,6 +211,100 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
         candidate_service.update_candidate_status(instance=candidate, new_status=new_status)
         return Response(
             {"success": True, "data": {"message": f"Status updated to '{new_status}'.", "id": candidate.id}},
+            status=status.HTTP_200_OK,
+        )
+
+    @extend_schema(
+        tags=["Candidates"],
+        description="List conversation threads for this candidate (DB only, cursor pagination).",
+    )
+    @action(detail=True, methods=["get"], url_path="email-threads")
+    def email_threads(self, request, pk=None):
+        candidate = self.get_object()
+        limit = clamp_limit(request.query_params.get("limit"))
+        cursor = request.query_params.get("cursor")
+        unread_only = request.query_params.get("unread_only", "").lower() in ("1", "true", "yes")
+        mailbox = (request.query_params.get("mailbox") or "").strip() or None
+        items, next_cursor = email_selectors.list_candidate_email_threads(
+            candidate=candidate,
+            cursor=cursor,
+            limit=limit,
+            unread_only=unread_only,
+            mailbox=mailbox,
+        )
+        serializer = ConversationThreadSummarySerializer(items, many=True)
+        return Response(
+            {
+                "success": True,
+                "data": serializer.data,
+                "next_cursor": next_cursor,
+                "count": len(serializer.data),
+            }
+        )
+
+    @extend_schema(tags=["Candidates"], description="Send a new email to this candidate via Outlook Graph.")
+    @action(detail=True, methods=["post"], url_path="send-email")
+    def send_email(self, request, pk=None):
+        candidate = self.get_object()
+        ser = SendCandidateEmailSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        try:
+            mailer = OutlookMailSender(user=request.user)
+            log = mailer.send_new_to_candidate(
+                candidate=candidate,
+                subject=ser.validated_data["subject"],
+                body_html=ser.validated_data.get("body_html", ""),
+                body_text=ser.validated_data.get("body_text", ""),
+                to_addresses=ser.validated_data.get("to") or [],
+                cc_addresses=ser.validated_data.get("cc") or [],
+                bcc_addresses=ser.validated_data.get("bcc") or [],
+            )
+        except Exception as exc:
+            return Response(
+                {"success": False, "error": {"code": "SEND_FAILED", "message": str(exc)}},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+        return Response(
+            {"success": True, "data": ThreadMessageSerializer(log).data},
+            status=status.HTTP_201_CREATED,
+        )
+
+    @extend_schema(
+        tags=["Candidates"],
+        description=(
+            "List synced emails linked to this candidate (newest first). DB only. "
+            "Query `direction`: omitted or `inbound` (default) = received; "
+            "`outbound` = sent; `all` = both."
+        ),
+    )
+    @action(detail=True, methods=["get"], url_path="emails")
+    def emails(self, request, pk=None):
+        candidate = self.get_object()
+        raw_direction = (request.query_params.get("direction") or "").strip().lower()
+        if not raw_direction:
+            direction_filter = DirectionChoice.INBOUND
+        elif raw_direction == "all":
+            direction_filter = None
+        elif raw_direction in DirectionChoice.values:
+            direction_filter = raw_direction
+        else:
+            return Response(
+                {
+                    "success": False,
+                    "error": {
+                        "code": "VALIDATION_ERROR",
+                        "message": f"Invalid direction. Choices: inbound, outbound, all",
+                    },
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        qs = email_selectors.get_email_logs_for_candidate(
+            candidate=candidate,
+            direction=direction_filter,
+        )
+        serializer = CandidateEmailLogSerializer(qs, many=True)
+        return Response(
+            {"success": True, "data": serializer.data, "count": len(serializer.data)},
             status=status.HTTP_200_OK,
         )
 

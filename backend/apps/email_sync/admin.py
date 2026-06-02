@@ -4,12 +4,35 @@ from django.utils.html import format_html, mark_safe
 from django.contrib import messages
 from django.utils import timezone
 from datetime import timedelta
-from apps.email_sync.models import EmailLog, LinkedInRawData
+from apps.email_sync.models import EmailLog, EmailSyncState, LinkedInRawData
 from core.enums import EmailStatusChoice
 from apps.email_sync.services import LeadGenerationService
 from apps.leads.models import Lead
 from apps.email_sync.models import TeamsChannelConfig
 from apps.email_sync.webhooks.teams_notification import TeamsNotificationService
+
+
+@admin.register(EmailSyncState)
+class EmailSyncStateAdmin(admin.ModelAdmin):
+    list_display = [
+        "id",
+        "provider",
+        "mailbox",
+        "folder",
+        "user",
+        "last_synced_at",
+        "last_sync_status",
+        "next_page_pending_display",
+    ]
+    list_filter = ["provider", "folder", "last_sync_status"]
+    search_fields = ["mailbox", "folder"]
+    readonly_fields = ["delta_link", "next_link", "last_synced_at", "last_message_received_at", "created_at", "updated_at"]
+
+    def next_page_pending_display(self, obj):
+        return bool(obj.next_link)
+
+    next_page_pending_display.boolean = True
+    next_page_pending_display.short_description = "More pages pending"
 
 
 @admin.register(EmailLog)

@@ -13,6 +13,7 @@ from apps.email_sync.models import EmailLog, LinkedInRawData
 from apps.email_sync import selectors as email_selectors
 from apps.email_sync.channels.outlook_channel import OutlookChannel
 from apps.email_sync.channels.gmail_channel import GmailChannel
+from apps.email_sync.services.sync_result import SyncResult
 from apps.email_sync.serializers import (
     EmailLogSerializer,
     LinkedInRawDataListSerializer,
@@ -21,6 +22,7 @@ from apps.email_sync.serializers import (
 )
 from apps.email_sync import api_descriptions
 from core import custom_pagination
+from apps.email_sync.utils.email_identity import get_outlook_inbox_folder, get_outlook_sent_folder
 from core.enums import DirectionChoice
 from core.mixins import SuccessResponseEnvelopeMixin
 
@@ -60,22 +62,71 @@ class EmailLogViewSet(
 
     # ── Outlook ──────────────────────────────────────────────────────────────
 
+    def _run_outlook_sync(self, request, direction, folder: str):
+        """Outlook delta sync with structured response."""
+        mode = (
+            request.data.get("mode")
+            or request.query_params.get("mode")
+            or "incremental"
+        )
+        max_pages = request.data.get("max_pages") or request.query_params.get("max_pages")
+        if max_pages is not None:
+            try:
+                max_pages = int(max_pages)
+            except (TypeError, ValueError):
+                return Response(
+                    {
+                        "success": False,
+                        "error": {
+                            "code": "VALIDATION_ERROR",
+                            "message": "max_pages must be an integer.",
+                        },
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        try:
+            result = OutlookChannel(user=request.user, direction=direction).run_sync(
+                mode=mode,
+                folder=folder,
+                max_pages=max_pages,
+            )
+            if isinstance(result, SyncResult):
+                return Response({"success": True, "data": result.to_dict()})
+            return Response(
+                {
+                    "success": True,
+                    "data": {"message": "Sync complete.", "count": int(result or 0)},
+                }
+            )
+        except ValueError as exc:
+            return Response(
+                {"success": False, "error": {"code": "VALIDATION_ERROR", "message": str(exc)}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except Exception as exc:
+            return Response(
+                {"success": False, "error": {"code": "SERVER_ERROR", "message": str(exc)}},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
     @action(detail=False, methods=["post"], url_path="outlook/inbox/sync")
     def sync_outlook_inbox(self, request):
-        folder = request.data.get("folder") or request.query_params.get("folder") or "Inbox"
-        return self._run_sync(
-            request, OutlookChannel, DirectionChoice.INBOUND,
-            "Outlook Inbox sync complete. {count} new emails saved.",
-            folder=folder,
+        folder = (
+            request.data.get("folder")
+            or request.query_params.get("folder")
+            or get_outlook_inbox_folder()
         )
+        return self._run_outlook_sync(request, DirectionChoice.INBOUND, folder=folder)
 
     @action(detail=False, methods=["post"], url_path="outlook/sent/sync")
     def sync_outlook_sent(self, request):
-        return self._run_sync(
-            request, OutlookChannel, DirectionChoice.OUTBOUND,
-            "Outlook SentItems sync complete. {count} new emails saved.",
-            folder="SentItems",
+        folder = (
+            request.data.get("folder")
+            or request.query_params.get("folder")
+            or get_outlook_sent_folder()
         )
+        return self._run_outlook_sync(request, DirectionChoice.OUTBOUND, folder=folder)
 
     # ── Gmail ─────────────────────────────────────────────────────────────────
 

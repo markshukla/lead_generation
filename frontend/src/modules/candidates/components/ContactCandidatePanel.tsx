@@ -3,29 +3,27 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+    ArrowLeft,
     CalendarDays,
-    Check,
     ExternalLink,
     Eye,
     FileEdit,
-    Inbox,
-    Loader2,
     Mail,
     Maximize2,
     Minimize2,
     Phone,
-    Reply,
     SendHorizontal,
     X,
 } from 'lucide-react';
-import { apiClient } from '@/services/apiClient';
-import { API_ROUTES } from '@/services/apiRoutes';
-import { cn } from '@/lib/utils';
-import { extractValidationFieldErrors, getApiError, unwrapApiResponse } from '@/lib/apiUtils';
-import { candidateService, type Candidate } from '@/modules/candidates/services/candidateService';
-import { C } from '@/modules/candidates/validation/candidateValidation';
 import { WhatsAppBrandIcon } from '@/brand';
+import { cn } from '@/lib/utils';
+import { candidateService, type Candidate } from '@/modules/candidates/services/candidateService';
 import { CandidateStatusBadge } from '@/modules/candidates/components/CandidateStatusBadge';
+import { CandidateNotesPanel } from '@/modules/candidates/components/CandidateNotesPanel';
+import {
+    CandidateEmailPanel,
+    type CandidateEmailPanelBackState,
+} from '@/modules/candidates/components/email/CandidateEmailPanel';
 
 export type ContactPanelTab = 'email' | 'whatsapp' | 'notes' | 'calls' | 'calendar';
 
@@ -48,107 +46,6 @@ const getInitials = (name: string) => {
     if (parts.length >= 2) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
     return (parts[0] || '?').slice(0, 2).toUpperCase();
 };
-
-type InboxMessage = {
-    id: number;
-    sender: string;
-    role?: string;
-    initials: string;
-    color: { bg: string; text: string };
-    subject: string;
-    preview: string;
-    time: string;
-    /** Full timestamp line under preview (Figma-style) */
-    sentAt: string;
-    status: 'Sent' | 'Draft';
-    body: string[];
-};
-
-type CandidateNote = {
-    id: number;
-    candidate: number;
-    note: string;
-    created_at: string;
-    updated_at: string;
-};
-
-type CandidateNotesListPayload =
-    | CandidateNote[]
-    | { count?: number; results?: CandidateNote[]; next?: string | null; previous?: string | null };
-
-function formatNoteTimestamp(value?: string) {
-    if (!value) return '';
-    try {
-        return new Date(value).toLocaleString('en-US', {
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-            hour: 'numeric',
-            minute: '2-digit',
-        });
-    } catch {
-        return value;
-    }
-}
-
-const THREADS: InboxMessage[] = [
-    {
-        id: 1,
-        sender: 'Hiring Team',
-        initials: 'HT',
-        color: { bg: 'bg-purple-100', text: 'text-purple-700' },
-        subject: 'Interview Invitation - Software Engineer',
-        preview: 'Thank you for your application. We would like to invite you for the next round.',
-        time: '10:30 AM',
-        sentAt: '2026-01-20 10:30 AM',
-        status: 'Sent',
-        body: [
-            'Hi Olivia,',
-            'Thank you for your application for the Software Engineer position. We were impressed with your background and would like to invite you for an interview.',
-            'Please let us know your availability for next week so we can schedule a convenient time.',
-            'Best regards,',
-            'Hiring Team',
-        ],
-    },
-    {
-        id: 2,
-        sender: 'John K.',
-        role: 'HR Team',
-        initials: 'JK',
-        color: { bg: 'bg-blue-100', text: 'text-blue-700' },
-        subject: 'Job Offer - Data Analyst',
-        preview: 'We are pleased to offer you the position of Data Analyst and would like to discuss next steps.',
-        time: 'Yesterday',
-        sentAt: '2026-01-22 11:00 AM',
-        status: 'Draft',
-        body: [
-            'Hi Olivia,',
-            'We are pleased to extend an offer for the Data Analyst position. Please review the attached details and let us know if you have any questions.',
-            'We would love to welcome you to the team.',
-            'Kind regards,',
-            'John',
-        ],
-    },
-    {
-        id: 3,
-        sender: 'Laura M.',
-        role: 'Recruitment Team',
-        initials: 'LM',
-        color: { bg: 'bg-green-100', text: 'text-green-700' },
-        subject: 'Follow-Up - UX Designer',
-        preview: 'We wanted to follow up regarding your application and hear about your current availability.',
-        time: 'Jan 25',
-        sentAt: '2026-01-25 1:15 PM',
-        status: 'Sent',
-        body: [
-            'Hi Olivia,',
-            'Just following up on your recent application. We would be happy to hear more about your current availability and interest in the role.',
-            'Reply to this email and we will move things forward from there.',
-            'Thanks,',
-            'Laura',
-        ],
-    },
-];
 
 const tabs: { id: ContactPanelTab; label: string }[] = [
     { id: 'email', label: 'Email' },
@@ -204,19 +101,18 @@ export function ContactCandidatePanel({
 }) {
     const router = useRouter();
     const [activeTab, setActiveTab] = useState<ContactPanelTab>(initialTab);
-    const [selectedMessageId, setSelectedMessageId] = useState<number>(THREADS[0].id);
     /** Notes live in the notes API; fetch detail for full profile + documents */
     const [hydrated, setHydrated] = useState<Candidate>(candidate);
-    const [notesHistory, setNotesHistory] = useState<CandidateNote[]>([]);
-    const [selectedNoteId, setSelectedNoteId] = useState<number | null>(null);
-    const [notesMode, setNotesMode] = useState<'view' | 'create' | 'edit'>('view');
-    const [notesText, setNotesText] = useState('');
-    const [notesLoading, setNotesLoading] = useState(false);
-    const [notesSaving, setNotesSaving] = useState(false);
-    const [notesError, setNotesError] = useState<string | null>(null);
-    const [notesSaveSuccess, setNotesSaveSuccess] = useState(false);
-    const notesSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const notesTextareaRef = useRef<HTMLTextAreaElement>(null);
+    const emailBackRef = useRef<CandidateEmailPanelBackState>({
+        canBack: false,
+        back: () => {},
+    });
+    const [emailCanBack, setEmailCanBack] = useState(false);
+
+    const handleEmailBackState = useCallback((state: CandidateEmailPanelBackState) => {
+        emailBackRef.current = state;
+        setEmailCanBack(state.canBack);
+    }, []);
 
     const color = getAvatarColor(hydrated.full_name);
     const initials = getInitials(hydrated.full_name);
@@ -227,8 +123,10 @@ export function ContactCandidatePanel({
     }, [initialTab, candidate.id]);
 
     useEffect(() => {
-        setSelectedMessageId(THREADS[0].id);
-    }, [candidate.id]);
+        if (activeTab !== 'email') {
+            setEmailCanBack(false);
+        }
+    }, [activeTab]);
 
     useEffect(() => {
         setHydrated(candidate);
@@ -246,103 +144,6 @@ export function ContactCandidatePanel({
         };
     }, [candidate.id]);
 
-    const loadNotes = useCallback(async () => {
-        setNotesLoading(true);
-        setNotesError(null);
-        try {
-            const response = await apiClient.get(API_ROUTES.notes.list, {
-                params: { candidate: candidate.id },
-            });
-            const data = unwrapApiResponse<CandidateNotesListPayload>(response.data);
-            const rows = Array.isArray(data) ? data : Array.isArray(data.results) ? data.results : [];
-            setNotesHistory(rows);
-            const nextSelectedId = rows[0]?.id ?? null;
-            setSelectedNoteId(nextSelectedId);
-            setNotesMode('view');
-            setNotesText(rows[0]?.note ?? '');
-        } catch (err) {
-            setNotesError(getApiError(err));
-            setNotesHistory([]);
-            setSelectedNoteId(null);
-        } finally {
-            setNotesLoading(false);
-        }
-    }, [candidate.id]);
-
-    useEffect(() => {
-        setNotesError(null);
-        setNotesMode('view');
-        setNotesText('');
-        setSelectedNoteId(null);
-        void loadNotes();
-    }, [candidate.id, loadNotes]);
-
-    useEffect(() => {
-        if (notesMode !== 'view') return;
-        const selected = notesHistory.find((note) => note.id === selectedNoteId) ?? null;
-        setNotesText(selected?.note ?? '');
-    }, [notesHistory, notesMode, selectedNoteId]);
-
-    useEffect(() => {
-        return () => {
-            if (notesSuccessTimerRef.current) clearTimeout(notesSuccessTimerRef.current);
-        };
-    }, []);
-
-    const selectedNote = notesHistory.find((note) => note.id === selectedNoteId) ?? null;
-    const baselineNoteText = notesMode === 'edit' ? selectedNote?.note ?? '' : '';
-    const notesUnsaved = notesMode !== 'view' && notesText !== baselineNoteText;
-
-    const saveNotes = useCallback(async () => {
-        const trimmed = notesText.trim();
-        if (!trimmed) {
-            setNotesError('Note cannot be blank.');
-            return;
-        }
-        if (trimmed.length > C.notesMaxLength) {
-            setNotesError(`Notes must be ${C.notesMaxLength.toLocaleString()} characters or fewer.`);
-            return;
-        }
-        setNotesSaving(true);
-        setNotesError(null);
-        try {
-            if (notesMode === 'create') {
-                const response = await apiClient.post(API_ROUTES.notes.list, {
-                    candidate: hydrated.id,
-                    note: trimmed,
-                });
-                const created = unwrapApiResponse<CandidateNote>(response.data);
-                setNotesHistory((prev) => [created, ...prev]);
-                setSelectedNoteId(created.id);
-                setNotesText(created.note);
-            } else if (notesMode === 'edit' && selectedNote) {
-                const response = await apiClient.patch(API_ROUTES.notes.detail(selectedNote.id), {
-                    note: trimmed,
-                });
-                const updatedNote = unwrapApiResponse<CandidateNote>(response.data);
-                setNotesHistory((prev) =>
-                    prev.map((note) => (note.id === updatedNote.id ? updatedNote : note))
-                );
-                setSelectedNoteId(updatedNote.id);
-                setNotesText(updatedNote.note);
-            }
-            setNotesMode('view');
-            setNotesSaveSuccess(true);
-            if (notesSuccessTimerRef.current) clearTimeout(notesSuccessTimerRef.current);
-            notesSuccessTimerRef.current = setTimeout(() => {
-                setNotesSaveSuccess(false);
-                notesSuccessTimerRef.current = null;
-            }, 4000);
-        } catch (err: unknown) {
-            const data = (err as { response?: { data?: unknown } })?.response?.data;
-            const fields = extractValidationFieldErrors(data);
-            setNotesError(fields.note || fields.notes || fields.general || getApiError(err));
-        } finally {
-            setNotesSaving(false);
-        }
-    }, [hydrated.id, notesMode, notesText, selectedNote]);
-
-    const selectedMessage = THREADS.find((message) => message.id === selectedMessageId) ?? THREADS[0];
     const interviewTimeShort = hydrated.interview_schedule
         ? hydrated.interview_schedule.split(' - ')[0]?.trim() || hydrated.interview_schedule
         : null;
@@ -503,142 +304,13 @@ export function ContactCandidatePanel({
             </div>
 
             {activeTab === 'email' ? (
-                fullPage ? (
-                    <div className="flex min-h-0 min-w-0 flex-1 divide-x divide-gray-100 bg-white">
-                        {/* Inbox column */}
-                        <div className="flex w-[min(100%,300px)] min-w-[220px] max-w-[320px] shrink-0 flex-col bg-white">
-                            <div className="flex shrink-0 items-center justify-between border-b border-gray-100 px-4 py-2.5">
-                                <div className="flex items-center gap-2">
-                                    <Inbox className="h-4 w-4 text-gray-500" />
-                                    <span className="text-[13px] font-bold text-black">Inbox</span>
-                                    <span className="text-[12px] text-gray-400">{THREADS.length} messages</span>
-                                </div>
-                                <button
-                                    type="button"
-                                    className="rounded-full bg-[#7C3AED] px-3 py-1 text-[11px] font-semibold text-white shadow-sm transition-colors hover:bg-purple-700"
-                                >
-                                    + New
-                                </button>
-                            </div>
-                            <div className="min-h-0 flex-1 overflow-y-auto">
-                                {THREADS.map((message) => {
-                                    const active = message.id === selectedMessage.id;
-                                    return (
-                                        <button
-                                            key={message.id}
-                                            type="button"
-                                            onClick={() => setSelectedMessageId(message.id)}
-                                            className={cn(
-                                                'flex w-full items-start gap-2.5 border-b border-gray-100 px-4 py-3 text-left transition-colors',
-                                                active
-                                                    ? 'border-l-[3px] border-l-[#7C3AED] bg-purple-50/60 pl-[13px]'
-                                                    : 'border-l-[3px] border-l-transparent bg-white hover:bg-gray-50'
-                                            )}
-                                        >
-                                            <div
-                                                className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${message.color.bg} ${message.color.text}`}
-                                            >
-                                                {message.initials}
-                                            </div>
-                                            <div className="min-w-0 flex-1">
-                                                <p className="truncate text-[12px] font-bold text-gray-900">{message.sender}</p>
-                                                <p className="mt-0.5 line-clamp-2 text-[11px] font-medium leading-snug text-gray-600">
-                                                    {message.subject}
-                                                </p>
-                                            </div>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                        {/* Message reader */}
-                        <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-[#F9FAFB]">
-                            <div className="shrink-0 border-b border-gray-100 bg-white px-6 py-4">
-                                <p className="text-[13px] text-gray-600">
-                                    <span className="font-semibold text-gray-900">From</span>{' '}
-                                    <span className="text-gray-800">{selectedMessage.sender}</span>
-                                    <span className="mx-2 text-gray-300">·</span>
-                                    <span className="font-semibold text-gray-900">To</span>{' '}
-                                    <span className="text-gray-800">{hydrated.primary_email || '—'}</span>
-                                </p>
-                                <h2 className="mt-2 text-[17px] font-bold leading-snug text-gray-900">
-                                    {selectedMessage.subject}
-                                </h2>
-                                <p className="mt-2 text-[12px] text-gray-400">
-                                    {selectedMessage.sentAt} · Read
-                                </p>
-                            </div>
-                            <div className="min-h-0 flex-1 overflow-y-auto bg-white">
-                                <div className="space-y-3 px-6 py-5 text-[13px] leading-relaxed text-gray-700">
-                                    {selectedMessage.body.map((para, i) => (
-                                        <p key={i}>{para}</p>
-                                    ))}
-                                </div>
-                            </div>
-                            <div className="shrink-0 border-t border-gray-100 bg-white px-6 py-3">
-                                <button
-                                    type="button"
-                                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-[12px] font-semibold text-blue-700 transition-colors hover:bg-blue-100"
-                                >
-                                    <Reply className="h-3.5 w-3.5 shrink-0" />
-                                    Reply
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                ) : (
-                    <>
-                        <div className="flex shrink-0 items-center justify-between border-b border-gray-100 px-5 py-2">
-                            <div className="flex items-center gap-2">
-                                <Inbox className="h-4 w-4 text-gray-500" />
-                                <span className="text-[13px] font-bold text-black">Inbox</span>
-                                <span className="text-[12px] text-gray-400">{THREADS.length} messages</span>
-                            </div>
-                            <button
-                                type="button"
-                                className="rounded-full bg-[#7C3AED] px-3 py-1 text-[11px] font-semibold text-white shadow-sm transition-colors hover:bg-purple-700"
-                            >
-                                + New
-                            </button>
-                        </div>
-
-                        <div className="min-h-0 flex-1 overflow-y-auto bg-white px-0">
-                            <div>
-                                {THREADS.map((message) => {
-                                    const active = message.id === selectedMessage.id;
-                                    return (
-                                        <button
-                                            key={message.id}
-                                            type="button"
-                                            onClick={() => setSelectedMessageId(message.id)}
-                                            className={cn(
-                                                'flex w-full items-start gap-3 border-b border-gray-100 px-5 py-3.5 text-left transition-colors',
-                                                active ? 'bg-purple-50/50' : 'bg-white hover:bg-gray-50'
-                                            )}
-                                        >
-                                            <div
-                                                className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${message.color.bg} ${message.color.text}`}
-                                            >
-                                                {message.initials}
-                                            </div>
-                                            <div className="min-w-0 flex-1">
-                                                <p className="truncate text-[13px] font-bold text-gray-900">{message.sender}</p>
-                                                {message.role && (
-                                                    <p className="mt-0.5 text-[11px] font-medium text-gray-400">{message.role}</p>
-                                                )}
-                                                <p className="mt-1 text-[12px] font-semibold text-gray-800">{message.subject}</p>
-                                                <p className="mt-1 line-clamp-2 text-[12px] leading-relaxed text-gray-500">
-                                                    {message.preview}
-                                                </p>
-                                                <p className="mt-2 text-[11px] text-gray-400">{message.sentAt}</p>
-                                            </div>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    </>
-                )
+                <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                    <CandidateEmailPanel
+                        candidateId={Number(hydrated.id)}
+                        fullPage={fullPage}
+                        onBackStateChange={handleEmailBackState}
+                    />
+                </div>
             ) : (
                 <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-white px-4 py-4">
                     <ContactTabPanelBody>
@@ -684,174 +356,12 @@ export function ContactCandidatePanel({
                         ) : null}
 
                         {activeTab === 'notes' ? (
-                            <>
-                                <div className="mt-5 overflow-hidden rounded-xl bg-slate-50/50">
-                                    <div className="flex flex-wrap items-center justify-end gap-2 px-1 pb-3 pt-0.5 sm:px-0">
-                                            {notesSaveSuccess ? (
-                                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200/80">
-                                                    <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2.5} />
-                                                    Saved
-                                                </span>
-                                            ) : notesUnsaved ? (
-                                                <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900 ring-1 ring-amber-200/90">
-                                                    Unsaved changes
-                                                </span>
-                                            ) : (
-                                                <span className="text-[11px] font-medium text-gray-400">All changes saved</span>
-                                            )}
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    setNotesMode('create');
-                                                    setSelectedNoteId(null);
-                                                    setNotesText('');
-                                                    setNotesError(null);
-                                                    setNotesSaveSuccess(false);
-                                                    requestAnimationFrame(() => notesTextareaRef.current?.focus());
-                                                }}
-                                                className="inline-flex items-center gap-1.5 rounded-lg border border-purple-200 bg-white px-3 py-2 text-[12px] font-semibold text-[#7C3AED] shadow-sm transition hover:bg-purple-50"
-                                            >
-                                                + New
-                                            </button>
-                                            <button
-                                                type="button"
-                                                disabled={notesSaving || notesMode === 'view' || !notesText.trim()}
-                                                onClick={() => void saveNotes()}
-                                                className="inline-flex items-center gap-1.5 rounded-lg bg-[#7C3AED] px-3 py-2 text-[12px] font-semibold text-white shadow-sm shadow-purple-200/80 transition hover:bg-purple-700 disabled:pointer-events-none disabled:opacity-50"
-                                            >
-                                                {notesSaving ? (
-                                                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-                                                ) : (
-                                                    <SendHorizontal className="h-3.5 w-3.5 shrink-0" />
-                                                )}
-                                                Save
-                                            </button>
-                                    </div>
-
-                                    {notesMode !== 'view' ? (
-                                        <div className="px-0 pb-1 pt-0">
-                                            <label htmlFor="contact-candidate-notes" className="sr-only">
-                                                Recruiter notes
-                                            </label>
-                                            <div className="rounded-xl bg-white p-0 shadow-[inset_0_0_0_1px_rgba(15,23,42,0.06)]">
-                                                <textarea
-                                                    ref={notesTextareaRef}
-                                                    id="contact-candidate-notes"
-                                                    value={notesText}
-                                                    onChange={(e) => {
-                                                        setNotesText(e.target.value);
-                                                        setNotesError(null);
-                                                        setNotesSaveSuccess(false);
-                                                    }}
-                                                    placeholder="Interview feedback, salary discussion, follow-up tasks, internal comments…"
-                                                    rows={9}
-                                                    maxLength={C.notesMaxLength}
-                                                    spellCheck
-                                                    className="min-h-[200px] w-full resize-y rounded-[10px] border-0 bg-transparent px-3.5 py-3 text-[13px] leading-[1.55] text-gray-900 placeholder:text-gray-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500/30"
-                                                />
-                                            </div>
-
-                                            <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                                <span className="text-[11px] text-gray-500">
-                                                    {notesText.length.toLocaleString()} /{' '}
-                                                    {C.notesMaxLength.toLocaleString()} characters
-                                                </span>
-                                                <span className="text-[11px] text-gray-400">
-                                                    {notesUnsaved ? 'Unsaved changes' : 'Ready to save'}
-                                                </span>
-                                            </div>
-
-                                            {notesError ? (
-                                                <p className="mt-3 rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-[12px] font-medium text-red-700" role="alert">
-                                                    {notesError}
-                                                </p>
-                                            ) : null}
-                                        </div>
-                                    ) : (
-                                        <div className="rounded-xl border border-dashed border-gray-200 bg-white px-4 py-3 text-[12px] text-gray-500">
-                                            Click <span className="font-semibold text-[#7C3AED]">+ New</span> to write a note, or select a note below and use <span className="font-semibold text-gray-700">Edit</span> on the right.
-                                        </div>
-                                    )}
-                                </div>
-                                <div className="mt-5">
-                                    <div className="mb-2 flex items-center justify-between">
-                                        <h5 className="text-[12px] font-semibold tracking-wide text-gray-500">Notes History</h5>
-                                        {notesLoading ? <span className="text-[11px] text-gray-400">Loading...</span> : null}
-                                    </div>
-                                    <div className="grid gap-2.5">
-                                        {notesHistory.length === 0 ? (
-                                            <div className="rounded-xl border border-dashed border-gray-200 bg-white px-4 py-3 text-[12px] text-gray-500">
-                                                No saved notes yet. Click <span className="font-semibold text-[#7C3AED]">+ New</span> to create the first note.
-                                            </div>
-                                        ) : (
-                                            notesHistory.map((note) => {
-                                                const isSelected = selectedNoteId === note.id && notesMode !== 'create';
-                                                return (
-                                                    <div
-                                                        key={note.id}
-                                                        role="button"
-                                                        tabIndex={0}
-                                                        onClick={() => {
-                                                            setSelectedNoteId(note.id);
-                                                            setNotesMode('view');
-                                                            setNotesText(note.note);
-                                                            setNotesError(null);
-                                                            setNotesSaveSuccess(false);
-                                                        }}
-                                                        onKeyDown={(e) => {
-                                                            if (e.key === 'Enter' || e.key === ' ') {
-                                                                e.preventDefault();
-                                                                setSelectedNoteId(note.id);
-                                                                setNotesMode('view');
-                                                                setNotesText(note.note);
-                                                                setNotesError(null);
-                                                                setNotesSaveSuccess(false);
-                                                            }
-                                                        }}
-                                                        className={cn(
-                                                            'cursor-pointer rounded-xl border px-4 py-3 text-left transition',
-                                                            isSelected
-                                                                ? 'border-purple-300 bg-purple-50/70'
-                                                                : 'border-gray-100 bg-white hover:bg-gray-50'
-                                                        )}
-                                                    >
-                                                        <div className="flex items-start justify-between gap-3">
-                                                            <p className="min-w-0 flex-1 line-clamp-2 text-[13px] font-medium leading-6 text-gray-800">
-                                                                {note.note}
-                                                            </p>
-                                                            <div className="flex shrink-0 items-center gap-2">
-                                                                <span className="shrink-0 text-[11px] text-gray-400">
-                                                                    {formatNoteTimestamp(note.updated_at || note.created_at)}
-                                                                </span>
-                                                                {isSelected ? (
-                                                                    <button
-                                                                        type="button"
-                                                                        disabled={notesSaving}
-                                                                        onClick={(e) => {
-                                                                            e.stopPropagation();
-                                                                            setNotesMode('edit');
-                                                                            setNotesText(note.note);
-                                                                            setNotesError(null);
-                                                                            setNotesSaveSuccess(false);
-                                                                            requestAnimationFrame(() =>
-                                                                                notesTextareaRef.current?.focus()
-                                                                            );
-                                                                        }}
-                                                                        className="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2 py-1 text-[11px] font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 disabled:pointer-events-none disabled:opacity-40"
-                                                                    >
-                                                                        <FileEdit className="h-3 w-3 shrink-0" />
-                                                                        Edit
-                                                                    </button>
-                                                                ) : null}
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })
-                                        )}
-                                    </div>
-                                </div>
-                            </>
+                            <div className="mt-5">
+                                <CandidateNotesPanel
+                                    candidateId={hydrated.id}
+                                    textareaId="contact-candidate-notes"
+                                />
+                            </div>
                         ) : (
                             <>
                                 <div className="mt-4 grid gap-3">
@@ -890,13 +400,34 @@ export function ContactCandidatePanel({
                 )}
             >
                 <button
-                    onClick={onClose}
+                    onClick={() => {
+                        if (activeTab === 'email') {
+                            if (emailCanBack) {
+                                emailBackRef.current.back();
+                            }
+                            return;
+                        }
+                        onClose();
+                    }}
                     type="button"
-                    className="rounded-lg px-2 py-2 text-[12px] font-medium text-gray-500 transition hover:bg-gray-50 hover:text-gray-700"
+                    disabled={activeTab === 'email' && !emailCanBack}
+                    className={cn(
+                        'inline-flex items-center gap-1.5 rounded-lg px-2 py-2 text-[12px] font-medium transition',
+                        activeTab === 'email' && !emailCanBack
+                            ? 'cursor-default text-gray-300'
+                            : 'text-gray-500 hover:bg-gray-50 hover:text-gray-700',
+                    )}
                 >
-                    Cancel
+                    {activeTab === 'email' ? (
+                        <>
+                            <ArrowLeft className="h-3.5 w-3.5" />
+                            Back
+                        </>
+                    ) : (
+                        'Cancel'
+                    )}
                 </button>
-                {activeTab !== 'notes' ? (
+                {activeTab !== 'notes' && activeTab !== 'email' ? (
                     <>
                         <button
                             type="button"

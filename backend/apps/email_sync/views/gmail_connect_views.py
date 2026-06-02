@@ -20,10 +20,7 @@ from apps.authentication import selectors as auth_selectors
 
 logger = logging.getLogger(__name__)
 
-GMAIL_SCOPES = [
-    "https://www.googleapis.com/auth/gmail.readonly",
-    "https://www.googleapis.com/auth/gmail.modify",
-]
+from apps.email_sync.constants import GMAIL_OAUTH_SCOPES
 
 
 def _get_redirect_uri(request) -> str:
@@ -74,7 +71,7 @@ class GmailConnectAPIView(APIView):
                         "redirect_uris": [_get_redirect_uri(request)],
                     }
                 },
-                scopes=GMAIL_SCOPES,
+                scopes=GMAIL_OAUTH_SCOPES,
                 redirect_uri=_get_redirect_uri(request),
             )
 
@@ -142,7 +139,7 @@ class GmailCallbackView(APIView):
                         "redirect_uris": [_get_redirect_uri(request)],
                     }
                 },
-                scopes=GMAIL_SCOPES,
+                scopes=GMAIL_OAUTH_SCOPES,
                 redirect_uri=_get_redirect_uri(request),
             )
 

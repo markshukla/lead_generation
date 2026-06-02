@@ -3,8 +3,16 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { X, Loader2, ChevronDown, ChevronLeft, ChevronRight, Plus, Share2, Trash2 } from 'lucide-react';
-import { candidateService, type Candidate } from '@/modules/candidates/services/candidateService';
+import { X, Loader2, ChevronDown, ChevronLeft, ChevronRight, Plus, Share2, Trash2, Check, FileText, Info } from 'lucide-react';
+import {
+    candidateService,
+    type Candidate,
+    type CreateCandidatePayload,
+} from '@/modules/candidates/services/candidateService';
+import { toDateInputValue } from '@/modules/candidates/candidateFormUtils';
+import { openSavedDocumentInNewTab, resolveMediaUrl } from '@/modules/candidates/utils/documentPreview';
+import { usePatchCandidate } from '@/modules/candidates/hooks/usePatchCandidate';
+import { cn } from '@/lib/utils';
 import type { Job } from '@/modules/jobs/services/jobsService';
 import {
     fetchInterviewStageChoices,
@@ -16,6 +24,8 @@ import type { JobScreeningQuestion, ScreeningOverviewRow } from '@/modules/jobs/
 import { getApiError } from '@/lib/apiUtils';
 import { Button } from '@/components/ui/Button';
 import { CandidateStatusSelect } from '@/modules/candidates/components/CandidateStatusSelect';
+import { CandidateNotesPanel } from '@/modules/candidates/components/CandidateNotesPanel';
+import { BestMatchNotesCell } from '@/modules/jobs/components/BestMatchNotesCell';
 import { candidateKeys, invalidateCandidatePipelineCaches } from '@/modules/candidates/queryKeys';
 
 const PAGE_SIZE = 10;
@@ -23,6 +33,7 @@ const INTERVIEW_ROUNDS = ['', 'HR', 'L1', 'L2', 'Manager', 'Final'] as const;
 const INTERVIEW_STATUSES = ['', 'scheduled', 'completed', 'rejected', 'selected'] as const;
 type SortKey = 'expected_ctc' | 'years_of_experience';
 type SortState = { key: SortKey; direction: 'asc' | 'desc' } | null;
+type ExpandedDetailTab = 'screening' | 'notes';
 type DragPosition = { x: number; y: number };
 type WindowRect = { x: number; y: number; width: number; height: number };
 type ResizeHandle = 'left' | 'right' | 'bottom' | 'bottom-left' | 'bottom-right' | 'top-left' | 'top-right';
@@ -67,6 +78,57 @@ function formatDate(value: unknown): string {
     const date = new Date(String(value));
     if (Number.isNaN(date.getTime())) return String(value);
     return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+type BestMatchInlineEditableField =
+    | 'full_name'
+    | 'primary_email'
+    | 'phone'
+    | 'current_title'
+    | 'current_designation'
+    | 'current_location'
+    | 'years_of_experience'
+    | 'expected_joining'
+    | 'expected_ctc'
+    | 'current_ctc'
+    | 'notice_period';
+
+type BestMatchInlineDraft = {
+    full_name: string;
+    primary_email: string;
+    phone: string;
+    current_title: string;
+    current_designation: string;
+    current_location: string;
+    years_of_experience: string;
+    expected_joining: string;
+    expected_ctc: string;
+    current_ctc: string;
+    notice_period: string;
+};
+
+const BEST_MATCH_INLINE_INPUT =
+    'h-7 w-full min-w-0 max-w-full rounded-lg border border-purple-200 bg-white px-2 text-[11px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400';
+const BEST_MATCH_EDITABLE_CELL = 'cursor-text';
+
+function buildBestMatchInlineDraft(candidate: Candidate): BestMatchInlineDraft {
+    return {
+        full_name: candidate.full_name || '',
+        primary_email: candidate.primary_email || '',
+        phone: candidate.phone || '',
+        current_title: candidate.current_title || '',
+        current_designation: candidate.current_designation || '',
+        current_location: candidate.current_location || '',
+        years_of_experience:
+            candidate.years_of_experience != null ? String(candidate.years_of_experience) : '',
+        expected_joining: toDateInputValue(candidate.expected_joining_date ?? candidate.expected_joining ?? undefined),
+        expected_ctc: (() => {
+            const raw = candidate.expected_salary ?? candidate.expected_ctc;
+            return raw != null && raw !== '' ? String(raw) : '';
+        })(),
+        current_ctc: candidate.current_ctc != null ? String(candidate.current_ctc) : '',
+        notice_period: candidate.notice_period || '',
+    };
 }
 
 function SortHeader({
@@ -482,6 +544,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     const [selectingAllMatches, setSelectingAllMatches] = useState(false);
     const [shareFeedback, setShareFeedback] = useState<string | null>(null);
     const [expandedCandidateId, setExpandedCandidateId] = useState<number | null>(null);
+    const [expandedDetailTab, setExpandedDetailTab] = useState<ExpandedDetailTab>('screening');
     const [draftsByCandidate, setDraftsByCandidate] = useState<Record<number, ScreeningOverviewRow>>({});
     const [savingCandidateId, setSavingCandidateId] = useState<number | null>(null);
     const [panelSaveError, setPanelSaveError] = useState('');
@@ -505,6 +568,13 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     const headerCheckboxRef = useRef<HTMLInputElement>(null);
     const selectedCandidateLabelsRef = useRef<Map<number, string>>(new Map());
     const queryClient = useQueryClient();
+    const patchCandidate = usePatchCandidate();
+    const [inlineEditingCell, setInlineEditingCell] = useState<{
+        id: string;
+        field: BestMatchInlineEditableField;
+    } | null>(null);
+    const [inlineDraft, setInlineDraft] = useState<BestMatchInlineDraft | null>(null);
+    const [inlineSavingCellKey, setInlineSavingCellKey] = useState<string | null>(null);
 
     const jobIdNum = job?.id != null ? Number(job.id) : 0;
     const ordering = sort ? `${sort.direction === 'desc' ? '-' : ''}${sort.key}` : undefined;
@@ -560,11 +630,15 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
             setShareFeedback(null);
             setSelectAllError('');
             setExpandedCandidateId(null);
+            setExpandedDetailTab('screening');
             setDraftsByCandidate({});
             setSavingCandidateId(null);
             setPanelSaveError('');
             setPanelSaveMessage('');
             setSort(null);
+            setInlineEditingCell(null);
+            setInlineDraft(null);
+            setInlineSavingCellKey(null);
             selectedCandidateLabelsRef.current.clear();
             return;
         }
@@ -578,13 +652,161 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         setShareFeedback(null);
         setSelectAllError('');
         setExpandedCandidateId(null);
+        setExpandedDetailTab('screening');
         setDraftsByCandidate({});
         setSavingCandidateId(null);
         setPanelSaveError('');
         setPanelSaveMessage('');
         setSort(null);
+        setInlineEditingCell(null);
+        setInlineDraft(null);
+        setInlineSavingCellKey(null);
         selectedCandidateLabelsRef.current.clear();
     }, [open, job?.id]);
+
+    const startInlineEdit = useCallback((candidate: Candidate, field: BestMatchInlineEditableField) => {
+        setInlineEditingCell({ id: String(candidate.id), field });
+        setInlineDraft(buildBestMatchInlineDraft(candidate));
+    }, []);
+
+    const cancelInlineEdit = useCallback(() => {
+        setInlineEditingCell(null);
+        setInlineDraft(null);
+    }, []);
+
+    const updateInlineDraft = useCallback((key: keyof BestMatchInlineDraft, value: string) => {
+        setInlineDraft((prev) => (prev ? { ...prev, [key]: value } : prev));
+    }, []);
+
+    const isInlineEditingCell = useCallback(
+        (candidate: Candidate, field: BestMatchInlineEditableField) =>
+            inlineEditingCell?.id === String(candidate.id) && inlineEditingCell.field === field,
+        [inlineEditingCell],
+    );
+
+    const isInlineSavingCell = useCallback(
+        (candidate: Candidate, field: BestMatchInlineEditableField) =>
+            inlineSavingCellKey === `${String(candidate.id)}:${field}`,
+        [inlineSavingCellKey],
+    );
+
+    const saveInlineEdit = useCallback(
+        async (candidate: Candidate) => {
+            if (!candidate.id || !inlineDraft || !inlineEditingCell) return;
+            const cellKey = `${String(candidate.id)}:${inlineEditingCell.field}`;
+            setInlineSavingCellKey(cellKey);
+            try {
+                const payload: Partial<CreateCandidatePayload> = {};
+                switch (inlineEditingCell.field) {
+                    case 'full_name':
+                        payload.full_name = inlineDraft.full_name.trim();
+                        break;
+                    case 'primary_email':
+                        payload.primary_email = inlineDraft.primary_email.trim();
+                        break;
+                    case 'phone':
+                        payload.phone = inlineDraft.phone.trim();
+                        break;
+                    case 'current_title':
+                        payload.current_title = inlineDraft.current_title.trim();
+                        break;
+                    case 'current_designation':
+                        payload.current_designation = inlineDraft.current_designation.trim();
+                        break;
+                    case 'current_location':
+                        payload.current_location = inlineDraft.current_location.trim();
+                        break;
+                    case 'years_of_experience':
+                        payload.years_of_experience = inlineDraft.years_of_experience.trim()
+                            ? Number(inlineDraft.years_of_experience)
+                            : undefined;
+                        break;
+                    case 'expected_joining':
+                        payload.expected_joining = inlineDraft.expected_joining.trim()
+                            ? inlineDraft.expected_joining.trim().slice(0, 10)
+                            : null;
+                        break;
+                    case 'expected_ctc':
+                        payload.expected_ctc = inlineDraft.expected_ctc.trim()
+                            ? Number(inlineDraft.expected_ctc)
+                            : undefined;
+                        break;
+                    case 'current_ctc':
+                        payload.current_ctc = inlineDraft.current_ctc.trim()
+                            ? Number(inlineDraft.current_ctc)
+                            : undefined;
+                        break;
+                    case 'notice_period':
+                        payload.notice_period = inlineDraft.notice_period.trim();
+                        break;
+                }
+                await patchCandidate.mutateAsync({ id: candidate.id, data: payload });
+                cancelInlineEdit();
+            } catch {
+                // usePatchCandidate shows toast on error
+            } finally {
+                setInlineSavingCellKey(null);
+            }
+        },
+        [cancelInlineEdit, inlineDraft, inlineEditingCell, patchCandidate],
+    );
+
+    const handleInlineKeyDown = useCallback(
+        async (
+            e: React.KeyboardEvent<HTMLInputElement>,
+            candidate: Candidate,
+        ) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                cancelInlineEdit();
+                return;
+            }
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                await saveInlineEdit(candidate);
+            }
+        },
+        [cancelInlineEdit, saveInlineEdit],
+    );
+
+    const renderInlineEditControls = useCallback(
+        (candidate: Candidate, field: BestMatchInlineEditableField) => {
+            const isSaving = isInlineSavingCell(candidate, field);
+            return (
+                <div className="flex items-center gap-1 shrink-0">
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            void saveInlineEdit(candidate);
+                        }}
+                        disabled={isSaving}
+                        title="Save"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-purple-600 text-white hover:bg-purple-700 disabled:opacity-60"
+                    >
+                        {isSaving ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                            <Check className="h-3 w-3" />
+                        )}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            cancelInlineEdit();
+                        }}
+                        disabled={isSaving}
+                        title="Cancel"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 disabled:opacity-60"
+                    >
+                        <X className="h-3 w-3" />
+                    </button>
+                </div>
+            );
+        },
+        [cancelInlineEdit, isInlineSavingCell, saveInlineEdit],
+    );
 
     useEffect(() => {
         if (!open) return;
@@ -607,6 +829,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
 
     useEffect(() => {
         setExpandedCandidateId(null);
+        setExpandedDetailTab('screening');
         setDraftsByCandidate({});
         setPanelSaveError('');
         setPanelSaveMessage('');
@@ -777,18 +1000,38 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     }, []);
 
     const toggleExpandedCandidate = useCallback(
-        (id: number) => {
-            const closing = expandedCandidateId === id;
+        (id: number, tab: ExpandedDetailTab = 'screening') => {
+            const sameCandidate = expandedCandidateId === id;
+            const closing = sameCandidate && tab === expandedDetailTab;
+
             setPanelSaveError('');
             setPanelSaveMessage('');
+
+            if (closing) {
+                setExpandedCandidateId(null);
+                setExpandedDetailTab('screening');
+                setDraftsByCandidate((prev) => {
+                    const next = { ...prev };
+                    delete next[id];
+                    return next;
+                });
+                return;
+            }
+
+            if (sameCandidate && tab !== expandedDetailTab) {
+                setExpandedDetailTab(tab);
+                return;
+            }
+
             setDraftsByCandidate((prev) => {
                 const next = { ...prev };
                 if (expandedCandidateId !== null) delete next[expandedCandidateId];
                 return next;
             });
-            setExpandedCandidateId(closing ? null : id);
+            setExpandedCandidateId(id);
+            setExpandedDetailTab(tab);
         },
-        [expandedCandidateId],
+        [expandedCandidateId, expandedDetailTab],
     );
 
     const updateExpandedDetail = useCallback(
@@ -1182,7 +1425,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                         <p className="py-8 text-center text-sm text-gray-500">No matching candidates in your pool.</p>
                     ) : (
                         <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-gray-100">
-                        <table className="min-w-[1280px] table-fixed text-left text-xs sm:text-sm">
+                        <table className="min-w-[1360px] table-fixed text-left text-xs sm:text-sm">
                             <thead className="sticky top-0 z-30 bg-white text-[10px] font-semibold uppercase tracking-wider text-blue-600">
                                 <tr className="border-b border-gray-100">
                                     <th className="sticky left-0 z-40 w-8 bg-white py-2 pl-2 pr-1 shadow-[6px_0_10px_-10px_rgba(0,0,0,0.35)]">
@@ -1201,7 +1444,9 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                     </th>
                                     <th className="sticky left-16 z-40 w-36 bg-white py-2 px-2">Name</th>
                                     <th className="w-44 py-2 px-2">Email</th>
+                                    <th className="w-32 py-2 px-2">Phone</th>
                                     <th className="sticky left-52 z-40 w-36 bg-white py-2 px-2 shadow-[8px_0_12px_-12px_rgba(0,0,0,0.4)]">Status</th>
+                                    <th className="w-24 py-2 px-2">ATS</th>
                                     <th className="w-40 py-2 px-2">Current title</th>
                                     <th className="w-28 py-2 px-2 text-right">
                                         <SortHeader label="Expected Salary" sortKey="expected_ctc" sort={sort} onSort={toggleSort} align="right" />
@@ -1214,6 +1459,13 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                     <th className="w-20 py-2 px-2 text-right">
                                         <SortHeader label="Yrs exp" sortKey="years_of_experience" sort={sort} onSort={toggleSort} align="right" />
                                     </th>
+                                    <th className="min-w-[11rem] max-w-[14rem] py-2 px-2 text-left">
+                                        <span className="inline-flex items-center gap-1">
+                                            Notes
+                                            <Info className="h-3.5 w-3.5 text-slate-400" aria-hidden title="Latest candidate note preview" />
+                                        </span>
+                                    </th>
+                                    <th className="w-16 py-2 px-2 text-center">Resume</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -1226,13 +1478,23 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                         isExpanded && screeningQuery.isError && screeningQuery.error
                                             ? getApiError(screeningQuery.error) || 'Failed to load screening QnA.'
                                             : '';
+                                    const isAnyInlineEditing = inlineEditingCell?.id === String(c.id);
                                     return (
                                         <Fragment key={String(c.id)}>
                                             <tr
                                                 key={String(c.id)}
-                                                className="group cursor-pointer border-b border-gray-50 transition hover:bg-purple-50/30"
+                                                className={cn(
+                                                    'group cursor-pointer border-b border-gray-50 transition hover:bg-purple-50/30',
+                                                    isAnyInlineEditing && 'bg-purple-50/50',
+                                                )}
                                                 onClick={() => {
-                                                    if (nid !== null) toggleExpandedCandidate(nid);
+                                                    if (isAnyInlineEditing) return;
+                                                    if (nid !== null) {
+                                                        toggleExpandedCandidate(
+                                                            nid,
+                                                            isExpanded ? expandedDetailTab : 'screening',
+                                                        );
+                                                    }
                                                 }}
                                             >
                                                 <td className="sticky left-0 z-20 bg-white py-2 pl-2 pr-1 align-middle shadow-[6px_0_10px_-10px_rgba(0,0,0,0.35)] group-hover:bg-purple-50">
@@ -1244,7 +1506,10 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                             aria-label={`${isExpanded ? 'Collapse' : 'Expand'} screening QnA for ${c.full_name || 'candidate'}`}
                                                             onClick={(e) => {
                                                                 e.stopPropagation();
-                                                                toggleExpandedCandidate(nid);
+                                                                toggleExpandedCandidate(
+                                                                    nid,
+                                                                    isExpanded ? expandedDetailTab : 'screening',
+                                                                );
                                                             }}
                                                         >
                                                             {isExpanded ? (
@@ -1272,63 +1537,387 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                     <span className="text-gray-300">—</span>
                                                 )}
                                             </td>
-                                            <td className="sticky left-16 z-20 max-w-36 truncate bg-white px-2 py-2 font-medium text-gray-900 group-hover:bg-purple-50" title={c.full_name || ''}>
-                                                <Link
-                                                    href={`/candidates/${String(c.id)}/contact`}
-                                                    className="text-purple-700 hover:underline"
+                                            <td
+                                                className={cn(
+                                                    'sticky left-16 z-20 max-w-36 truncate bg-white px-2 py-2 font-medium text-gray-900 group-hover:bg-purple-50',
+                                                    isAnyInlineEditing && 'bg-purple-50',
+                                                )}
+                                                title={c.full_name || ''}
+                                                onDoubleClick={(e) => {
+                                                    e.stopPropagation();
+                                                    startInlineEdit(c, 'full_name');
+                                                }}
+                                            >
+                                                {isInlineEditingCell(c, 'full_name') && inlineDraft ? (
+                                                    <div className="min-w-0 max-w-full space-y-1" onClick={(e) => e.stopPropagation()}>
+                                                        <input
+                                                            type="text"
+                                                            value={inlineDraft.full_name}
+                                                            onChange={(e) => updateInlineDraft('full_name', e.target.value)}
+                                                            onKeyDown={(e) => void handleInlineKeyDown(e, c)}
+                                                            className={BEST_MATCH_INLINE_INPUT}
+                                                            placeholder="Full name"
+                                                        />
+                                                        {renderInlineEditControls(c, 'full_name')}
+                                                    </div>
+                                                ) : (
+                                                    <Link
+                                                        href={`/candidates/${String(c.id)}/contact`}
+                                                        className="text-purple-700 hover:underline"
                                                         onClick={(e) => e.stopPropagation()}
-                                                >
-                                                    {c.full_name || '—'}
-                                                </Link>
+                                                    >
+                                                        {c.full_name || '—'}
+                                                    </Link>
+                                                )}
                                             </td>
-                                            <td className="truncate px-2 py-2 text-gray-600" title={c.primary_email}>
-                                                {c.primary_email || '—'}
+                                            <td
+                                                className={cn('truncate px-2 py-2 text-gray-600', BEST_MATCH_EDITABLE_CELL)}
+                                                title={c.primary_email}
+                                                onDoubleClick={(e) => {
+                                                    e.stopPropagation();
+                                                    startInlineEdit(c, 'primary_email');
+                                                }}
+                                                onClick={(e) => e.stopPropagation()}
+                                            >
+                                                {isInlineEditingCell(c, 'primary_email') && inlineDraft ? (
+                                                    <div className="min-w-0 max-w-full space-y-1" onClick={(e) => e.stopPropagation()}>
+                                                        <input
+                                                            type="email"
+                                                            value={inlineDraft.primary_email}
+                                                            onChange={(e) => updateInlineDraft('primary_email', e.target.value)}
+                                                            onKeyDown={(e) => void handleInlineKeyDown(e, c)}
+                                                            className={BEST_MATCH_INLINE_INPUT}
+                                                            placeholder="Email"
+                                                        />
+                                                        {renderInlineEditControls(c, 'primary_email')}
+                                                    </div>
+                                                ) : (
+                                                    c.primary_email || '—'
+                                                )}
+                                            </td>
+                                            <td
+                                                className={cn('truncate px-2 py-2 text-gray-600', BEST_MATCH_EDITABLE_CELL)}
+                                                title={c.phone || ''}
+                                                onDoubleClick={(e) => {
+                                                    e.stopPropagation();
+                                                    startInlineEdit(c, 'phone');
+                                                }}
+                                                onClick={(e) => e.stopPropagation()}
+                                            >
+                                                {isInlineEditingCell(c, 'phone') && inlineDraft ? (
+                                                    <div className="min-w-0 max-w-full space-y-1" onClick={(e) => e.stopPropagation()}>
+                                                        <input
+                                                            type="text"
+                                                            value={inlineDraft.phone}
+                                                            onChange={(e) => updateInlineDraft('phone', e.target.value)}
+                                                            onKeyDown={(e) => void handleInlineKeyDown(e, c)}
+                                                            className={BEST_MATCH_INLINE_INPUT}
+                                                            placeholder="Phone"
+                                                        />
+                                                        {renderInlineEditControls(c, 'phone')}
+                                                    </div>
+                                                ) : (
+                                                    c.phone || '—'
+                                                )}
                                             </td>
                                             <td className="sticky left-52 z-20 bg-white px-2 py-2 align-middle shadow-[8px_0_12px_-12px_rgba(0,0,0,0.4)] group-hover:bg-purple-50" onClick={(e) => e.stopPropagation()}>
                                                 <CandidateStatusSelect candidateId={c.id} status={c.status || 'new'} />
                                             </td>
-                                            <td className="truncate px-2 py-2 text-gray-600" title={c.current_title}>
-                                                {c.current_title || '—'}
+                                            <td className="truncate px-2 py-2 text-gray-600">—</td>
+                                            <td
+                                                className={cn('truncate px-2 py-2 text-gray-600', BEST_MATCH_EDITABLE_CELL)}
+                                                title={c.current_title || ''}
+                                                onDoubleClick={(e) => {
+                                                    e.stopPropagation();
+                                                    startInlineEdit(c, 'current_title');
+                                                }}
+                                                onClick={(e) => e.stopPropagation()}
+                                            >
+                                                {isInlineEditingCell(c, 'current_title') && inlineDraft ? (
+                                                    <div className="min-w-0 max-w-full space-y-1" onClick={(e) => e.stopPropagation()}>
+                                                        <input
+                                                            type="text"
+                                                            value={inlineDraft.current_title}
+                                                            onChange={(e) => updateInlineDraft('current_title', e.target.value)}
+                                                            onKeyDown={(e) => void handleInlineKeyDown(e, c)}
+                                                            className={BEST_MATCH_INLINE_INPUT}
+                                                            placeholder="Current title"
+                                                        />
+                                                        {renderInlineEditControls(c, 'current_title')}
+                                                    </div>
+                                                ) : (
+                                                    c.current_title || '—'
+                                                )}
                                             </td>
-                                            <td className="px-2 py-2 text-right text-gray-600" title={displayValue(c.expected_salary ?? c.expected_ctc)}>
-                                                {compactMoney(c.expected_salary ?? c.expected_ctc)}
+                                            <td
+                                                className={cn('px-2 py-2 text-right text-gray-600', BEST_MATCH_EDITABLE_CELL)}
+                                                title={displayValue(c.expected_salary ?? c.expected_ctc)}
+                                                onDoubleClick={(e) => {
+                                                    e.stopPropagation();
+                                                    startInlineEdit(c, 'expected_ctc');
+                                                }}
+                                                onClick={(e) => e.stopPropagation()}
+                                            >
+                                                {isInlineEditingCell(c, 'expected_ctc') && inlineDraft ? (
+                                                    <div className="min-w-0 max-w-full space-y-1" onClick={(e) => e.stopPropagation()}>
+                                                        <input
+                                                            type="number"
+                                                            min={0}
+                                                            value={inlineDraft.expected_ctc}
+                                                            onChange={(e) => updateInlineDraft('expected_ctc', e.target.value)}
+                                                            onKeyDown={(e) => void handleInlineKeyDown(e, c)}
+                                                            className={BEST_MATCH_INLINE_INPUT}
+                                                            placeholder="Expected salary"
+                                                        />
+                                                        {renderInlineEditControls(c, 'expected_ctc')}
+                                                    </div>
+                                                ) : (
+                                                    compactMoney(c.expected_salary ?? c.expected_ctc)
+                                                )}
                                             </td>
-                                            <td className="px-2 py-2 text-gray-600" title={displayValue(c.expected_joining_date ?? c.expected_joining)}>
-                                                {formatDate(c.expected_joining_date ?? c.expected_joining)}
+                                            <td
+                                                className={cn('px-2 py-2 text-gray-600', BEST_MATCH_EDITABLE_CELL)}
+                                                title={displayValue(c.expected_joining_date ?? c.expected_joining)}
+                                                onDoubleClick={(e) => {
+                                                    e.stopPropagation();
+                                                    startInlineEdit(c, 'expected_joining');
+                                                }}
+                                                onClick={(e) => e.stopPropagation()}
+                                            >
+                                                {isInlineEditingCell(c, 'expected_joining') && inlineDraft ? (
+                                                    <div className="min-w-0 max-w-full space-y-1" onClick={(e) => e.stopPropagation()}>
+                                                        <input
+                                                            type="date"
+                                                            value={inlineDraft.expected_joining}
+                                                            onChange={(e) => updateInlineDraft('expected_joining', e.target.value)}
+                                                            onKeyDown={(e) => void handleInlineKeyDown(e, c)}
+                                                            className={BEST_MATCH_INLINE_INPUT}
+                                                        />
+                                                        {renderInlineEditControls(c, 'expected_joining')}
+                                                    </div>
+                                                ) : (
+                                                    formatDate(c.expected_joining_date ?? c.expected_joining)
+                                                )}
                                             </td>
-                                            <td className="px-2 py-2 text-right text-gray-600" title={displayValue(c.current_ctc)}>
-                                                {compactMoney(c.current_ctc)}
+                                            <td
+                                                className={cn('px-2 py-2 text-right text-gray-600', BEST_MATCH_EDITABLE_CELL)}
+                                                title={displayValue(c.current_ctc)}
+                                                onDoubleClick={(e) => {
+                                                    e.stopPropagation();
+                                                    startInlineEdit(c, 'current_ctc');
+                                                }}
+                                                onClick={(e) => e.stopPropagation()}
+                                            >
+                                                {isInlineEditingCell(c, 'current_ctc') && inlineDraft ? (
+                                                    <div className="min-w-0 max-w-full space-y-1" onClick={(e) => e.stopPropagation()}>
+                                                        <input
+                                                            type="number"
+                                                            min={0}
+                                                            value={inlineDraft.current_ctc}
+                                                            onChange={(e) => updateInlineDraft('current_ctc', e.target.value)}
+                                                            onKeyDown={(e) => void handleInlineKeyDown(e, c)}
+                                                            className={BEST_MATCH_INLINE_INPUT}
+                                                            placeholder="Current CTC"
+                                                        />
+                                                        {renderInlineEditControls(c, 'current_ctc')}
+                                                    </div>
+                                                ) : (
+                                                    compactMoney(c.current_ctc)
+                                                )}
                                             </td>
-                                            <td className="truncate px-2 py-2 text-gray-600" title={c.notice_period || ''}>
-                                                {c.notice_period || '—'}
+                                            <td
+                                                className={cn('truncate px-2 py-2 text-gray-600', BEST_MATCH_EDITABLE_CELL)}
+                                                title={c.notice_period || ''}
+                                                onDoubleClick={(e) => {
+                                                    e.stopPropagation();
+                                                    startInlineEdit(c, 'notice_period');
+                                                }}
+                                                onClick={(e) => e.stopPropagation()}
+                                            >
+                                                {isInlineEditingCell(c, 'notice_period') && inlineDraft ? (
+                                                    <div className="min-w-0 max-w-full space-y-1" onClick={(e) => e.stopPropagation()}>
+                                                        <input
+                                                            type="text"
+                                                            value={inlineDraft.notice_period}
+                                                            onChange={(e) => updateInlineDraft('notice_period', e.target.value)}
+                                                            onKeyDown={(e) => void handleInlineKeyDown(e, c)}
+                                                            className={BEST_MATCH_INLINE_INPUT}
+                                                            placeholder="Notice period"
+                                                        />
+                                                        {renderInlineEditControls(c, 'notice_period')}
+                                                    </div>
+                                                ) : (
+                                                    c.notice_period || '—'
+                                                )}
                                             </td>
-                                            <td className="truncate px-2 py-2 text-gray-600" title={c.current_designation || ''}>
-                                                {c.current_designation || '—'}
+                                            <td
+                                                className={cn('truncate px-2 py-2 text-gray-600', BEST_MATCH_EDITABLE_CELL)}
+                                                title={c.current_designation || ''}
+                                                onDoubleClick={(e) => {
+                                                    e.stopPropagation();
+                                                    startInlineEdit(c, 'current_designation');
+                                                }}
+                                                onClick={(e) => e.stopPropagation()}
+                                            >
+                                                {isInlineEditingCell(c, 'current_designation') && inlineDraft ? (
+                                                    <div className="min-w-0 max-w-full space-y-1" onClick={(e) => e.stopPropagation()}>
+                                                        <input
+                                                            type="text"
+                                                            value={inlineDraft.current_designation}
+                                                            onChange={(e) => updateInlineDraft('current_designation', e.target.value)}
+                                                            onKeyDown={(e) => void handleInlineKeyDown(e, c)}
+                                                            className={BEST_MATCH_INLINE_INPUT}
+                                                            placeholder="Current designation"
+                                                        />
+                                                        {renderInlineEditControls(c, 'current_designation')}
+                                                    </div>
+                                                ) : (
+                                                    c.current_designation || '—'
+                                                )}
                                             </td>
-                                            <td className="truncate px-2 py-2 text-gray-600" title={c.current_location || ''}>
-                                                {c.current_location || '—'}
+                                            <td
+                                                className={cn('truncate px-2 py-2 text-gray-600', BEST_MATCH_EDITABLE_CELL)}
+                                                title={c.current_location || ''}
+                                                onDoubleClick={(e) => {
+                                                    e.stopPropagation();
+                                                    startInlineEdit(c, 'current_location');
+                                                }}
+                                                onClick={(e) => e.stopPropagation()}
+                                            >
+                                                {isInlineEditingCell(c, 'current_location') && inlineDraft ? (
+                                                    <div className="min-w-0 max-w-full space-y-1" onClick={(e) => e.stopPropagation()}>
+                                                        <input
+                                                            type="text"
+                                                            value={inlineDraft.current_location}
+                                                            onChange={(e) => updateInlineDraft('current_location', e.target.value)}
+                                                            onKeyDown={(e) => void handleInlineKeyDown(e, c)}
+                                                            className={BEST_MATCH_INLINE_INPUT}
+                                                            placeholder="Location"
+                                                        />
+                                                        {renderInlineEditControls(c, 'current_location')}
+                                                    </div>
+                                                ) : (
+                                                    c.current_location || '—'
+                                                )}
                                             </td>
-                                            <td className="px-2 py-2 text-right text-gray-600">
-                                                {c.years_of_experience != null ? String(c.years_of_experience) : '—'}
+                                            <td
+                                                className={cn('px-2 py-2 text-right text-gray-600', BEST_MATCH_EDITABLE_CELL)}
+                                                onDoubleClick={(e) => {
+                                                    e.stopPropagation();
+                                                    startInlineEdit(c, 'years_of_experience');
+                                                }}
+                                                onClick={(e) => e.stopPropagation()}
+                                            >
+                                                {isInlineEditingCell(c, 'years_of_experience') && inlineDraft ? (
+                                                    <div className="min-w-0 max-w-full space-y-1" onClick={(e) => e.stopPropagation()}>
+                                                        <input
+                                                            type="number"
+                                                            min={0}
+                                                            step={0.5}
+                                                            value={inlineDraft.years_of_experience}
+                                                            onChange={(e) => updateInlineDraft('years_of_experience', e.target.value)}
+                                                            onKeyDown={(e) => void handleInlineKeyDown(e, c)}
+                                                            className={BEST_MATCH_INLINE_INPUT}
+                                                            placeholder="Years"
+                                                        />
+                                                        {renderInlineEditControls(c, 'years_of_experience')}
+                                                    </div>
+                                                ) : (
+                                                    c.years_of_experience != null ? String(c.years_of_experience) : '—'
+                                                )}
+                                            </td>
+                                            <td
+                                                className="max-w-[14rem] bg-slate-50/40 px-2 py-2.5 align-top"
+                                                onClick={(e) => e.stopPropagation()}
+                                            >
+                                                <BestMatchNotesCell
+                                                    candidateId={c.id}
+                                                    candidateName={c.full_name}
+                                                    isNotesExpanded={isExpanded && expandedDetailTab === 'notes'}
+                                                    onOpenNotes={
+                                                        nid !== null
+                                                            ? () => toggleExpandedCandidate(nid, 'notes')
+                                                            : undefined
+                                                    }
+                                                />
+                                            </td>
+                                            <td className="px-2 py-2 text-center" onClick={(e) => e.stopPropagation()}>
+                                                {c.resume?.trim() ? (
+                                                    <button
+                                                        type="button"
+                                                        title="Open resume"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            openSavedDocumentInNewTab(resolveMediaUrl(c.resume));
+                                                        }}
+                                                        className="inline-flex items-center justify-center rounded-lg p-1.5 text-purple-600 hover:bg-purple-50 transition-colors"
+                                                    >
+                                                        <FileText className="h-4 w-4" aria-hidden />
+                                                    </button>
+                                                ) : (
+                                                    <span className="text-gray-300">—</span>
+                                                )}
                                             </td>
                                         </tr>
                                             {isExpanded && (
                                                 <tr key={`${String(c.id)}-screening`} className="border-b border-purple-100 bg-purple-50/20">
-                                                    <td colSpan={13} className="px-2 py-3 sm:px-4">
-                                                        <CandidateScreeningPanel
-                                                            row={activeDraft}
-                                                            loading={screeningQuery.isLoading || (screeningQuery.isFetching && !activeDraft)}
-                                                            error={panelError}
-                                                            stageChoices={stageChoicesQuery.data ?? []}
-                                                            saving={savingCandidateId === nid}
-                                                            saveError={panelSaveError}
-                                                            saveMessage={panelSaveMessage}
-                                                            onDetailChange={updateExpandedDetail}
-                                                            onQuestionChange={updateExpandedQuestion}
-                                                            onAddQuestion={addExpandedQuestion}
-                                                            onRemoveQuestion={removeExpandedQuestion}
-                                                            onSave={() => void saveExpandedScreening()}
-                                                        />
+                                                    <td colSpan={17} className="px-2 py-3 sm:px-4">
+                                                        <div className="mb-3 inline-flex rounded-lg border border-purple-100 bg-white p-1 shadow-sm">
+                                                            <button
+                                                                type="button"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    if (nid !== null) toggleExpandedCandidate(nid, 'screening');
+                                                                }}
+                                                                className={cn(
+                                                                    'rounded-md px-3 py-1.5 text-[11px] font-semibold transition',
+                                                                    expandedDetailTab === 'screening'
+                                                                        ? 'bg-purple-600 text-white shadow-sm'
+                                                                        : 'text-gray-600 hover:bg-purple-50 hover:text-purple-700',
+                                                                )}
+                                                            >
+                                                                Screening
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    if (nid !== null) toggleExpandedCandidate(nid, 'notes');
+                                                                }}
+                                                                className={cn(
+                                                                    'rounded-md px-3 py-1.5 text-[11px] font-semibold transition',
+                                                                    expandedDetailTab === 'notes'
+                                                                        ? 'bg-purple-600 text-white shadow-sm'
+                                                                        : 'text-gray-600 hover:bg-purple-50 hover:text-purple-700',
+                                                                )}
+                                                            >
+                                                                Notes
+                                                            </button>
+                                                        </div>
+                                                        {expandedDetailTab === 'screening' ? (
+                                                            <CandidateScreeningPanel
+                                                                row={activeDraft}
+                                                                loading={screeningQuery.isLoading || (screeningQuery.isFetching && !activeDraft)}
+                                                                error={panelError}
+                                                                stageChoices={stageChoicesQuery.data ?? []}
+                                                                saving={savingCandidateId === nid}
+                                                                saveError={panelSaveError}
+                                                                saveMessage={panelSaveMessage}
+                                                                onDetailChange={updateExpandedDetail}
+                                                                onQuestionChange={updateExpandedQuestion}
+                                                                onAddQuestion={addExpandedQuestion}
+                                                                onRemoveQuestion={removeExpandedQuestion}
+                                                                onSave={() => void saveExpandedScreening()}
+                                                            />
+                                                        ) : (
+                                                            <div className="overflow-hidden rounded-xl border border-purple-100 bg-white p-4 shadow-sm">
+                                                                <CandidateNotesPanel
+                                                                    candidateId={c.id}
+                                                                    compact
+                                                                    textareaId={`best-match-notes-${String(c.id)}`}
+                                                                />
+                                                            </div>
+                                                        )}
                                                     </td>
                                                 </tr>
                                             )}

@@ -173,6 +173,9 @@ type InlineCandidateDraft = {
     source: string;
     years_of_experience: string;
     expected_joining: string;
+    expected_ctc: string;
+    current_ctc: string;
+    notice_period: string;
 };
 
 type InlineEditableField =
@@ -188,7 +191,10 @@ type InlineEditableField =
     | 'preferred_location'
     | 'source'
     | 'years_of_experience'
-    | 'expected_joining';
+    | 'expected_joining'
+    | 'expected_ctc'
+    | 'current_ctc'
+    | 'notice_period';
 
 function buildInlineCandidateDraft(candidate: Candidate): InlineCandidateDraft {
     return {
@@ -208,6 +214,15 @@ function buildInlineCandidateDraft(candidate: Candidate): InlineCandidateDraft {
                 ? String(candidate.years_of_experience)
                 : '',
         expected_joining: toDateInputValue(candidate.expected_joining ?? undefined),
+        expected_ctc:
+            candidate.expected_ctc != null && candidate.expected_ctc !== undefined
+                ? String(candidate.expected_ctc)
+                : '',
+        current_ctc:
+            candidate.current_ctc != null && candidate.current_ctc !== undefined
+                ? String(candidate.current_ctc)
+                : '',
+        notice_period: candidate.notice_period || '',
     };
 }
 
@@ -408,6 +423,19 @@ function CandidatesPageInner() {
                     payload.expected_joining = inlineDraft.expected_joining.trim()
                         ? inlineDraft.expected_joining.trim().slice(0, 10)
                         : null;
+                    break;
+                case 'expected_ctc':
+                    payload.expected_ctc = inlineDraft.expected_ctc.trim()
+                        ? Number(inlineDraft.expected_ctc)
+                        : undefined;
+                    break;
+                case 'current_ctc':
+                    payload.current_ctc = inlineDraft.current_ctc.trim()
+                        ? Number(inlineDraft.current_ctc)
+                        : undefined;
+                    break;
+                case 'notice_period':
+                    payload.notice_period = inlineDraft.notice_period.trim();
                     break;
             }
 
@@ -1331,16 +1359,84 @@ function CandidatesPageInner() {
                                                     {summarizeListItems(candidate.tags).text}
                                                 </td>
                                                 {/* Notice */}
-                                                <td className={`${CP} text-[11px] text-gray-600 max-w-[100px] truncate`} onClick={(e) => e.stopPropagation()} title={candidate.notice_period || undefined}>
-                                                    {candidate.notice_period || <span className="text-gray-300">—</span>}
+                                                <td
+                                                    className={cn(CP, EDITABLE_CELL, 'text-[11px] text-gray-600 max-w-[100px] truncate')}
+                                                    onDoubleClick={(e) => {
+                                                        e.stopPropagation();
+                                                        startInlineEdit(candidate, 'notice_period');
+                                                    }}
+                                                    title="Double-click to edit"
+                                                    onClick={(e) => e.stopPropagation()}
+                                                >
+                                                    {isInlineEditingCell(candidate, 'notice_period') && inlineDraft ? (
+                                                        <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                                                            <input
+                                                                type="text"
+                                                                value={inlineDraft.notice_period}
+                                                                onChange={(e) => updateInlineDraft('notice_period', e.target.value)}
+                                                                onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
+                                                                className={INLINE_INPUT}
+                                                                placeholder="Notice period"
+                                                            />
+                                                            {renderInlineEditControls(candidate, 'notice_period')}
+                                                        </div>
+                                                    ) : (
+                                                        candidate.notice_period || <span className="text-gray-300">—</span>
+                                                    )}
                                                 </td>
                                                 {/* Current CTC */}
-                                                <td className={`${CP} text-[11px] text-gray-600 tabular-nums`} onClick={(e) => e.stopPropagation()}>
-                                                    {formatTableCtc(candidate.current_ctc)}
+                                                <td
+                                                    className={cn(CP, EDITABLE_CELL, 'text-[11px] text-gray-600 tabular-nums')}
+                                                    onDoubleClick={(e) => {
+                                                        e.stopPropagation();
+                                                        startInlineEdit(candidate, 'current_ctc');
+                                                    }}
+                                                    title="Double-click to edit"
+                                                    onClick={(e) => e.stopPropagation()}
+                                                >
+                                                    {isInlineEditingCell(candidate, 'current_ctc') && inlineDraft ? (
+                                                        <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                                                            <input
+                                                                type="number"
+                                                                min={0}
+                                                                value={inlineDraft.current_ctc}
+                                                                onChange={(e) => updateInlineDraft('current_ctc', e.target.value)}
+                                                                onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
+                                                                className={INLINE_INPUT}
+                                                                placeholder="Current CTC"
+                                                            />
+                                                            {renderInlineEditControls(candidate, 'current_ctc')}
+                                                        </div>
+                                                    ) : (
+                                                        formatTableCtc(candidate.current_ctc)
+                                                    )}
                                                 </td>
                                                 {/* Expected CTC */}
-                                                <td className={`${CP} text-[11px] text-gray-600 tabular-nums`} onClick={(e) => e.stopPropagation()}>
-                                                    {formatTableCtc(candidate.expected_ctc)}
+                                                <td
+                                                    className={cn(CP, EDITABLE_CELL, 'text-[11px] text-gray-600 tabular-nums')}
+                                                    onDoubleClick={(e) => {
+                                                        e.stopPropagation();
+                                                        startInlineEdit(candidate, 'expected_ctc');
+                                                    }}
+                                                    title="Double-click to edit"
+                                                    onClick={(e) => e.stopPropagation()}
+                                                >
+                                                    {isInlineEditingCell(candidate, 'expected_ctc') && inlineDraft ? (
+                                                        <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                                                            <input
+                                                                type="number"
+                                                                min={0}
+                                                                value={inlineDraft.expected_ctc}
+                                                                onChange={(e) => updateInlineDraft('expected_ctc', e.target.value)}
+                                                                onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
+                                                                className={INLINE_INPUT}
+                                                                placeholder="Expected CTC"
+                                                            />
+                                                            {renderInlineEditControls(candidate, 'expected_ctc')}
+                                                        </div>
+                                                    ) : (
+                                                        formatTableCtc(candidate.expected_ctc)
+                                                    )}
                                                 </td>
                                                 {/* Expected joining */}
                                                 <td

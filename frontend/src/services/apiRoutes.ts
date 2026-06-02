@@ -33,6 +33,13 @@ export const API_ROUTES = {
         parseResumesBulk: '/candidates/candidates/bulk-parse-resume/',
         /** POST JSON: { candidate_ids: number[] } — complete resume bulk upload (draft → completed). */
         resumeBulkUpload: '/candidates/candidates/resume-bulk-upload/',
+        emails: (id: string | number) => `/candidates/candidates/${id}/emails/`,
+        emailThreads: (id: string | number) => `/candidates/candidates/${id}/email-threads/`,
+        sendEmail: (id: string | number) => `/candidates/candidates/${id}/send-email/`,
+    },
+    emails: {
+        threadMessages: (threadId: string | number) => `/emails/threads/${threadId}/messages/`,
+        threadReply: (threadId: string | number) => `/emails/threads/${threadId}/reply/`,
     },
     notes: {
         list: '/notes/notes/',

@@ -304,9 +304,29 @@ LINKEDIN_USERINFO_URL = env("LINKEDIN_USERINFO_URL")
 # ------------------------------------------------------------------------------
 # Microsoft / Azure
 # ------------------------------------------------------------------------------
-AZURE_CLIENT_ID = env("AZURE_CLIENT_ID")
-AZURE_TENANT_ID = env("AZURE_TENANT_ID", default="consumers")
-AZURE_AUTHORITY = f"https://login.microsoftonline.com/{AZURE_TENANT_ID}"
+AZURE_CLIENT_ID = env("AZURE_CLIENT_ID", default="")
+AZURE_CLIENT_SECRET = env("AZURE_CLIENT_SECRET", default="")
+AZURE_TENANT_ID = env("AZURE_TENANT_ID", default="")
+AZURE_AUTHORITY = f"https://login.microsoftonline.com/{AZURE_TENANT_ID}" if AZURE_TENANT_ID else ""
+OUTLOOK_MAILBOX = env("OUTLOOK_MAILBOX", default="")
+DEFAULT_SYNC_MAX_PAGES = env.int("DEFAULT_SYNC_MAX_PAGES", default=5)
+MAX_EMAIL_BODY_LENGTH = env.int("MAX_EMAIL_BODY_LENGTH", default=50_000)
+# Outlook incremental sync (Phase 1)
+OUTLOOK_PAGE_SIZE = env.int("OUTLOOK_PAGE_SIZE", default=25)
+OUTLOOK_MAX_PAGES_PER_SYNC = env.int("OUTLOOK_MAX_PAGES_PER_SYNC", default=2)
+SYNC_BODY_SNIPPET_LENGTH = env.int("SYNC_BODY_SNIPPET_LENGTH", default=2_000)
+BULK_CREATE_BATCH_SIZE = env.int("BULK_CREATE_BATCH_SIZE", default=100)
+GRAPH_MESSAGE_PAGE_SIZE = env.int("GRAPH_MESSAGE_PAGE_SIZE", default=50)
+GMAIL_MESSAGE_PAGE_SIZE = env.int("GMAIL_MESSAGE_PAGE_SIZE", default=50)
+# Candidate email threading / folder defaults (env-driven — no hardcoded folder names in code)
+OUTLOOK_INBOX_FOLDER = env.str("OUTLOOK_INBOX_FOLDER", default="Inbox")
+OUTLOOK_SENT_FOLDER = env.str("OUTLOOK_SENT_FOLDER", default="SentItems")
+OUTLOOK_COMPANY_SENDER_LABEL = env.str("OUTLOOK_COMPANY_SENDER_LABEL", default="")
+EMAIL_SYNC_BACKFILL_CHUNK_SIZE = env.int("EMAIL_SYNC_BACKFILL_CHUNK_SIZE", default=50)
+CANDIDATE_MATCH_LINKEDIN_JSON_EMAIL_KEYS = env.list(
+    "CANDIDATE_MATCH_LINKEDIN_JSON_EMAIL_KEYS",
+    default=["email", "email_address", "work_email", "personal_email"],
+)
 
 # ------------------------------------------------------------------------------
 # Frontend (for OAuth redirects)

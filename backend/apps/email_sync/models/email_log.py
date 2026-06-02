@@ -40,8 +40,54 @@ class EmailLog(BaseModel):
         related_name="managed_emails",
         help_text="Recruiter who acted on this email.",
     )
+    candidate = models.ForeignKey(
+        "candidates.Candidate",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="email_logs",
+        help_text="Matched candidate from participant emails at sync time.",
+    )
+    mailbox = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        db_index=True,
+        help_text="Source mailbox UPN (OUTLOOK_MAILBOX today; multi-mailbox later).",
+    )
+    thread = models.ForeignKey(
+        "email_sync.ConversationThread",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="messages",
+        help_text="Conversation thread this message belongs to.",
+    )
 
-    message_id = models.CharField(max_length=255, unique=True, help_text="Unique Message-ID from the email headers.")
+    message_id = models.CharField(
+        max_length=255,
+        unique=True,
+        help_text="Provider message id (Microsoft Graph id for Outlook).",
+    )
+    internet_message_id = models.CharField(
+        max_length=512,
+        blank=True,
+        default="",
+        db_index=True,
+        help_text="RFC Message-ID header value (reply threading anchor).",
+    )
+    in_reply_to = models.CharField(max_length=512, blank=True, default="")
+    references = models.TextField(blank=True, default="")
+    conversation_id = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        db_index=True,
+        help_text="Provider conversation id hint (Outlook); not sole grouper.",
+    )
+    is_read = models.BooleanField(default=False)
+    sync_version = models.PositiveIntegerField(default=0)
+    metadata = models.JSONField(default=dict, blank=True)
     direction  = models.CharField(
         max_length=10,
         choices=DirectionChoice.choices,
@@ -91,6 +137,9 @@ class EmailLog(BaseModel):
         db_table = "email_logs"
         indexes  = [
             models.Index(fields=["lead", "sent_at"]),
+            models.Index(fields=["candidate", "-sent_at"], name="email_logs_candidate_sent_idx"),
+            models.Index(fields=["mailbox", "sent_at"], name="email_logs_mailbox_sent_idx"),
+            models.Index(fields=["thread", "sent_at"], name="email_logs_thread_sent_idx"),
             models.Index(fields=["email_status"]),
             models.Index(fields=["message_id"]),
             models.Index(fields=["sender", "sent_at"]),

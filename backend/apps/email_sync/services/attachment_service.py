@@ -5,15 +5,83 @@ Parses CSV/Excel files from emails and saves rows to LinkedInRawData.
 """
 import io
 import logging
+import os
+from typing import Callable, Iterable, Optional
+
 import pandas as pd
-from typing import Optional
+
+from apps.email_sync.constants import LINKEDIN_ATTACHMENT_EXTENSIONS
 from apps.email_sync.models import LinkedInRawData
+from core.s3_helper import ALLOWED_ATTACHMENT_TYPES, mark_attachment_uploaded, upload_attachment_to_s3
 
 logger = logging.getLogger(__name__)
 
+
+def _normalize_extension(filename: str) -> str:
+    ext = os.path.splitext(filename)[1].lower()
+    if ext and not ext.startswith("."):
+        ext = f".{ext}"
+    return ext
+
+
 class AttachmentParserService:
-    
-    SUPPORTED_FORMATS = {'.csv', '.xls', '.xlsx'}
+    SUPPORTED_FORMATS = LINKEDIN_ATTACHMENT_EXTENSIONS
+
+    @staticmethod
+    def process_email_attachment_bytes(
+        email_log,
+        att_id,
+        name: str,
+        file_bytes: bytes,
+        *,
+        provider_label: str,
+    ) -> None:
+        """Upload allowed attachments via s3_helper, then parse LinkedIn exports."""
+        ext = _normalize_extension(name)
+        if ext not in ALLOWED_ATTACHMENT_TYPES:
+            return
+
+        s3_url = upload_attachment_to_s3(file_bytes, name)
+        if s3_url:
+            mark_attachment_uploaded(email_log, att_id, s3_url)
+
+        if ext in LINKEDIN_ATTACHMENT_EXTENSIONS:
+            try:
+                AttachmentParserService.process_linkedin_attachment(email_log, file_bytes, name)
+            except Exception as exc:
+                logger.exception("[%s] LinkedIn parse failed for %s: %s", provider_label, name, exc)
+
+    @staticmethod
+    def process_email_attachment_items(
+        email_log,
+        items: Iterable[dict],
+        *,
+        provider_label: str,
+        get_bytes: Callable[[dict], bytes | None],
+    ) -> None:
+        """Provider-agnostic loop: fetch bytes, then upload/parse each attachment."""
+        for item in items:
+            att_id = item.get("id")
+            name = item.get("name") or "unnamed"
+            try:
+                file_bytes = get_bytes(item)
+            except Exception as exc:
+                logger.exception("[%s] Failed to fetch attachment %s: %s", provider_label, name, exc)
+                continue
+
+            if not file_bytes:
+                continue
+
+            try:
+                AttachmentParserService.process_email_attachment_bytes(
+                    email_log,
+                    att_id,
+                    name,
+                    file_bytes,
+                    provider_label=provider_label,
+                )
+            except Exception as exc:
+                logger.exception("[%s] Failed to process attachment %s: %s", provider_label, name, exc)
 
     @staticmethod
     def process_linkedin_attachment(
