@@ -40,6 +40,10 @@ class Session(models.Model):
     class Meta:
         db_table = "Session"
         ordering = ["-start_time"]
+        indexes = [
+            models.Index(fields=["user", "-start_time"], name="session_user_start_idx"),
+            models.Index(fields=["user", "end_time"], name="session_user_end_idx"),
+        ]
 
     # ------------------------------------------------------------------
     # Properties

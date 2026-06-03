@@ -53,6 +53,11 @@ class Note(BaseModel):
                 name="ck_notes_exactly_one_target",
             ),
         ]
+        indexes = [
+            models.Index(fields=["user", "-created_at"], name="note_user_created_idx"),
+            models.Index(fields=["lead", "-created_at"], name="note_lead_created_idx"),
+            models.Index(fields=["candidate", "-created_at"], name="note_cand_created_idx"),
+        ]
 
     def __str__(self) -> str:
         target = f"Lead #{self.lead_id}" if self.lead_id else f"Candidate #{self.candidate_id}"

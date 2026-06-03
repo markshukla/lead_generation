@@ -173,6 +173,7 @@ class Lead(BaseModel):
             models.Index(fields=["company_domain"]),
             models.Index(fields=["company_name"]),
             models.Index(fields=["email"]),
+            models.Index(fields=["owner", "-created_at"], name="lead_owner_created_idx"),
         ]
 
     # ---------------------------------------------------------------------

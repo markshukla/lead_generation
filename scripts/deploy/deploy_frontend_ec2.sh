@@ -5,7 +5,7 @@ set -euo pipefail
 # Load shared deploy env file (monorepo backend folder)
 # =========================================
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ENV_FILE="${DEPLOY_ENV_FILE:-$(cd "${SCRIPT_DIR}/../backend" && pwd)/.env.prod}"
+ENV_FILE="${DEPLOY_ENV_FILE:-$(cd "${SCRIPT_DIR}/../../backend" && pwd)/.env.prod}"
 [ -f "$ENV_FILE" ] || { echo "❌ $ENV_FILE not found"; exit 1; }
 
 set -a
@@ -22,7 +22,7 @@ BACKEND_PORT="${BACKEND_PORT:-8000}"
 FRONTEND_SERVICE_NAME="${FRONTEND_SERVICE_NAME:-lead_generation-frontend}"
 FRONTEND_NGINX_SITE_NAME="${FRONTEND_NGINX_SITE_NAME:-${NGINX_SITE_NAME:-lead_generation}}"
 FRONTEND_NGINX_SERVER_NAME="${FRONTEND_NGINX_SERVER_NAME:-${NGINX_SERVER_NAME:-_}}"
-FRONTEND_ENV_FILE_LOCAL="${FRONTEND_ENV_FILE_LOCAL:-$(cd "${SCRIPT_DIR}/../frontend" && pwd)/.env.production}"
+FRONTEND_ENV_FILE_LOCAL="${FRONTEND_ENV_FILE_LOCAL:-$(cd "${SCRIPT_DIR}/../../frontend" && pwd)/.env.production}"
 REMOTE_FRONTEND_ENV_FILE="${REMOTE_FRONTEND_ENV_FILE:-$REMOTE_FRONTEND_DIR/.env.production}"
 HEALTHCHECK_URL="${FRONTEND_HEALTHCHECK_URL:-http://127.0.0.1:${FRONTEND_PORT}/}"
 DISPLAY_HOST="$TARGET_HOST"

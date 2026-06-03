@@ -75,6 +75,14 @@ class CandidateJobCorelation(BaseModel):
                 fields=["candidate", "stage"],
                 name="cjd_cand_stage_idx",
             ),
+            models.Index(
+                fields=["candidate", "source"],
+                name="cjd_cand_source_idx",
+            ),
+            models.Index(
+                fields=["lead", "stage"],
+                name="cjd_lead_stage_idx",
+            ),
         ]
         verbose_name = "Candidate job link"
         verbose_name_plural = "Candidate job links"

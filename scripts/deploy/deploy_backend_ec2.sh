@@ -5,7 +5,7 @@ set -euo pipefail
 # Load deploy env file (monorepo backend folder)
 # =========================================
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ENV_FILE="${DEPLOY_ENV_FILE:-$(cd "${SCRIPT_DIR}/../backend" && pwd)/.env.prod}"
+ENV_FILE="${DEPLOY_ENV_FILE:-$(cd "${SCRIPT_DIR}/../../backend" && pwd)/.env.prod}"
 [ -f "$ENV_FILE" ] || { echo "❌ $ENV_FILE not found"; exit 1; }
 
 set -a

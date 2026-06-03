@@ -136,6 +136,7 @@ class EmailLog(BaseModel):
     class Meta:
         db_table = "email_logs"
         indexes  = [
+            models.Index(fields=["user", "-sent_at"], name="email_logs_user_sent_idx"),
             models.Index(fields=["lead", "sent_at"]),
             models.Index(fields=["candidate", "-sent_at"], name="email_logs_candidate_sent_idx"),
             models.Index(fields=["mailbox", "sent_at"], name="email_logs_mailbox_sent_idx"),

@@ -99,6 +99,10 @@ class JobDescription(BaseModel):
     class Meta:
         db_table       = "job_descriptions"
         unique_together = [("lead", "client_job_id")]
+        indexes = [
+            models.Index(fields=["lead", "-created_at"], name="job_lead_created_idx"),
+            models.Index(fields=["lead", "status"], name="job_lead_status_idx"),
+        ]
 
     def __str__(self) -> str:
         return self.client_job_designation or self.industry_designation or "Job"

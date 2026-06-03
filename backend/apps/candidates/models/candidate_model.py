@@ -146,6 +146,12 @@ class Candidate(BaseModel):
             ),
         ]
         indexes = [
+            models.Index(fields=["user", "-created_at"], name="candidate_user_created_idx"),
+            models.Index(
+                fields=["-created_at"],
+                condition=Q(is_active=True),
+                name="candidate_active_created_idx",
+            ),
             models.Index(fields=["status", "user"]),
             models.Index(fields=["linkedin_url"]),
             models.Index(fields=["years_of_experience"], name="candidate_yoe_idx"),

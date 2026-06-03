@@ -49,6 +49,9 @@ class Role(BaseModel):
         db_table        = "company_roles"
         verbose_name    = _("Role")
         verbose_name_plural = _("Roles")
+        indexes = [
+            models.Index(fields=["company", "is_active"], name="role_company_active_idx"),
+        ]
         constraints = [
             # Custom roles: unique name per company
             models.UniqueConstraint(

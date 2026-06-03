@@ -53,6 +53,10 @@ class ConversationThread(BaseModel):
         ]
         indexes = [
             models.Index(fields=["candidate", "-last_message_at"], name="conv_thread_cand_last_idx"),
+            models.Index(
+                fields=["candidate", "mailbox", "-last_message_at"],
+                name="conv_thread_cand_mbox_last_idx",
+            ),
             models.Index(fields=["mailbox", "-last_message_at"], name="conv_thread_mbox_last_idx"),
         ]
 
