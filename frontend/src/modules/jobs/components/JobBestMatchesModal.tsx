@@ -10,7 +10,7 @@ import {
     type CreateCandidatePayload,
 } from '@/modules/candidates/services/candidateService';
 import { toDateInputValue } from '@/modules/candidates/candidateFormUtils';
-import { openSavedDocumentInNewTab, resolveMediaUrl } from '@/modules/candidates/utils/documentPreview';
+import { DocumentOpenButton } from '@/modules/candidates/components/DocumentOpenButton';
 import { usePatchCandidate } from '@/modules/candidates/hooks/usePatchCandidate';
 import { cn } from '@/lib/utils';
 import type { Job } from '@/modules/jobs/services/jobsService';
@@ -1844,21 +1844,9 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                 />
                                             </td>
                                             <td className="px-2 py-2 text-center" onClick={(e) => e.stopPropagation()}>
-                                                {c.resume?.trim() ? (
-                                                    <button
-                                                        type="button"
-                                                        title="Open resume"
-                                                        onClick={(e) => {
-                                                            e.stopPropagation();
-                                                            openSavedDocumentInNewTab(resolveMediaUrl(c.resume));
-                                                        }}
-                                                        className="inline-flex items-center justify-center rounded-lg p-1.5 text-purple-600 hover:bg-purple-50 transition-colors"
-                                                    >
-                                                        <FileText className="h-4 w-4" aria-hidden />
-                                                    </button>
-                                                ) : (
-                                                    <span className="text-gray-300">—</span>
-                                                )}
+                                                <DocumentOpenButton href={c.resume} title="Open resume">
+                                                    <FileText className="h-4 w-4" aria-hidden />
+                                                </DocumentOpenButton>
                                             </td>
                                         </tr>
                                             {isExpanded && (

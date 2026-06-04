@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, Suspense, useCallback, useMemo, type ReactNode } from 'react';
+import { useState, useEffect, Suspense, useCallback, useMemo } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
     Search, Filter, Download, Eye, FileEdit, Trash2, Mail, Check,
@@ -35,7 +35,7 @@ import {
 } from '@/modules/candidates/validation/candidateValidation';
 import { cn } from '@/lib/utils';
 import { AddCandidateModal } from './AddCandidateModal';
-import { openSavedDocumentInNewTab, resolveMediaUrl } from '@/modules/candidates/utils/documentPreview';
+import { DocumentOpenButton } from '@/modules/candidates/components/DocumentOpenButton';
 import { toDateInputValue } from '@/modules/candidates/candidateFormUtils';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BulkImportModal } from '@/modules/candidates/bulk';
@@ -84,35 +84,6 @@ const SOURCE_OPTIONS = [
     { value: 'website', label: 'Company Website' },
     { value: 'other', label: 'Other' },
 ];
-
-// ─── Table: document open (inline) ──────────────────────────────────────
-
-function TableDocumentOpenButton({
-    url,
-    title,
-    children,
-}: {
-    url?: string | null;
-    title: string;
-    children: ReactNode;
-}) {
-    if (!url?.trim()) {
-        return <span className="text-gray-300">—</span>;
-    }
-    return (
-        <button
-            type="button"
-            title={title}
-            onClick={(e) => {
-                e.stopPropagation();
-                openSavedDocumentInNewTab(resolveMediaUrl(url));
-            }}
-            className="inline-flex items-center justify-center rounded-lg p-1.5 text-purple-600 hover:bg-purple-50 transition-colors"
-        >
-            {children}
-        </button>
-    );
-}
 
 const CANDIDATES_TABLE_COL_COUNT = 23;
 
@@ -1468,15 +1439,15 @@ function CandidatesPageInner() {
                                                 </td>
                                                 {/* Resume */}
                                                 <td className={`${CP} text-center`} onClick={(e) => e.stopPropagation()}>
-                                                    <TableDocumentOpenButton url={candidate.resume} title="Open resume">
+                                                    <DocumentOpenButton href={candidate.resume} title="Open resume">
                                                         <FileText className="h-4 w-4" aria-hidden />
-                                                    </TableDocumentOpenButton>
+                                                    </DocumentOpenButton>
                                                 </td>
                                                 {/* Offer letter */}
                                                 <td className={`${CP} text-center`} onClick={(e) => e.stopPropagation()}>
-                                                    <TableDocumentOpenButton url={candidate.offer_letter} title="Open offer letter">
+                                                    <DocumentOpenButton href={candidate.offer_letter} title="Open offer letter">
                                                         <ScrollText className="h-4 w-4" aria-hidden />
-                                                    </TableDocumentOpenButton>
+                                                    </DocumentOpenButton>
                                                 </td>
                                                 {/* Actions — sticky right so column stays visible when contact panel is open */}
                                                 <td

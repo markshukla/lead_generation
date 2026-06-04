@@ -589,7 +589,7 @@ function PostNewJobModal({
                 savedHref: savedJdHref,
                 savedAbsoluteUrl:
                     !jdFile && savedJdHref && initialData?.id != null
-                        ? resolveMediaUrl(API_ROUTES.jobs.jdFile(initialData.id))
+                        ? (resolveMediaUrl(API_ROUTES.jobs.jdFile(initialData.id)) ?? undefined)
                         : undefined,
             });
             jdPreviewRevokeRef.current = preview.revoke;
@@ -611,7 +611,7 @@ function PostNewJobModal({
             savedHref: savedJdHref,
             savedAbsoluteUrl:
                 !jdFile && savedJdHref && initialData?.id != null
-                    ? resolveMediaUrl(API_ROUTES.jobs.jdFile(initialData.id))
+                    ? (resolveMediaUrl(API_ROUTES.jobs.jdFile(initialData.id)) ?? undefined)
                     : undefined,
         }).catch((err) => {
             setErrors((p) => ({

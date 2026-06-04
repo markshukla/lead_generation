@@ -1,17 +1,29 @@
-/**
- * Open API-hosted documents with auth; used by table + Add Candidate modals.
- */
-export function resolveMediaUrl(href: string): string {
-    const trimmed = href.trim();
-    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
-    const base = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000').replace(/\/$/, '');
-    const path = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
-    return `${base}${path}`;
-}
+import {
+    getApiBaseUrl,
+    isAbsoluteHttpUrl,
+    requireResolvedDocumentLink,
+    resolveDocumentLink,
+    resolveMediaUrl,
+} from '@/modules/candidates/utils/documentLink';
+
+export {
+    getApiBaseUrl,
+    getDocumentLinkState,
+    isResolvableDocumentHref,
+    isValidDocumentHref,
+    normalizeDocumentHref,
+    resolveDocumentLink,
+    resolveMediaUrl,
+    type DocumentLinkState,
+    type DocumentLinkStatus,
+    type ResolvedDocumentLink,
+} from '@/modules/candidates/utils/documentLink';
+
+export { createDocumentOpenClickHandler, openDocumentHrefInNewTab } from '@/modules/candidates/utils/documentActions';
 
 function isApiHostedUrl(absoluteUrl: string): boolean {
     try {
-        const apiBase = new URL(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000');
+        const apiBase = new URL(getApiBaseUrl());
         const target = new URL(absoluteUrl);
         return apiBase.origin === target.origin;
     } catch {
@@ -60,7 +72,7 @@ async function coercePdfBlobIfMagic(blob: Blob): Promise<Blob> {
 
 export async function fetchDocumentArrayBuffer(absoluteUrl: string): Promise<ArrayBuffer> {
     const trimmed = absoluteUrl.trim();
-    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+    if (!isAbsoluteHttpUrl(trimmed)) {
         throw new Error('Expected an absolute document URL');
     }
     const headers: Record<string, string> = {};
@@ -92,7 +104,7 @@ export async function fetchDocumentArrayBuffer(absoluteUrl: string): Promise<Arr
  */
 export async function resolveDocumentPreviewObjectUrl(absoluteUrl: string): Promise<DocumentPreviewObjectUrl> {
     const trimmed = absoluteUrl.trim();
-    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+    if (!isAbsoluteHttpUrl(trimmed)) {
         return { url: absoluteUrl, revoke: () => {} };
     }
 
@@ -200,13 +212,14 @@ async function loadDocumentBytes(options: {
     if (options.file) {
         return options.file.arrayBuffer();
     }
-    const abs =
-        options.savedAbsoluteUrl ??
-        (options.savedHref ? resolveMediaUrl(options.savedHref) : null);
-    if (!abs) {
+    const link = resolveDocumentLink({
+        href: options.savedHref,
+        absoluteUrl: options.savedAbsoluteUrl,
+    });
+    if (!link) {
         throw new Error('No document to preview');
     }
-    return fetchDocumentArrayBuffer(abs);
+    return fetchDocumentArrayBuffer(link.absoluteUrl);
 }
 
 export function pushHtmlPreviewToNewTab(innerBody: string): void {
@@ -233,7 +246,8 @@ export function pdfPreviewIframeSrc(
     savedHref: string | null | undefined,
 ): string {
     const fromFile =
-        Boolean(file) && (file!.type === 'application/pdf' || /\.pdf$/i.test(file!.name));
+        file !== null &&
+        (file.type === 'application/pdf' || /\.pdf$/i.test(file.name));
     const path = (savedHref ?? '').split(/[?#]/)[0].toLowerCase();
     const fromSaved = !file && path.endsWith('.pdf');
     if (!fromFile && !fromSaved) return objectUrl;
@@ -280,8 +294,11 @@ export async function buildEmbeddedDocumentPreview(options: {
         return { url, revoke: () => URL.revokeObjectURL(url), sandboxed: false };
     }
 
-    const abs = options.savedAbsoluteUrl ?? resolveMediaUrl(savedHref!);
-    const { url, revoke } = await resolveDocumentPreviewObjectUrl(abs);
+    const link = requireResolvedDocumentLink({
+        href: savedHref,
+        absoluteUrl: options.savedAbsoluteUrl,
+    });
+    const { url, revoke } = await resolveDocumentPreviewObjectUrl(link.absoluteUrl);
     return { url, revoke, sandboxed: false };
 }
 
@@ -315,8 +332,11 @@ export async function openDocumentInNewTab(options: {
         return;
     }
 
-    const abs = options.savedAbsoluteUrl ?? resolveMediaUrl(savedHref!);
-    openSavedDocumentInNewTab(abs);
+    const link = requireResolvedDocumentLink({
+        href: savedHref,
+        absoluteUrl: options.savedAbsoluteUrl,
+    });
+    openSavedDocumentInNewTab(link.absoluteUrl);
 }
 
 export function openSavedDocumentInNewTab(absoluteUrl: string) {
