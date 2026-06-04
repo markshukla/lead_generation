@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Card, CardContent } from '@/components/ui/Card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/Table';
@@ -222,7 +222,7 @@ function LeadModal({
     );
 }
 
-export default function LeadsPage() {
+function LeadsPageInner() {
     const router = useRouter();
     const searchParams = useSearchParams();
     const returnToRef = useRef<string | null>(null);
@@ -771,5 +771,19 @@ export default function LeadsPage() {
                 </div>
             )}
         </div>
+    );
+}
+
+export default function LeadsPage() {
+    return (
+        <Suspense
+            fallback={
+                <div className="flex h-48 items-center justify-center text-sm font-medium text-gray-500">
+                    Loading leads…
+                </div>
+            }
+        >
+            <LeadsPageInner />
+        </Suspense>
     );
 }

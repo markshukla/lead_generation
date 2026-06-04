@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
     Search,
@@ -1300,7 +1300,7 @@ function PostNewJobModal({
     );
 }
 
-export default function JobsPage() {
+function JobsPageInner() {
     const router = useRouter();
     const searchParams = useSearchParams();
     const [jobs, setJobs] = useState<Job[]>([]);
@@ -2382,5 +2382,19 @@ export default function JobsPage() {
                 onPipelineChanged={handleScreeningPipelineChanged}
             />
         </div>
+    );
+}
+
+export default function JobsPage() {
+    return (
+        <Suspense
+            fallback={
+                <div className="flex h-48 items-center justify-center text-sm font-medium text-gray-500">
+                    Loading jobs…
+                </div>
+            }
+        >
+            <JobsPageInner />
+        </Suspense>
     );
 }
