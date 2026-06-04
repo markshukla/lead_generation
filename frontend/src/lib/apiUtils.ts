@@ -57,7 +57,22 @@ function isUnreachableOrNetworkError(err: unknown): boolean {
  * User-facing text for connection problems (no response from API).
  */
 function unreachableMessage(): string {
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    if (host !== 'localhost' && host !== '127.0.0.1') {
+      return "Can't reach the API. Confirm the backend is running on this server and the app was built with the correct API URL, then try again.";
+    }
+  } else if (process.env.NEXT_PUBLIC_APP_ENV === 'production') {
+    return "Can't reach the API server. Check deployment and NEXT_PUBLIC_API_URL, then try again.";
+  }
   return "Can't connect to the server. If you're developing locally, make sure the Server is running, then try again.";
+}
+
+function isTimeoutError(err: unknown): boolean {
+  const e = err as LooseHttpError;
+  if (e?.code === 'ECONNABORTED') return true;
+  const msg = typeof e?.message === 'string' ? e.message : '';
+  return /timeout/i.test(msg);
 }
 
 /**
@@ -65,11 +80,24 @@ function unreachableMessage(): string {
  * Handles: backend down / network, timeouts, and JSON error envelopes.
  */
 export function getApiError(err: unknown): string {
+  if (isAbortError(err)) {
+    return 'Request cancelled.';
+  }
+
+  if (isTimeoutError(err)) {
+    return 'The request timed out. Please try again.';
+  }
+
+  const e = err as LooseHttpError;
+
+  if (e.response?.status === 401) {
+    return 'Your session expired. Please log out and sign in again.';
+  }
+
   if (isUnreachableOrNetworkError(err)) {
     return unreachableMessage();
   }
 
-  const e = err as LooseHttpError;
   if (e.response) {
     const status = e.response.status;
     if (status === 502 || status === 503 || status === 504) {
@@ -98,13 +126,6 @@ export function getApiError(err: unknown): string {
     }
     if (typeof obj.detail === 'string' && obj.detail) return obj.detail;
     if (typeof obj.message === 'string' && obj.message) return obj.message;
-  }
-  if (typeof e.message === 'string' && e.message && e.message !== 'Error') {
-    if (!e.response) {
-      if (/timeout/i.test(e.message)) {
-        return 'The request timed out. Check your connection and try again.';
-      }
-    }
   }
   return 'An unexpected error occurred. Please try again.';
 }

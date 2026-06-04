@@ -832,33 +832,26 @@ export function AddCandidateModal({
 
     useEffect(() => {
         if (isBulkImport) return;
-        let cancelled = false;
+        const controller = new AbortController();
         setManualJobsLoading(true);
         setManualJobsError(null);
         void (async () => {
             try {
-                const aggregated: Job[] = [];
-                for (let page = 1; page <= 50; page += 1) {
-                    const res = await jobsService.getJobs({ page, size: 100 });
-                    if (cancelled) return;
-                    aggregated.push(...(res.results ?? []));
-                    if (!res.next) break;
-                }
-                if (!cancelled) {
-                    setManualJobs(aggregated);
-                    setManualJobsError(null);
-                }
+                const aggregated = await jobsService.listForLinking({
+                    signal: controller.signal,
+                });
+                setManualJobs(aggregated);
+                setManualJobsError(null);
             } catch (e) {
-                if (!cancelled) {
-                    setManualJobs([]);
-                    setManualJobsError(getApiError(e));
-                }
+                if (controller.signal.aborted || isAbortError(e)) return;
+                setManualJobs([]);
+                setManualJobsError(getApiError(e));
             } finally {
-                if (!cancelled) setManualJobsLoading(false);
+                if (!controller.signal.aborted) setManualJobsLoading(false);
             }
         })();
         return () => {
-            cancelled = true;
+            controller.abort();
         };
     }, [isBulkImport]);
 

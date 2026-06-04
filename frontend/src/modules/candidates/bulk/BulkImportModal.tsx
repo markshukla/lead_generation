@@ -111,26 +111,24 @@ export function BulkImportModal({
     useEffect(() => {
         if (!open || phase !== 'review') return;
         let cancelled = false;
+        const controller = new AbortController();
         void (async () => {
             try {
-                const aggregated: Job[] = [];
-                for (let page = 1; page <= 50; page += 1) {
-                    const res = await jobsService.getJobs({ page, size: 100 });
-                    if (cancelled) return;
-                    aggregated.push(...(res.results ?? []));
-                    if (!res.next) break;
-                }
+                const aggregated = await jobsService.listForLinking({
+                    signal: controller.signal,
+                });
+                if (cancelled) return;
                 setImportJobs(aggregated);
                 setImportJobsError(null);
             } catch (e) {
-                if (!cancelled) {
-                    setImportJobs([]);
-                    setImportJobsError(getApiError(e));
-                }
+                if (cancelled || controller.signal.aborted) return;
+                setImportJobs([]);
+                setImportJobsError(getApiError(e));
             }
         })();
         return () => {
             cancelled = true;
+            controller.abort();
         };
     }, [open, phase]);
 

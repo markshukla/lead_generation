@@ -111,10 +111,35 @@ function buildJobFormData(data: Partial<JobWritablePayload>): FormData {
     return fd;
 }
 
+/** Max pages when loading jobs for company/job link dropdowns (avoids 50× sequential calls). */
+const LINKING_JOBS_MAX_PAGES = 5;
+const LINKING_JOBS_PAGE_SIZE = 100;
+
 export const jobsService = {
-    async getJobs(params?: JobsListParams) {
-        const response = await apiClient.get(API_ROUTES.jobs.list, { params });
+    async getJobs(params?: JobsListParams, config?: { signal?: AbortSignal }) {
+        const response = await apiClient.get(API_ROUTES.jobs.list, {
+            params,
+            signal: config?.signal,
+        });
         return unwrapApiResponse<JobsListResponse>(response.data);
+    },
+
+    /**
+     * All job postings for link selectors (Add Candidate, bulk import).
+     * Stops at first empty page or when pagination ends (max 500 rows).
+     */
+    async listForLinking(config?: { signal?: AbortSignal }): Promise<Job[]> {
+        const aggregated: Job[] = [];
+        for (let page = 1; page <= LINKING_JOBS_MAX_PAGES; page += 1) {
+            const res = await this.getJobs(
+                { page, size: LINKING_JOBS_PAGE_SIZE },
+                { signal: config?.signal },
+            );
+            const batch = res.results ?? [];
+            aggregated.push(...batch);
+            if (!res.next || batch.length === 0) break;
+        }
+        return aggregated;
     },
 
     async getStats() {
