@@ -1,6 +1,7 @@
 export const API_ROUTES = {
     auth: {
         login: '/auth/login/',
+        tokenRefresh: '/auth/token/refresh/',
         logout: '/auth/logout/',
         googleSSO: '/auth/login/google/',
         profile: '/auth/profile/',
