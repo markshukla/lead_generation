@@ -101,6 +101,10 @@ def best_match_counts(
             deduped.append(jid)
 
     job_qs = job_selectors.get_job_queryset_for_user(user=user, company_id=company_id)
+    jobs_by_id = {
+        job.pk: job
+        for job in job_qs.filter(pk__in=deduped).select_related("lead")
+    }
     base_cand = candidate_selectors.get_candidate_list_queryset(user=user)
     link_map = linked_candidates_by_job(job_ids=deduped)
 
@@ -108,21 +112,25 @@ def best_match_counts(
     meta_out: dict[str, dict] = {}
 
     for jid in deduped:
-        job = job_qs.filter(pk=jid).first()
+        job = jobs_by_id.get(jid)
         sid = str(jid)
         if not job:
             counts_out[sid] = 0
             meta_out[sid] = {"applied": []}
             continue
-        linked_kw = frozenset(link_map.get(jid, ())) or None
+        linked_ids = link_map.get(jid) or set()
+        linked_kw = frozenset(linked_ids) if linked_ids else None
         rule_blob = build_match_params(job)
 
-        n = combined_best_match_queryset(
-            base_cand,
-            job,
-            query_params_after_ordering=None,
-            linked_candidate_ids=linked_kw,
-        ).count()
+        if not match_params_nonempty(rule_blob):
+            n = base_cand.filter(pk__in=linked_ids).count() if linked_ids else 0
+        else:
+            n = combined_best_match_queryset(
+                base_cand,
+                job,
+                query_params_after_ordering=None,
+                linked_candidate_ids=linked_kw,
+            ).count()
         counts_out[sid] = n
         if not match_params_nonempty(rule_blob):
             meta_out[sid] = {"applied": []}

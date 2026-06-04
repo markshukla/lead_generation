@@ -103,6 +103,19 @@ def inferred_response_content_type(file_or_path) -> Optional[str]:
     return guessed
 
 
+def list_storage_file_basename(file_or_path) -> Optional[str]:
+    """
+    Lightweight list-view hint: basename only, no S3 presign.
+
+    Clients should stream files via dedicated endpoints (e.g. ``.../jd-file/``).
+    """
+    if not file_or_path:
+        return None
+    name = getattr(file_or_path, "name", None) or str(file_or_path)
+    base = os.path.basename(name.strip())
+    return base or None
+
+
 def build_private_file_url(file_or_path, request=None, expires_in: int = 3600) -> Optional[str]:
     """
     Return a URL suitable for client preview/download.

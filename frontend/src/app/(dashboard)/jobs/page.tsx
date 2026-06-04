@@ -1361,7 +1361,7 @@ function JobsPageInner() {
             const res = await jobsService.getJobs({
                 search: searchDebounced || undefined,
                 page,
-                size: 100,
+                size: 25,
                 job_type: typeFilter && typeFilter !== 'all' ? typeFilter : undefined,
                 job_location: deptFilter && deptFilter !== 'all' ? deptFilter : undefined,
                 status: statusFilter && statusFilter !== 'all' ? statusFilter : undefined,
@@ -1404,6 +1404,7 @@ function JobsPageInner() {
         fetchStats();
     }, [fetchStats]);
 
+    /** Load match badges after the table is visible (avoids blocking initial render). */
     useEffect(() => {
         if (!jobs.length || isLoading) {
             setBestMatchCounts({});
@@ -1411,24 +1412,27 @@ function JobsPageInner() {
         }
         const ids = [...new Set(jobs.map((j) => j.id))];
         let cancelled = false;
-        setBestMatchCountsLoading(true);
-        void (async () => {
-            try {
-                const { counts } = await jobsService.bestMatchCounts(ids);
-                if (cancelled) return;
-                const next: Record<number, number> = {};
-                for (const [key, raw] of Object.entries(counts)) {
-                    next[Number(key)] = typeof raw === 'number' ? raw : 0;
+        const timer = window.setTimeout(() => {
+            setBestMatchCountsLoading(true);
+            void (async () => {
+                try {
+                    const { counts } = await jobsService.bestMatchCounts(ids);
+                    if (cancelled) return;
+                    const next: Record<number, number> = {};
+                    for (const [key, raw] of Object.entries(counts)) {
+                        next[Number(key)] = typeof raw === 'number' ? raw : 0;
+                    }
+                    setBestMatchCounts(next);
+                } catch {
+                    if (!cancelled) setBestMatchCounts({});
+                } finally {
+                    if (!cancelled) setBestMatchCountsLoading(false);
                 }
-                setBestMatchCounts(next);
-            } catch {
-                if (!cancelled) setBestMatchCounts({});
-            } finally {
-                if (!cancelled) setBestMatchCountsLoading(false);
-            }
-        })();
+            })();
+        }, 0);
         return () => {
             cancelled = true;
+            window.clearTimeout(timer);
         };
     }, [jobs, isLoading]);
 
