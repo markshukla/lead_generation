@@ -1462,7 +1462,9 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                     <th className="min-w-[11rem] max-w-[14rem] py-2 px-2 text-left">
                                         <span className="inline-flex items-center gap-1">
                                             Notes
-                                            <Info className="h-3.5 w-3.5 text-slate-400" aria-hidden title="Latest candidate note preview" />
+                                            <span title="Latest candidate note preview">
+                                                <Info className="h-3.5 w-3.5 text-slate-400" aria-hidden />
+                                            </span>
                                         </span>
                                     </th>
                                     <th className="w-16 py-2 px-2 text-center">Resume</th>

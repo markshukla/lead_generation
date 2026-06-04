@@ -370,3 +370,67 @@ If conflicts exist after a merge:
 ```bash
 python manage.py makemigrations --merge
 ```
+
+## Production deploy (EC2)
+
+Deploy from your **Mac**, not from inside the EC2 shell. The scripts read [`backend/.env.prod`](../.env.prod) locally and copy it to the server on every run (default: `/home/ec2-user/configs/.env.prod`). That file is gitignored — keep secrets only on your machine and on EC2.
+
+### Workflow
+
+1. On your Mac, commit and push application code (not `.env.prod`):
+
+```bash
+cd lead_generation
+git checkout fullstack-dev
+git pull origin fullstack-dev
+git add .
+git commit -m "your message"
+git push origin fullstack-dev
+```
+
+2. Update `backend/.env.prod` locally (`EC2_HOST`, `KEY_PATH`, `REMOTE_ENV_FILE`, `STATIC_ROOT`, `MEDIA_ROOT`, database secrets, etc.).
+
+3. Run deploy scripts from the repo:
+
+```bash
+chmod +x scripts/deploy/deploy_backend_ec2.sh scripts/deploy/deploy_frontend_ec2.sh
+./scripts/deploy/deploy_backend_ec2.sh
+./scripts/deploy/deploy_frontend_ec2.sh
+```
+
+Optional explicit env file path:
+
+```bash
+export DEPLOY_ENV_FILE="$(pwd)/backend/.env.prod"
+./scripts/deploy/deploy_backend_ec2.sh
+```
+
+### What the scripts do on EC2
+
+| Step | Backend script | Frontend script |
+|------|----------------|-----------------|
+| Git | `git fetch` then `git reset --hard origin/<BRANCH>` (default) | Same repo sync |
+| Env | SCP local `.env.prod` → `REMOTE_ENV_FILE` | SCP `frontend/.env.production` |
+| App | venv, migrate, collectstatic, Gunicorn, Nginx | `npm ci` / build, systemd, Nginx |
+| DB | Local Postgres: install contrib, `CREATE EXTENSION pg_trgm` before migrate | — |
+
+`DEPLOY_GIT_RESET_HARD=true` (default in `.env.prod`) makes the EC2 clone match GitHub exactly. Server-only changes (for example `frontend/package.json` after `npm install`) are discarded so deploy never fails with “behind origin” + dirty working tree.
+
+Set `DEPLOY_GIT_RESET_HARD=false` only if you intentionally keep local patches on EC2 and want `git pull --ff-only` (fails if the tree is dirty).
+
+Paths outside the repo are **not** reset by git: `REMOTE_ENV_FILE`, `STATIC_ROOT`, `MEDIA_ROOT`, and `backend/.venv`.
+
+### One-time fix if EC2 is already dirty or behind
+
+SSH into the instance and run:
+
+```bash
+cd /home/ec2-user/lead_generation
+git fetch origin fullstack-dev
+git checkout fullstack-dev
+git reset --hard origin/fullstack-dev
+```
+
+Or run `./scripts/deploy/deploy_backend_ec2.sh` from your Mac after the script update — it performs the same reset automatically.
+
+Do not commit `package.json` / `package-lock.json` from EC2 unless those edits are meant to be pushed from your Mac.

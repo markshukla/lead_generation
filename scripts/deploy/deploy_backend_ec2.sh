@@ -12,6 +12,12 @@ set -a
 source "$ENV_FILE"
 set +a
 
+# EC2 deploy server: default hard reset to origin/BRANCH (discards local npm/build edits on server).
+case "${DEPLOY_GIT_RESET_HARD:-true}" in
+    false|False|FALSE|0|no|No|off) DEPLOY_GIT_RESET_HARD=0 ;;
+    *) DEPLOY_GIT_RESET_HARD=1 ;;
+esac
+
 REMOTE_REPO_DIR="${REMOTE_REPO_DIR:-${REMOTE_APP_DIR:-}}"
 [ -n "${REMOTE_REPO_DIR:-}" ] || { echo "❌ Set REMOTE_REPO_DIR (or legacy REMOTE_APP_DIR) in deploy env file"; exit 1; }
 
@@ -24,7 +30,7 @@ if [ -z "${REMOTE_BACKEND_DIR:-}" ]; then
     fi
 fi
 
-REMOTE_ENV_FILE="${REMOTE_ENV_FILE:-$REMOTE_BACKEND_DIR/.env.prod}"
+REMOTE_ENV_FILE="${REMOTE_ENV_FILE:-/home/ec2-user/configs/.env.prod}"
 EFFECTIVE_WSGI_APP_MODULE="${WSGI_APP_MODULE:-}"
 TARGET_HOST="${EC2_HOST:-${EC2_IP:-}}"
 
@@ -233,8 +239,9 @@ if command -v amazon-linux-extras >/dev/null 2>&1; then
     sudo yum clean metadata
     sudo yum install -y postgresql postgresql-server
 elif command -v dnf >/dev/null 2>&1; then
-    # Amazon Linux 2023 / Fedora-style
-    sudo dnf install -y postgresql15-server postgresql15 2>/dev/null || \
+    # Amazon Linux 2023 / Fedora-style (contrib provides pg_trgm for migrations)
+    sudo dnf install -y postgresql15-server postgresql15 postgresql15-contrib 2>/dev/null || \
+    sudo dnf install -y postgresql-server postgresql postgresql-contrib 2>/dev/null || \
     sudo dnf install -y postgresql-server postgresql
 else
     sudo yum install -y postgresql postgresql-server
@@ -314,6 +321,8 @@ if [ -n "${NGINX_SERVER_NAME:-}" ] && [ "$NGINX_SERVER_NAME" != "_" ]; then
     DISPLAY_HOST="$NGINX_SERVER_NAME"
 fi
 
+q_origin_ref=$(printf '%q' "origin/$BRANCH")
+
 $SSH "export GIT_TERMINAL_PROMPT=0
 set -e
 if [ ! -d ${q_repo_dir}/.git ]; then
@@ -323,14 +332,23 @@ else
     git remote set-url origin ${q_git}
     git fetch origin ${q_branch}
     git checkout ${q_branch}
-    git pull --ff-only origin ${q_branch}
+    if [ ${DEPLOY_GIT_RESET_HARD} -eq 1 ]; then
+        git reset --hard ${q_origin_ref}
+    else
+        if ! git diff --quiet || ! git diff --cached --quiet; then
+            echo 'ERROR: EC2 repo has local changes. Set DEPLOY_GIT_RESET_HARD=true in .env.prod or clean the tree.'
+            exit 1
+        fi
+        git pull --ff-only origin ${q_branch}
+    fi
 fi"
 
 # =========================================
 # 3️⃣ Sync environment
 # =========================================
 log "🧾 Sync environment"
-$SSH "mkdir -p \"$REMOTE_REPO_DIR\" \"$REMOTE_BACKEND_DIR\""
+REMOTE_ENV_DIR="$(dirname "$REMOTE_ENV_FILE")"
+$SSH "mkdir -p \"$REMOTE_REPO_DIR\" \"$REMOTE_BACKEND_DIR\" \"$REMOTE_ENV_DIR\""
 $SCP "$ENV_FILE" "${EC2_USER}@${TARGET_HOST}:${REMOTE_ENV_FILE}"
 $SSH "chmod 600 \"$REMOTE_ENV_FILE\""
 $SSH "REMOTE_ENV_FILE=${q_remote_env} SAFE_ALLOWED_HOSTS=${q_safe_allowed_hosts} HTTP_ONLY_DEPLOY=${q_http_only_deploy} bash -s" <<'REMOTE_ENV_NORMALIZE'
@@ -556,6 +574,52 @@ psql_app_admin() {
         -v ON_ERROR_STOP=1 "$@"
 }
 
+psql_app_db() {
+    PGPASSWORD="${DB_PASS_VALUE}" \
+    psql "host=${DB_HOST_TRIMMED:-127.0.0.1} port=${DB_PORT_VALUE} dbname=${DB_NAME_VALUE} user=${DB_USER_VALUE} connect_timeout=5" \
+        -v ON_ERROR_STOP=1 "$@"
+}
+
+install_pg_trgm_contrib_packages() {
+    if [ -n "$DB_HOST_TRIMMED" ] && [ "$DB_HOST_TRIMMED" != "127.0.0.1" ] && [ "$DB_HOST_TRIMMED" != "localhost" ]; then
+        return 0
+    fi
+    echo "📦 Ensuring PostgreSQL contrib packages (pg_trgm)..."
+    if command -v dnf >/dev/null 2>&1; then
+        sudo dnf install -y postgresql15-contrib 2>/dev/null || \
+        sudo dnf install -y postgresql-contrib 2>/dev/null || true
+    elif command -v yum >/dev/null 2>&1; then
+        sudo yum install -y postgresql15-contrib 2>/dev/null || \
+        sudo yum install -y postgresql-contrib 2>/dev/null || true
+    fi
+}
+
+ensure_pg_trgm_extension() {
+    echo "Ensuring pg_trgm extension in database '${DB_NAME_VALUE}'..."
+
+    if sudo -u postgres psql -v ON_ERROR_STOP=0 -d "$DB_NAME_VALUE" -tAc \
+        "SELECT 1 FROM pg_extension WHERE extname='pg_trgm'" 2>/dev/null | grep -q 1; then
+        echo "✅ pg_trgm already enabled"
+        return 0
+    fi
+
+    if sudo -u postgres psql -v ON_ERROR_STOP=0 -d "$DB_NAME_VALUE" \
+        -c "CREATE EXTENSION IF NOT EXISTS pg_trgm;" >/dev/null 2>&1; then
+        echo "✅ pg_trgm extension ready"
+        return 0
+    fi
+
+    if psql_app_db -c "CREATE EXTENSION IF NOT EXISTS pg_trgm;" >/dev/null 2>&1; then
+        echo "✅ pg_trgm extension ready (app user)"
+        return 0
+    fi
+
+    echo "ERROR: pg_trgm is not available in database '${DB_NAME_VALUE}'."
+    echo "Local EC2: install contrib (e.g. sudo dnf install -y postgresql15-contrib), then rerun deploy."
+    echo "External/RDS: enable pg_trgm in the managed database, then rerun deploy."
+    exit 1
+}
+
 if [ -z "$DB_HOST_TRIMMED" ] || [ "$DB_HOST_TRIMMED" = "127.0.0.1" ] || [ "$DB_HOST_TRIMMED" = "localhost" ]; then
     bootstrap_local_postgres
 else
@@ -591,6 +655,9 @@ if [ "$DB_EXISTS_WITH_APP_USER" != "1" ]; then
 else
     echo "✅ Database '${DB_NAME_VALUE}' exists"
 fi
+
+install_pg_trgm_contrib_packages
+ensure_pg_trgm_extension
 REMOTE_DB
 
 # =========================================
@@ -706,9 +773,9 @@ fi
 # =========================================
 log "🌐 Nginx setup"
 
-# Nginx needs execute permission on the parent home directory to traverse
-# into STATIC_ROOT and MEDIA_ROOT when the app lives under /home/<user>.
-$SSH "sudo chmod 711 \"/home/$EC2_USER\""
+# Nginx must traverse /home/<user>/data/... for static/media outside the repo tree.
+DATA_PARENT_DIR="$(dirname "$STATIC_ROOT")"
+$SSH "sudo chmod 711 \"/home/$EC2_USER\" && sudo mkdir -p \"$STATIC_ROOT\" \"$MEDIA_ROOT\" && sudo chmod 755 \"$DATA_PARENT_DIR\" \"$STATIC_ROOT\" \"$MEDIA_ROOT\""
 
 $SSH "sudo tee /etc/nginx/conf.d/$NGINX_SITE_NAME.conf >/dev/null <<EOF
 server {

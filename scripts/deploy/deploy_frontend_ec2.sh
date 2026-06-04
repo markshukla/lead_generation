@@ -12,6 +12,11 @@ set -a
 source "$ENV_FILE"
 set +a
 
+case "${DEPLOY_GIT_RESET_HARD:-true}" in
+    false|False|FALSE|0|no|No|off) DEPLOY_GIT_RESET_HARD=0 ;;
+    *) DEPLOY_GIT_RESET_HARD=1 ;;
+esac
+
 REMOTE_REPO_DIR="${REMOTE_REPO_DIR:-${REMOTE_APP_DIR:-}}"
 [ -n "${REMOTE_REPO_DIR:-}" ] || { echo "❌ Set REMOTE_REPO_DIR (or legacy REMOTE_APP_DIR) in deploy env file"; exit 1; }
 
@@ -220,6 +225,7 @@ q_repo_dir=$(printf '%q' "$REMOTE_REPO_DIR")
 q_frontend_dir=$(printf '%q' "$REMOTE_FRONTEND_DIR")
 q_branch=$(printf '%q' "$BRANCH")
 q_remote_env=$(printf '%q' "$REMOTE_FRONTEND_ENV_FILE")
+q_origin_ref=$(printf '%q' "origin/$BRANCH")
 
 $SSH "export GIT_TERMINAL_PROMPT=0
 set -e
@@ -230,7 +236,15 @@ else
     git remote set-url origin ${q_git}
     git fetch origin ${q_branch}
     git checkout ${q_branch}
-    git pull --ff-only origin ${q_branch}
+    if [ ${DEPLOY_GIT_RESET_HARD} -eq 1 ]; then
+        git reset --hard ${q_origin_ref}
+    else
+        if ! git diff --quiet || ! git diff --cached --quiet; then
+            echo 'ERROR: EC2 repo has local changes. Set DEPLOY_GIT_RESET_HARD=true in .env.prod or clean the tree.'
+            exit 1
+        fi
+        git pull --ff-only origin ${q_branch}
+    fi
 fi
 mkdir -p ${q_frontend_dir}"
 
@@ -252,8 +266,30 @@ cd "$REMOTE_FRONTEND_DIR"
 export NODE_ENV=production
 export NPM_CONFIG_PRODUCTION=false
 set -a
+# shellcheck source=/dev/null
 source "$REMOTE_FRONTEND_ENV_FILE"
 set +a
+
+ensure_build_swap() {
+    if swapon --show 2>/dev/null | grep -q .; then
+        return 0
+    fi
+    if [ -f /swapfile ]; then
+        sudo swapon /swapfile 2>/dev/null && return 0
+    fi
+    echo "[remote] Adding 2G swap for npm build (avoids OOM on small instances)..."
+    if sudo fallocate -l 2G /swapfile 2>/dev/null; then
+        :
+    else
+        sudo dd if=/dev/zero of=/swapfile bs=1M count=2048 status=progress
+    fi
+    sudo chmod 600 /swapfile
+    sudo mkswap /swapfile >/dev/null
+    sudo swapon /swapfile
+}
+
+ensure_build_swap
+export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=1536}"
 
 if [ -f package-lock.json ]; then
     npm ci --include=dev
