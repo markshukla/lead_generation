@@ -1,5 +1,12 @@
+import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import type { CreateCandidatePayload } from '@/modules/candidates/services/candidateService';
 import sharedLimits from './candidate_validation_constants.json';
+
+/** Align with backend ``PHONENUMBER_DEFAULT_REGION`` (India). */
+export const DEFAULT_PHONE_REGION = 'IN' as const;
+
+export const PHONE_VALIDATION_MESSAGE =
+  'Enter a valid phone number (default country: India), ';
 
 /** Same keys as `backend/apps/candidates/data/candidate_validation_constants.json` — keep files in sync. */
 export const C = {
@@ -25,15 +32,11 @@ export function normalizePrimaryEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
-function phoneDigitCount(value: string): number {
-  return value.replace(/\D/g, '').length;
-}
-
 export function isValidPhoneIfPresent(value: string): boolean {
   const t = value.trim();
   if (!t) return true;
-  const n = phoneDigitCount(t);
-  return n >= C.phoneDigitsMin && n <= C.phoneDigitsMax;
+  const parsed = parsePhoneNumberFromString(t, DEFAULT_PHONE_REGION);
+  return parsed?.isValid() ?? false;
 }
 
 export function isValidOptionalHttpUrl(value: string): boolean {
@@ -82,8 +85,7 @@ export function validateCandidateForm(
   }
 
   if (!isValidPhoneIfPresent(form.phone || '')) {
-    errs.phone =
-      `Enter a phone number with ${C.phoneDigitsMin}–${C.phoneDigitsMax} digits (country code included), or leave blank.`;
+    errs.phone = PHONE_VALIDATION_MESSAGE;
   }
 
   const pending = pendingSecondaryEmail.trim();

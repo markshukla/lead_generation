@@ -132,7 +132,7 @@ function LeadModal({
         setErrors({});
         try {
             const payload = normalizeLeadDraft(form) as LeadWritePayload;
-            const clientErrors = validateLeadDraft(payload, ['first_name', 'email']);
+            const clientErrors = validateLeadDraft(payload, [...leadModalFields]);
             if (hasLeadFieldErrors(clientErrors)) {
                 setErrors(clientErrors);
                 setSubmitting(false);
@@ -183,7 +183,25 @@ function LeadModal({
                         </div>
                         <div>
                             <LeadFieldLabel field="phone" className={labelCls}>Phone</LeadFieldLabel>
-                            <input value={form.phone || ''} onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))} className={inputCls} />
+                            <input
+                                type="tel"
+                                inputMode="tel"
+                                autoComplete="tel"
+                                value={form.phone || ''}
+                                onChange={(e) => {
+                                    setForm((p) => ({ ...p, phone: e.target.value }));
+                                    if (errors.phone) setErrors((p) => ({ ...p, phone: undefined }));
+                                }}
+                                placeholder="e.g. +91 9876543210"
+                                className={cn(inputCls, errors.phone && 'border-red-400 focus:ring-red-400')}
+                                aria-invalid={Boolean(errors.phone)}
+                                aria-describedby={errors.phone ? 'lead-form-phone-error' : undefined}
+                            />
+                            {errors.phone && (
+                                <p id="lead-form-phone-error" className={FIELD_ERROR_CLASS}>
+                                    {errors.phone}
+                                </p>
+                            )}
                         </div>
                     </div>
                     <div className="grid grid-cols-2 gap-3">

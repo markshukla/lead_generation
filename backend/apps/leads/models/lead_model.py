@@ -8,6 +8,7 @@ Company info is optional (for freelancers/personal contacts).
 from django.db import models
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from phonenumber_field.modelfields import PhoneNumberField
 
 from core.enums import LeadStatusChoice
 from core.models import BaseModel
@@ -74,11 +75,11 @@ class Lead(BaseModel):
         help_text="Unique contact email.",
     )
 
-    phone = models.CharField(
-        max_length=20,
+    phone = PhoneNumberField(
         blank=True,
         null=True,
-        help_text="Contact phone number.",
+        region="IN",
+        help_text="Contact phone number (default region: India).",
     )
 
     # ---------------------------------------------------------------------

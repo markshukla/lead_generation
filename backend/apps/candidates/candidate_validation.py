@@ -22,8 +22,6 @@ _CONSTANTS_PATH = Path(__file__).resolve().parent / "data" / "candidate_validati
 with _CONSTANTS_PATH.open(encoding="utf-8") as _f:
     _C = json.load(_f)
 
-PHONE_DIGITS_MIN: int = int(_C["phone_digits_min"])
-PHONE_DIGITS_MAX: int = int(_C["phone_digits_max"])
 FULL_NAME_MIN_LEN: int = int(_C["full_name_min_length"])
 FULL_NAME_MAX_LEN: int = int(_C["full_name_max_length"])
 YEARS_EXP_MAX: int = int(_C["years_experience_max"])
@@ -67,25 +65,10 @@ def validate_primary_email_format(value: str | None) -> str:
     return email
 
 
-def _phone_digit_count(value: str | None) -> int:
-    if value is None:
-        return 0
-    return len(re.sub(r"\D", "", str(value)))
-
-
 def validate_phone_optional(value: str | None) -> str | None:
-    if value is None:
-        return None
-    s = str(value).strip()
-    if not s:
-        return None
-    n = _phone_digit_count(s)
-    if n < PHONE_DIGITS_MIN or n > PHONE_DIGITS_MAX:
-        raise ValueError(
-            "Enter a phone number with "
-            f"{PHONE_DIGITS_MIN}–{PHONE_DIGITS_MAX} digits (country code included), or leave blank."
-        )
-    return s
+    from core.phone_validation import validate_phone_optional as _validate
+
+    return _validate(value)
 
 
 def normalize_optional_http_url(value: str | None) -> str | None:

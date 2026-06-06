@@ -1,5 +1,5 @@
 {
-  "phone_digits_min": 12,
+  "phone_digits_min": 10,
   "phone_digits_max": 15,
   "full_name_min_length": 2,
   "full_name_max_length": 200,

@@ -56,6 +56,7 @@ INSTALLED_APPS = [
     "corsheaders",
     "storages",
     "django.contrib.postgres",
+    "phonenumber_field",
 
     # Root-level shared apps
     "core",
@@ -76,6 +77,9 @@ INSTALLED_APPS = [
 ]
 
 AUTH_USER_MODEL = "authentication.User"
+
+# Default region when parsing national-format numbers (e.g. 9876543210 → +91…)
+PHONENUMBER_DEFAULT_REGION = env("PHONENUMBER_DEFAULT_REGION", default="IN")
 
 # ------------------------------------------------------------------------------
 # Middleware

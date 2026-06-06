@@ -148,7 +148,7 @@ class LeadApiTests(APITestCase):
             first_name="Partial",
             last_name="Keep",
             email="partial@example.com",
-            phone="111",
+            phone="+919876543210",
             company_name="Old Co",
             status="new",
             lead_source="manual",
@@ -165,7 +165,7 @@ class LeadApiTests(APITestCase):
         self.assertEqual(lead.first_name, "Partial")
         self.assertEqual(lead.last_name, "Keep")
         self.assertEqual(lead.email, "partial@example.com")
-        self.assertEqual(lead.phone, "111")
+        self.assertEqual(str(lead.phone), "+919876543210")
         self.assertEqual(lead.status, "new")
         self.assertEqual(lead.lead_source, "manual")
         self.assertEqual(lead.company_name, "Updated Co")

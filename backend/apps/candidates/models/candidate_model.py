@@ -11,6 +11,7 @@ from django.contrib.postgres.fields import ArrayField
 from django.contrib.postgres.indexes import GinIndex
 from django.db import models
 from django.db.models import Q
+from phonenumber_field.modelfields import PhoneNumberField
 
 from core.models import BaseModel
 from apps.candidates.choices import BulkImportState, CandidateSource, CandidateStatus
@@ -46,7 +47,12 @@ class Candidate(BaseModel):
         help_text="Additional emails found from email sync / signatures.",
     )
     full_name = models.CharField(max_length=200, help_text="Candidate's full name.")
-    phone     = models.CharField(max_length=50, blank=True, null=True, help_text="Candidate's contact phone number.")
+    phone = PhoneNumberField(
+        blank=True,
+        null=True,
+        region="IN",
+        help_text="Candidate contact phone (default region: India).",
+    )
 
     # ----- Professional ---------------------------------------------------
     current_location     = models.CharField(max_length=255, blank=True, null=True, help_text="City or region where the candidate currently lives.")

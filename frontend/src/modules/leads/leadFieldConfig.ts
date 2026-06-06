@@ -1,3 +1,7 @@
+import {
+    isValidPhoneIfPresent,
+    PHONE_VALIDATION_MESSAGE,
+} from '@/modules/candidates/validation/candidateValidation';
 import type { LeadListItem, LeadWritePayload } from '@/modules/leads/services/leadsService';
 
 export type LeadFieldType = 'text' | 'email' | 'tel' | 'select';
@@ -151,6 +155,10 @@ export function validateLeadFields(payload: Partial<LeadWritePayload>, fields: L
     const email = normalizeLeadFieldValue('email', payload.email);
     if (fields.includes('email') && email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         errors.email = 'Enter a valid email address.';
+    }
+    const phone = normalizeLeadFieldValue('phone', payload.phone);
+    if (fields.includes('phone') && phone && !isValidPhoneIfPresent(phone)) {
+        errors.phone = PHONE_VALIDATION_MESSAGE;
     }
     return errors;
 }
