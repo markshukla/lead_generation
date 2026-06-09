@@ -26,6 +26,7 @@ import {
     type LeadFormField,
     validateLeadFields,
 } from '@/modules/leads/leadFieldConfig';
+import { PHONE_EXAMPLE_PLACEHOLDER } from '@/modules/candidates/validation/candidateValidation';
 import { buildFormErrorsFromApiError, getApiError } from '@/lib/apiUtils';
 import { cn } from '@/lib/utils';
 
@@ -193,7 +194,7 @@ function LeadModal({
                                     setForm((p) => ({ ...p, phone: e.target.value }));
                                     if (errors.phone) setErrors((p) => ({ ...p, phone: undefined }));
                                 }}
-                                placeholder="e.g. +91 9876543210"
+                                placeholder={PHONE_EXAMPLE_PLACEHOLDER}
                                 className={cn(inputCls, errors.phone && 'border-red-400 focus:ring-red-400')}
                                 aria-invalid={Boolean(errors.phone)}
                                 aria-describedby={errors.phone ? 'lead-form-phone-error' : undefined}

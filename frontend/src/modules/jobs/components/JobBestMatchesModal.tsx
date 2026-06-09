@@ -27,6 +27,7 @@ import { CandidateStatusSelect } from '@/modules/candidates/components/Candidate
 import { CandidateNotesPanel } from '@/modules/candidates/components/CandidateNotesPanel';
 import { BestMatchNotesCell } from '@/modules/jobs/components/BestMatchNotesCell';
 import { candidateKeys, invalidateCandidatePipelineCaches } from '@/modules/candidates/queryKeys';
+import { PHONE_EXAMPLE_PLACEHOLDER } from '@/modules/candidates/validation/candidateValidation';
 
 const PAGE_SIZE = 10;
 const INTERVIEW_ROUNDS = ['', 'HR', 'L1', 'L2', 'Manager', 'Final'] as const;
@@ -1614,7 +1615,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                             onChange={(e) => updateInlineDraft('phone', e.target.value)}
                                                             onKeyDown={(e) => void handleInlineKeyDown(e, c)}
                                                             className={BEST_MATCH_INLINE_INPUT}
-                                                            placeholder="Phone"
+                                                            placeholder={PHONE_EXAMPLE_PLACEHOLDER}
                                                         />
                                                         {renderInlineEditControls(c, 'phone')}
                                                     </div>

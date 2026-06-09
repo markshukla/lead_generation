@@ -29,6 +29,7 @@ import { ContactCandidatePanel, type ContactPanelTab } from '@/modules/candidate
 import { extractValidationFieldErrors, getApiError } from '@/lib/apiUtils';
 import {
     isValidEmail,
+    PHONE_EXAMPLE_PLACEHOLDER,
     validateCandidateForm,
     validateCandidateFormField,
     type CandidateFormFieldKey,
@@ -1136,7 +1137,7 @@ function CandidatesPageInner() {
                                                                 onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
                                                                 onClick={(e) => e.stopPropagation()}
                                                                 className={INLINE_INPUT}
-                                                                placeholder="Phone"
+                                                                placeholder={PHONE_EXAMPLE_PLACEHOLDER}
                                                             />
                                                             {renderInlineEditControls(candidate, 'phone')}
                                                         </div>

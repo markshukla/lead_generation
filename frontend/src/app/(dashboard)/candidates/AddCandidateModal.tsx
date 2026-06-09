@@ -12,6 +12,7 @@ import {
 import { extractValidationFieldErrors, getApiError, isAbortError } from '@/lib/apiUtils';
 import {
     isValidEmail,
+    PHONE_EXAMPLE_PLACEHOLDER,
     validateCandidateForm,
     validateCandidateFormField,
     type CandidateFormFieldKey,
@@ -1506,7 +1507,7 @@ export function AddCandidateModal({
                             </div>
                             <div>
                                 <label className={LC}>Phone</label>
-                                <input type="tel" value={form.phone || ''} onChange={e => upd('phone', e.target.value)} onBlur={() => blurValidate('phone')} placeholder="+91 98765 43210" className={errors.phone ? IC_ERR : IC} />
+                                <input type="tel" value={form.phone || ''} onChange={e => upd('phone', e.target.value)} onBlur={() => blurValidate('phone')} placeholder={PHONE_EXAMPLE_PLACEHOLDER} className={errors.phone ? IC_ERR : IC} />
                                 {errors.phone && <p className="text-xs text-red-500 mt-0.5">{errors.phone}</p>}
                             </div>
                             <div>

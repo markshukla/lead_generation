@@ -8,6 +8,9 @@ export const DEFAULT_PHONE_REGION = 'IN' as const;
 export const PHONE_VALIDATION_MESSAGE =
   'Enter a valid phone number (default country: India), ';
 
+/** Shown in phone inputs — clearly an example, not a real number. */
+export const PHONE_EXAMPLE_PLACEHOLDER = 'e.g. +91 1234 567890';
+
 /** Same keys as `backend/apps/candidates/data/candidate_validation_constants.json` — keep files in sync. */
 export const C = {
   phoneDigitsMin: sharedLimits.phone_digits_min,
