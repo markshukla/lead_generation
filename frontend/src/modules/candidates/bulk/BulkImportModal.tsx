@@ -9,6 +9,7 @@ import { parseResumesBatched } from './parseResumeBatched';
 import { mergeAutofillResultIntoForm } from './mergeAutofillFromParseResult';
 import { buildCandidateForm } from '@/modules/candidates/candidateFormUtils';
 import { getApiError } from '@/lib/apiUtils';
+import { ModalBackdrop } from '@/components/ui/ModalBackdrop';
 import { jobsService, type Job } from '@/modules/jobs/services/jobsService';
 
 type Phase = 'parsing' | 'review' | 'finalizing' | 'summary';
@@ -279,7 +280,7 @@ export function BulkImportModal({
 
     if (phase === 'parsing') {
         return (
-            <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={onClose}>
+            <ModalBackdrop onClose={onClose} className="z-[60]">
                 <div
                     className="w-full max-w-md rounded-2xl bg-white p-8 shadow-2xl"
                     onClick={(e) => e.stopPropagation()}
@@ -296,7 +297,7 @@ export function BulkImportModal({
                         <Loader2 className="h-10 w-10 animate-spin text-purple-600" />
                     </div>
                 </div>
-            </div>
+            </ModalBackdrop>
         );
     }
 
@@ -316,7 +317,7 @@ export function BulkImportModal({
 
     if (phase === 'summary' && summary) {
         return (
-            <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={onClose}>
+            <ModalBackdrop onClose={onClose} className="z-[60]">
                 <div
                     className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
                     onClick={(e) => e.stopPropagation()}
@@ -361,7 +362,7 @@ export function BulkImportModal({
                         Done
                     </button>
                 </div>
-            </div>
+            </ModalBackdrop>
         );
     }
 
@@ -401,14 +402,14 @@ export function BulkImportModal({
 
     if (!item || n === 0) {
         return (
-            <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+            <ModalBackdrop onClose={onClose} className="z-[60] backdrop-blur-none">
                 <div className="rounded-2xl bg-white p-6" onClick={(e) => e.stopPropagation()}>
                     <p className="text-sm text-gray-600">No files to import.</p>
                     <button type="button" onClick={onClose} className="mt-4 text-purple-600">
                         Close
                     </button>
                 </div>
-            </div>
+            </ModalBackdrop>
         );
     }
 

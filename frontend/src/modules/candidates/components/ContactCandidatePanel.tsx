@@ -162,6 +162,7 @@ export function ContactCandidatePanel({
 
     return (
         <div
+            data-debug-contact-panel
             className={cn(
                 /* self-stretch + min-h-0: fill row height beside table; inner flex-1 can scroll */
                 'flex min-h-0 max-h-full min-w-0 flex-col self-stretch overflow-hidden bg-white',

@@ -21,6 +21,7 @@ import {
     ExternalLink,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ModalBackdrop } from '@/components/ui/ModalBackdrop';
 import { jobsService, Job, CreateJobPayload, type JobWritablePayload } from '@/modules/jobs/services/jobsService';
 import { JobBestMatchesModal } from '@/modules/jobs/components/JobBestMatchesModal';
 import { leadsService } from '@/modules/leads/services/leadsService';
@@ -766,12 +767,9 @@ function PostNewJobModal({
     const canPreviewJd = Boolean(jdFile || savedJdShowing);
 
     return (
-        <div
-            className={cn(
-                'fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm',
-                showJdSidePanel ? 'p-1.5 sm:p-2 md:p-3' : 'p-4',
-            )}
-            onClick={onClose}
+        <ModalBackdrop
+            onClose={onClose}
+            className={showJdSidePanel ? 'p-1.5 sm:p-2 md:p-3' : 'p-4'}
         >
             <div
                 className={cn(
@@ -1296,7 +1294,7 @@ function PostNewJobModal({
                 </div>
             </div>
         </div>
-        </div>
+        </ModalBackdrop>
     );
 }
 
@@ -1696,8 +1694,8 @@ function JobsPageInner() {
                 <button
                     type="button"
                     onClick={() => setBestMatchesModalJob(job)}
-                    title="Best matches"
-                    aria-label="Open best matches"
+                    title="Short Listed"
+                    aria-label="Open short listed"
                     className="inline-flex h-7 w-7 items-center justify-center rounded-md text-purple-600 transition-colors hover:bg-purple-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
                 >
                     <Users className="h-3.5 w-3.5" aria-hidden />
@@ -1731,14 +1729,14 @@ function JobsPageInner() {
                 {bestMatchCountsLoading ? (
                     <Loader2
                         className="h-4 w-4 animate-spin text-purple-600"
-                        aria-label="Loading best match count"
+                        aria-label="Loading short listed count"
                     />
                 ) : (
                     <button
                         type="button"
                         onClick={() => setBestMatchesModalJob(job)}
                         className="rounded-md px-1.5 py-0.5 text-sm font-semibold tabular-nums text-purple-700 hover:bg-purple-50 hover:underline focus:outline-none focus:ring-2 focus:ring-purple-400"
-                        title="Candidates in your pool matching this job (best match)"
+                        title="Candidates in your pool matching this job (short listed)"
                     >
                         {bestMatchCounts[job.id] ?? 0}
                     </button>
@@ -2043,7 +2041,7 @@ function JobsPageInner() {
                         <thead className="sticky top-0 z-10 bg-gray-50/95 backdrop-blur-sm">
                             <tr className="border-b border-gray-100">
                                 <th className="w-10 px-4 py-3" />
-                                <th className={cn('text-left', JOB_TH)}>Best matches</th>
+                                <th className={cn('text-left', JOB_TH)}>Short Listed</th>
                                 <th className={cn('text-left', JOB_TH)}>Company / Job Title</th>
                                 <th className={cn('text-left', JOB_TH)}>Department</th>
                                 <th className={cn('text-left', JOB_TH)}>Location</th>

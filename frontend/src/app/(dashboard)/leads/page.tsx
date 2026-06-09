@@ -6,6 +6,7 @@ import { Card, CardContent } from '@/components/ui/Card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/Table';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { ModalBackdrop } from '@/components/ui/ModalBackdrop';
 import { Search, Filter, Download, FileEdit, Check, Loader2, X, Mail, Trash2 } from 'lucide-react';
 import { leadsService, type LeadListItem, type LeadWritePayload } from '@/modules/leads/services/leadsService';
 import {
@@ -151,7 +152,7 @@ function LeadModal({
     };
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={onClose}>
+        <ModalBackdrop onClose={onClose}>
             <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
                     <div>
@@ -236,7 +237,7 @@ function LeadModal({
                     </div>
                 </form>
             </div>
-        </div>
+        </ModalBackdrop>
     );
 }
 

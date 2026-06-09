@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, Suspense, useCallback, useMemo } from 'react';
+import { useState, useEffect, Suspense, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
     Search, Filter, Download, Eye, FileEdit, Trash2, Mail, Check,
@@ -265,6 +265,8 @@ function CandidatesPageInner() {
     const PAGE_SIZE = 10;
     const [showBulkImport, setShowBulkImport] = useState(false);
     const [bulkFiles, setBulkFiles] = useState<File[] | null>(null);
+    const drawerRowRef = useRef<HTMLDivElement>(null);
+    const tableCardRef = useRef<HTMLDivElement>(null);
 
     const listParams = useMemo(
         () => buildCandidateApiParams(textCommitted, rangeFilters, statusFilter, currentPage),
@@ -646,6 +648,33 @@ function CandidatesPageInner() {
         };
     }, [filtersPanelOpen, isOverlayFiltersMode]);
 
+    useEffect(() => {
+        if (!selectedCandidate) return;
+        const measure = () => {
+            const drawerRow = drawerRowRef.current;
+            const tableCard = tableCardRef.current;
+            const panel = document.querySelector('[data-debug-contact-panel]') as HTMLElement | null;
+            const stickyAction = document.querySelector('[data-debug-sticky-action]') as HTMLElement | null;
+            const drawerRect = drawerRow?.getBoundingClientRect();
+            const tableRect = tableCard?.getBoundingClientRect();
+            const panelRect = panel?.getBoundingClientRect();
+            const stickyRect = stickyAction?.getBoundingClientRect();
+            const overlapPanelSticky =
+                panelRect && stickyRect
+                    ? stickyRect.right > panelRect.left && stickyRect.left < panelRect.right
+                    : null;
+            const rowOverflow =
+                drawerRect && tableRect && panelRect
+                    ? tableRect.width + panelRect.width > drawerRect.width + 1
+                    : null;
+            // #region agent log
+            fetch('http://127.0.0.1:7715/ingest/614c2e2e-a341-4a35-b735-2c8959b66e78',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'3f9085'},body:JSON.stringify({sessionId:'3f9085',runId:'pre-fix',hypothesisId:'H2-H3-H4',location:'candidates/page.tsx:layout-effect',message:'contact panel layout metrics',data:{viewportW:window.innerWidth,drawerW:drawerRect?.width,tableW:tableRect?.width,panelW:panelRect?.width,panelLeft:panelRect?.left,tableRight:tableRect?.right,stickyRight:stickyRect?.right,stickyZ:stickyAction?getComputedStyle(stickyAction).zIndex:null,rowOverflow,overlapPanelSticky,mainOverflow:getComputedStyle(document.querySelector('main')!).overflow},timestamp:Date.now()})}).catch(()=>{});
+            // #endregion
+        };
+        const t = window.setTimeout(measure, 350);
+        return () => window.clearTimeout(t);
+    }, [selectedCandidate]);
+
     const BULK_FILE_ACCEPT =
         '.pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
@@ -731,9 +760,10 @@ function CandidatesPageInner() {
                 </div>
 
                 {/* Card + contact drawer: same top, same height (flex stretch) */}
-                <div className="flex min-h-0 flex-1 items-stretch gap-0 transition-[gap] duration-300">
+                <div ref={drawerRowRef} className="flex min-h-0 flex-1 items-stretch gap-0 transition-[gap] duration-300">
                 {/* ── Table Card — flex-1; square inner corner when drawer open for flush join ── */}
                 <div
+                    ref={tableCardRef}
                     className={cn(
                         'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border border-gray-100 bg-white shadow-sm',
                         selectedCandidate ? 'rounded-l-2xl rounded-r-none border-r-0' : 'rounded-2xl'
@@ -952,8 +982,14 @@ function CandidatesPageInner() {
                                                             ? 'bg-purple-50/70'
                                                             : 'bg-white hover:bg-purple-50/40'
                                                 )}
-                                                onClick={() => {
+                                                onClick={(e) => {
                                                     if (isAnyInlineEditing) return;
+                                                    const td = (e.target as HTMLElement).closest('td');
+                                                    const cellIndex = td?.cellIndex ?? -1;
+                                                    const cellTag = (e.target as HTMLElement).tagName;
+                                                    // #region agent log
+                                                    fetch('http://127.0.0.1:7715/ingest/614c2e2e-a341-4a35-b735-2c8959b66e78',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'3f9085'},body:JSON.stringify({sessionId:'3f9085',runId:'pre-fix',hypothesisId:'H1',location:'candidates/page.tsx:row-click',message:'row click opened contact panel',data:{cellIndex,cellTag,candidateId:candidate.id,inlineEditing:isAnyInlineEditing},timestamp:Date.now()})}).catch(()=>{});
+                                                    // #endregion
                                                     setSelectedCandidate({ candidate, initialTab: 'email' });
                                                 }}
                                             >
@@ -1451,6 +1487,7 @@ function CandidatesPageInner() {
                                                 </td>
                                                 {/* Actions — sticky right so column stays visible when contact panel is open */}
                                                 <td
+                                                    data-debug-sticky-action={isRowSelected ? 'true' : undefined}
                                                     className={cn(
                                                         'pr-3 pl-2 py-3.5 whitespace-nowrap sticky right-0 z-20 border-l border-gray-100 shadow-[-8px_0_18px_-8px_rgba(0,0,0,0.1)]',
                                                         isAnyInlineEditing
