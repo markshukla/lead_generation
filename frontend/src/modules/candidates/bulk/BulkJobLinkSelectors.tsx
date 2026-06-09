@@ -41,8 +41,12 @@ const SEL =
     'block w-full min-w-0 max-w-full px-2.5 py-1.5 text-xs border border-gray-200 rounded-md bg-gray-50 text-gray-900 focus:outline-none focus:ring-2 focus:ring-purple-500 box-border appearance-auto';
 const LB = 'block text-[11px] font-semibold text-gray-600 mb-0.5';
 
+export type JobLinkLeadOption = { id: number; label: string };
+
 type Props = {
     jobs: Job[];
+    /** When set, company dropdown uses this list instead of deriving from jobs (faster on server). */
+    leads?: JobLinkLeadOption[];
     leadId: number | '';
     jobDescriptionId: number | '';
     onLeadChange: (id: number | '') => void;
@@ -54,6 +58,7 @@ type Props = {
 
 export function BulkJobLinkSelectors({
     jobs,
+    leads: leadsProp,
     leadId,
     jobDescriptionId,
     onLeadChange,
@@ -65,7 +70,7 @@ export function BulkJobLinkSelectors({
     const companyId = `${idBase}-company`;
     const jobId = `${idBase}-job`;
 
-    const leads = deriveDistinctLeads(jobs);
+    const companyOptions = leadsProp !== undefined ? leadsProp : deriveDistinctLeads(jobs);
     const jobOpts = jobsForLead(jobs, leadId);
     const jobSelectDisabled = disabled || leadId === '';
 
@@ -92,7 +97,7 @@ export function BulkJobLinkSelectors({
                     }}
                 >
                     <option value="">Optional — select client</option>
-                    {leads.map((l) => (
+                    {companyOptions.map((l) => (
                         <option key={l.id} value={l.id}>
                             {l.label}
                         </option>

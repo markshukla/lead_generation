@@ -1,4 +1,5 @@
 import { apiClient } from '@/services/apiClient';
+import { resolveApiBaseUrl } from '@/services/apiBaseUrl';
 import { API_ROUTES } from '@/services/apiRoutes';
 import { unwrapApiResponse } from '@/lib/apiUtils';
 
@@ -111,35 +112,57 @@ function buildJobFormData(data: Partial<JobWritablePayload>): FormData {
     return fd;
 }
 
-/** Max pages when loading jobs for company/job link dropdowns (avoids 50× sequential calls). */
-const LINKING_JOBS_MAX_PAGES = 5;
+/** One page is enough for bulk-import linking; avoids multi-request timeouts on slow servers. */
+const LINKING_JOBS_MAX_PAGES = 1;
 const LINKING_JOBS_PAGE_SIZE = 100;
+const LINKING_REQUEST_TIMEOUT_MS = 60_000;
 
 export const jobsService = {
-    async getJobs(params?: JobsListParams, config?: { signal?: AbortSignal }) {
+    async getJobs(params?: JobsListParams, config?: { signal?: AbortSignal; timeout?: number }) {
         const response = await apiClient.get(API_ROUTES.jobs.list, {
             params,
             signal: config?.signal,
+            timeout: config?.timeout,
         });
         return unwrapApiResponse<JobsListResponse>(response.data);
     },
 
     /**
-     * All job postings for link selectors (Add Candidate, bulk import).
-     * Stops at first empty page or when pagination ends (max 500 rows).
+     * Job postings for link selectors (bulk import fallback).
+     * Single page with extended timeout to reduce server timeouts.
      */
     async listForLinking(config?: { signal?: AbortSignal }): Promise<Job[]> {
+        const startedAt = Date.now();
+        const baseUrl = resolveApiBaseUrl();
+        // #region agent log
+        fetch('http://127.0.0.1:7715/ingest/614c2e2e-a341-4a35-b735-2c8959b66e78',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'3f9085'},body:JSON.stringify({sessionId:'3f9085',runId:'pre-fix',hypothesisId:'H1-H2',location:'jobsService.ts:listForLinking:start',message:'listForLinking started',data:{baseUrl,maxPages:LINKING_JOBS_MAX_PAGES,pageSize:LINKING_JOBS_PAGE_SIZE},timestamp:Date.now()})}).catch(()=>{});
+        // #endregion
         const aggregated: Job[] = [];
-        for (let page = 1; page <= LINKING_JOBS_MAX_PAGES; page += 1) {
-            const res = await this.getJobs(
-                { page, size: LINKING_JOBS_PAGE_SIZE },
-                { signal: config?.signal },
-            );
-            const batch = res.results ?? [];
-            aggregated.push(...batch);
-            if (!res.next || batch.length === 0) break;
+        try {
+            for (let page = 1; page <= LINKING_JOBS_MAX_PAGES; page += 1) {
+                const pageStarted = Date.now();
+                const res = await this.getJobs(
+                    { page, size: LINKING_JOBS_PAGE_SIZE },
+                    { signal: config?.signal, timeout: LINKING_REQUEST_TIMEOUT_MS },
+                );
+                const batch = res.results ?? [];
+                aggregated.push(...batch);
+                // #region agent log
+                fetch('http://127.0.0.1:7715/ingest/614c2e2e-a341-4a35-b735-2c8959b66e78',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'3f9085'},body:JSON.stringify({sessionId:'3f9085',runId:'pre-fix',hypothesisId:'H1',location:'jobsService.ts:listForLinking:page',message:'listForLinking page ok',data:{page,batchSize:batch.length,durationMs:Date.now()-pageStarted,hasNext:Boolean(res.next)},timestamp:Date.now()})}).catch(()=>{});
+                // #endregion
+                if (!res.next || batch.length === 0) break;
+            }
+            // #region agent log
+            fetch('http://127.0.0.1:7715/ingest/614c2e2e-a341-4a35-b735-2c8959b66e78',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'3f9085'},body:JSON.stringify({sessionId:'3f9085',runId:'pre-fix',hypothesisId:'H1',location:'jobsService.ts:listForLinking:done',message:'listForLinking finished',data:{totalJobs:aggregated.length,durationMs:Date.now()-startedAt},timestamp:Date.now()})}).catch(()=>{});
+            // #endregion
+            return aggregated;
+        } catch (err) {
+            const e = err as { code?: string; message?: string };
+            // #region agent log
+            fetch('http://127.0.0.1:7715/ingest/614c2e2e-a341-4a35-b735-2c8959b66e78',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'3f9085'},body:JSON.stringify({sessionId:'3f9085',runId:'pre-fix',hypothesisId:'H1-H2-H5',location:'jobsService.ts:listForLinking:error',message:'listForLinking failed',data:{baseUrl,code:e?.code,errorMessage:e?.message,durationMs:Date.now()-startedAt},timestamp:Date.now()})}).catch(()=>{});
+            // #endregion
+            throw err;
         }
-        return aggregated;
     },
 
     async getStats() {

@@ -26,7 +26,12 @@ import {
 import { cn } from '@/lib/utils';
 import { CANDIDATE_STATUS_OPTIONS } from '@/modules/candidates/candidateStatus';
 import { jobsService, type Job } from '@/modules/jobs/services/jobsService';
-import { BulkJobLinkSelectors } from '@/modules/candidates/bulk/BulkJobLinkSelectors';
+import { leadsService, type LeadListItem } from '@/modules/leads/services/leadsService';
+import { resolveApiBaseUrl } from '@/services/apiBaseUrl';
+import {
+    BulkJobLinkSelectors,
+    type JobLinkLeadOption,
+} from '@/modules/candidates/bulk/BulkJobLinkSelectors';
 
 // ─── Add Candidate Modal ─────────────────────────────────────────────────────
 
@@ -647,6 +652,9 @@ export function AddCandidateModal({
     const [bulkLinkJobId, setBulkLinkJobId] = useState<number | ''>('');
 
     /** Manual add/edit: optional link to a job posting */
+    const [manualLinkLeads, setManualLinkLeads] = useState<JobLinkLeadOption[]>([]);
+    const [manualLinkLeadsLoading, setManualLinkLeadsLoading] = useState(false);
+    const [manualLinkLeadsError, setManualLinkLeadsError] = useState<string | null>(null);
     const [manualJobs, setManualJobs] = useState<Job[]>([]);
     const [manualJobsLoading, setManualJobsLoading] = useState(false);
     const [manualJobsError, setManualJobsError] = useState<string | null>(null);
@@ -834,19 +842,95 @@ export function AddCandidateModal({
     useEffect(() => {
         if (isBulkImport) return;
         const controller = new AbortController();
+        setManualLinkLeadsLoading(true);
+        setManualLinkLeadsError(null);
+        void (async () => {
+            const startedAt = Date.now();
+            const baseUrl = resolveApiBaseUrl();
+            // #region agent log
+            fetch('http://127.0.0.1:7715/ingest/614c2e2e-a341-4a35-b735-2c8959b66e78',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'3f9085'},body:JSON.stringify({sessionId:'3f9085',runId:'pre-fix',hypothesisId:'H2-H3',location:'AddCandidateModal.tsx:load-leads:start',message:'loading clients for company dropdown',data:{baseUrl},timestamp:Date.now()})}).catch(()=>{});
+            // #endregion
+            try {
+                const response = await leadsService.getLeads();
+                let rows: LeadListItem[] = [];
+                if (Array.isArray(response)) {
+                    rows = response;
+                } else if (response && typeof response === 'object' && Array.isArray(response.results)) {
+                    rows = response.results;
+                }
+                const options: JobLinkLeadOption[] = rows
+                    .filter((row) => row.id != null)
+                    .map((row) => ({
+                        id: row.id,
+                        label:
+                            row.company_name?.trim() ||
+                            `${row.first_name || ''} ${row.last_name || ''}`.trim() ||
+                            `Client #${row.id}`,
+                    }))
+                    .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }));
+                if (controller.signal.aborted) return;
+                setManualLinkLeads(options);
+                setManualLinkLeadsError(null);
+                // #region agent log
+                fetch('http://127.0.0.1:7715/ingest/614c2e2e-a341-4a35-b735-2c8959b66e78',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'3f9085'},body:JSON.stringify({sessionId:'3f9085',runId:'pre-fix',hypothesisId:'H3',location:'AddCandidateModal.tsx:load-leads:done',message:'clients loaded',data:{count:options.length,durationMs:Date.now()-startedAt},timestamp:Date.now()})}).catch(()=>{});
+                // #endregion
+            } catch (e) {
+                if (controller.signal.aborted || isAbortError(e)) return;
+                const err = e as { code?: string; message?: string };
+                setManualLinkLeads([]);
+                setManualLinkLeadsError(getApiError(e));
+                // #region agent log
+                fetch('http://127.0.0.1:7715/ingest/614c2e2e-a341-4a35-b735-2c8959b66e78',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'3f9085'},body:JSON.stringify({sessionId:'3f9085',runId:'pre-fix',hypothesisId:'H2-H3-H5',location:'AddCandidateModal.tsx:load-leads:error',message:'clients load failed',data:{baseUrl,code:err?.code,errorMessage:err?.message,durationMs:Date.now()-startedAt},timestamp:Date.now()})}).catch(()=>{});
+                // #endregion
+            } finally {
+                if (!controller.signal.aborted) setManualLinkLeadsLoading(false);
+            }
+        })();
+        return () => {
+            controller.abort();
+        };
+    }, [isBulkImport]);
+
+    useEffect(() => {
+        if (isBulkImport || manualLeadId === '') {
+            setManualJobs([]);
+            setManualJobsError(null);
+            setManualJobsLoading(false);
+            return;
+        }
+        const controller = new AbortController();
+        setManualJobs([]);
         setManualJobsLoading(true);
         setManualJobsError(null);
         void (async () => {
+            const startedAt = Date.now();
+            const baseUrl = resolveApiBaseUrl();
+            // #region agent log
+            fetch('http://127.0.0.1:7715/ingest/614c2e2e-a341-4a35-b735-2c8959b66e78',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'3f9085'},body:JSON.stringify({sessionId:'3f9085',runId:'pre-fix',hypothesisId:'H1',location:'AddCandidateModal.tsx:load-jobs:start',message:'loading jobs for selected client',data:{baseUrl,leadId:manualLeadId},timestamp:Date.now()})}).catch(()=>{});
+            // #endregion
             try {
-                const aggregated = await jobsService.listForLinking({
-                    signal: controller.signal,
-                });
-                setManualJobs(aggregated);
+                const res = await jobsService.getJobs(
+                    { lead_id: manualLeadId, size: 100 },
+                    { signal: controller.signal, timeout: 60_000 },
+                );
+                const batch = res.results ?? [];
+                if (controller.signal.aborted) return;
+                setManualJobs(batch);
                 setManualJobsError(null);
+                setManualJobId((prev) =>
+                    prev !== '' && batch.some((j) => j.id === prev) ? prev : '',
+                );
+                // #region agent log
+                fetch('http://127.0.0.1:7715/ingest/614c2e2e-a341-4a35-b735-2c8959b66e78',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'3f9085'},body:JSON.stringify({sessionId:'3f9085',runId:'pre-fix',hypothesisId:'H1',location:'AddCandidateModal.tsx:load-jobs:done',message:'jobs loaded for client',data:{leadId:manualLeadId,jobCount:batch.length,durationMs:Date.now()-startedAt},timestamp:Date.now()})}).catch(()=>{});
+                // #endregion
             } catch (e) {
                 if (controller.signal.aborted || isAbortError(e)) return;
+                const err = e as { code?: string; message?: string };
                 setManualJobs([]);
                 setManualJobsError(getApiError(e));
+                // #region agent log
+                fetch('http://127.0.0.1:7715/ingest/614c2e2e-a341-4a35-b735-2c8959b66e78',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'3f9085'},body:JSON.stringify({sessionId:'3f9085',runId:'pre-fix',hypothesisId:'H1-H5',location:'AddCandidateModal.tsx:load-jobs:error',message:'jobs load failed',data:{baseUrl,leadId:manualLeadId,code:err?.code,errorMessage:err?.message,durationMs:Date.now()-startedAt},timestamp:Date.now()})}).catch(()=>{});
+                // #endregion
             } finally {
                 if (!controller.signal.aborted) setManualJobsLoading(false);
             }
@@ -854,7 +938,7 @@ export function AddCandidateModal({
         return () => {
             controller.abort();
         };
-    }, [isBulkImport]);
+    }, [isBulkImport, manualLeadId]);
 
     useEffect(() => {
         if (!bulkContext) return;
@@ -1371,22 +1455,44 @@ export function AddCandidateModal({
                                     </p>
                                     <BulkJobLinkSelectors
                                         compact
+                                        leads={manualLinkLeads}
                                         jobs={manualJobs}
                                         leadId={manualLeadId}
                                         jobDescriptionId={manualJobId}
                                         onLeadChange={setManualLeadId}
                                         onJobChange={setManualJobId}
-                                        disabled={submitting || parsingResume || manualJobsLoading}
+                                        disabled={
+                                            submitting ||
+                                            parsingResume ||
+                                            manualLinkLeadsLoading ||
+                                            manualJobsLoading
+                                        }
                                     />
-                                    {manualJobsLoading && (
+                                    {manualLinkLeadsLoading && (
+                                        <p className="text-xs text-gray-500">Loading companies…</p>
+                                    )}
+                                    {manualLinkLeadsError && (
+                                        <p className="text-xs text-red-600">{manualLinkLeadsError}</p>
+                                    )}
+                                    {!manualLinkLeadsLoading &&
+                                        manualLinkLeads.length === 0 &&
+                                        !manualLinkLeadsError && (
+                                        <p className="text-xs text-amber-700">
+                                            No clients found — add a client under Clients first, or save without linking.
+                                        </p>
+                                    )}
+                                    {manualJobsLoading && manualLeadId !== '' && (
                                         <p className="text-xs text-gray-500">Loading job postings…</p>
                                     )}
                                     {manualJobsError && (
                                         <p className="text-xs text-red-600">{manualJobsError}</p>
                                     )}
-                                    {!manualJobsLoading && manualJobs.length === 0 && !manualJobsError && (
+                                    {manualLeadId !== '' &&
+                                        !manualJobsLoading &&
+                                        manualJobs.length === 0 &&
+                                        !manualJobsError && (
                                         <p className="text-xs text-amber-700">
-                                            No job postings found — you can still save the candidate without a link.
+                                            No job postings for this client — you can still save without a link.
                                         </p>
                                     )}
                                 </div>
