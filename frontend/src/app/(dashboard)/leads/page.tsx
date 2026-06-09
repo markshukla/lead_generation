@@ -507,6 +507,26 @@ function LeadsPageInner() {
           }
         : null;
 
+    const handleExportCsv = async () => {
+        try {
+            const params: { search?: string; status?: string } = {};
+            const term = searchTerm.trim();
+            if (term) params.search = term;
+            if (statusFilter !== 'All Status') params.status = statusFilter.toLowerCase();
+
+            const blob = await leadsService.exportLeadsCsvBlob(params);
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'clients_export.csv';
+            a.click();
+            URL.revokeObjectURL(url);
+        } catch (err) {
+            console.error('Export failed', err);
+            alert(getApiError(err) || 'Export failed.');
+        }
+    };
+
     return (
         <div className="flex flex-col gap-6">
             <div className="flex justify-between items-center">
@@ -515,7 +535,7 @@ function LeadsPageInner() {
                     <p className="text-sm text-gray-500 mt-1">Track and manage all your client contacts.</p>
                 </div>
                 <div className="flex gap-3">
-                    <Button variant="outline" className="gap-2">
+                    <Button variant="outline" className="gap-2" onClick={() => void handleExportCsv()}>
                         <Download className="h-4 w-4" />
                         Export
                     </Button>

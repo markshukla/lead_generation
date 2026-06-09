@@ -620,6 +620,32 @@ ensure_pg_trgm_extension() {
     exit 1
 }
 
+ensure_app_db_object_ownership() {
+    # After pg_restore as postgres, tables stay owned by postgres while Django migrates as DATABASE_USER.
+    if [ -n "$DB_HOST_TRIMMED" ] && [ "$DB_HOST_TRIMMED" != "127.0.0.1" ] && [ "$DB_HOST_TRIMMED" != "localhost" ]; then
+        return 0
+    fi
+    if [ "$DB_USER_VALUE" = "postgres" ]; then
+        return 0
+    fi
+    echo "Ensuring public schema objects in '${DB_NAME_VALUE}' are owned by '${DB_USER_VALUE}'..."
+    sudo -u postgres psql -v ON_ERROR_STOP=1 -d "$DB_NAME_VALUE" <<EOSQL
+DO \$\$
+DECLARE r RECORD;
+BEGIN
+  FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public'
+  LOOP
+    EXECUTE format('ALTER TABLE public.%I OWNER TO %I', r.tablename, '${DB_USER_VALUE}');
+  END LOOP;
+  FOR r IN SELECT sequence_name FROM information_schema.sequences WHERE sequence_schema = 'public'
+  LOOP
+    EXECUTE format('ALTER SEQUENCE public.%I OWNER TO %I', r.sequence_name, '${DB_USER_VALUE}');
+  END LOOP;
+END \$\$;
+EOSQL
+    echo "✅ Public tables/sequences owned by ${DB_USER_VALUE}"
+}
+
 if [ -z "$DB_HOST_TRIMMED" ] || [ "$DB_HOST_TRIMMED" = "127.0.0.1" ] || [ "$DB_HOST_TRIMMED" = "localhost" ]; then
     bootstrap_local_postgres
 else
@@ -658,6 +684,7 @@ fi
 
 install_pg_trgm_contrib_packages
 ensure_pg_trgm_extension
+ensure_app_db_object_ownership
 REMOTE_DB
 
 # =========================================

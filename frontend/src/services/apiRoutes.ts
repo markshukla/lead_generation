@@ -22,6 +22,7 @@ export const API_ROUTES = {
     leads: {
         list: '/leads/',
         detail: (id: string | number) => `/leads/${id}/`,
+        export: '/leads/export/',
     },
     candidates: {
         list: '/candidates/candidates/',

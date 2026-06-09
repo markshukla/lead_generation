@@ -78,4 +78,12 @@ export const leadsService = {
     deleteLead: async (id: number | string) => {
         await apiClient.delete(API_ROUTES.leads.detail(id));
     },
+
+    exportLeadsCsvBlob: async (params?: { search?: string; status?: string }) => {
+        const response = await apiClient.get(API_ROUTES.leads.export, {
+            params,
+            responseType: 'blob',
+        });
+        return response.data as Blob;
+    },
 };
