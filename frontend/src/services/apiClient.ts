@@ -1,12 +1,11 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { unwrapData } from '@/lib/apiUtils';
+import { resolveApiBaseUrl } from '@/services/apiBaseUrl';
 import { API_ROUTES } from '@/services/apiRoutes';
 
-// Default to local Django server
-const baseURL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+export { resolveApiBaseUrl } from '@/services/apiBaseUrl';
 
 export const apiClient = axios.create({
-    baseURL,
     timeout: 30_000,
     headers: {
         'Content-Type': 'application/json',
@@ -51,6 +50,7 @@ function setAuthHeader(config: InternalAxiosRequestConfig, token: string) {
 
 // Interceptor to add auth token and company ID
 apiClient.interceptors.request.use((config) => {
+    config.baseURL = resolveApiBaseUrl();
     if (config.data instanceof FormData) {
         delete config.headers['Content-Type'];
     }
@@ -109,7 +109,7 @@ apiClient.interceptors.response.use(
 
         try {
             const response = await axios.post(
-                `${baseURL}${API_ROUTES.auth.tokenRefresh}`,
+                `${resolveApiBaseUrl()}${API_ROUTES.auth.tokenRefresh}`,
                 { refresh: refreshToken },
                 { headers: { 'Content-Type': 'application/json' }, timeout: 30_000 }
             );

@@ -3,6 +3,8 @@
  * Preview/blob logic lives in documentPreview.ts; UI uses DocumentOpenButton.
  */
 
+import { resolveApiBaseUrl } from '@/services/apiBaseUrl';
+
 export type DocumentLinkStatus = 'missing' | 'invalid' | 'ready';
 
 export type ResolvedDocumentLink = {
@@ -18,7 +20,7 @@ export type DocumentLinkState =
 const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
 
 export function getApiBaseUrl(): string {
-    return (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000').replace(/\/$/, '');
+    return resolveApiBaseUrl();
 }
 
 export function isAbsoluteHttpUrl(url: string): boolean {
