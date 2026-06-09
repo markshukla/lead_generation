@@ -1211,7 +1211,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         if (!job || selectedIds.size === 0) return;
         const roleTitle = job.client_job_designation ?? job.industry_designation ?? 'Role';
         const company = job.lead?.company_name?.trim() || 'Company';
-        const header = `Best matches — ${company} · ${roleTitle}`;
+        const header = `Short Listed — ${company} · ${roleTitle}`;
         const ids = [...selectedIds].sort((a, b) => a - b);
         const lines = ids.map((id) => {
             const line = selectedCandidateLabelsRef.current.get(id);
@@ -1221,7 +1221,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
 
         if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
             try {
-                await navigator.share({ title: 'Best matches', text });
+                await navigator.share({ title: 'Short Listed', text });
                 return;
             } catch (err) {
                 const name = err instanceof Error ? err.name : '';
@@ -1279,7 +1279,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                 >
                     <div className="min-w-0">
                         <h2 id="best-matches-title" className="text-lg font-semibold text-gray-900">
-                            Best matches
+                            Short Listed
                         </h2>
                         <p className="mt-0.5 truncate text-sm text-gray-500" title={`${job.lead?.company_name ?? ''} — ${title}`}>
                             <span className="font-medium text-gray-700">{job.lead?.company_name ?? 'Company'}</span>
