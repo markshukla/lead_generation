@@ -436,18 +436,21 @@ class BulkResumeParseUploadSerializer(serializers.Serializer):
             raise serializers.ValidationError(
                 {"resumes": "At least one resume file is required (field: resumes)."}
             )
-        max_files = int(getattr(settings, "RESUME_BULK_MAX_FILES", 20) or 20)
+        from core.upload_limits import (
+            get_resume_bulk_max_files,
+            get_resume_bulk_max_total_bytes,
+            resume_bulk_total_too_large_message,
+        )
+
+        max_files = get_resume_bulk_max_files()
         if len(files) > max_files:
             raise serializers.ValidationError(
                 {"resumes": f"At most {max_files} file(s) allowed per request."}
             )
-        max_total = int(getattr(settings, "RESUME_BULK_MAX_TOTAL_BYTES", 0) or 0)
-        if max_total > 0:
-            total = sum(int(getattr(f, "size", 0) or 0) for f in files)
-            if total > max_total:
-                raise serializers.ValidationError(
-                    {"resumes": "Total upload size exceeds the configured limit for bulk parse."}
-                )
+        max_total = get_resume_bulk_max_total_bytes()
+        total = sum(int(getattr(f, "size", 0) or 0) for f in files)
+        if total > max_total:
+            raise serializers.ValidationError({"resumes": resume_bulk_total_too_large_message()})
         for f in files:
             name = getattr(f, "name", "") or ""
             try:

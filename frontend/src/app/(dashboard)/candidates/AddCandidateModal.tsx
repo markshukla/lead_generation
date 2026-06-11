@@ -31,6 +31,9 @@ import {
     BulkJobLinkSelectors,
     type JobLinkLeadOption,
 } from '@/modules/candidates/bulk/BulkJobLinkSelectors';
+import { useResumeUploadLimits } from '@/hooks/useResumeUploadLimits';
+import { validateResumeFileSize } from '@/modules/candidates/utils/resumeUploadValidation';
+import type { ResumeUploadLimits } from '@/services/uploadConfigService';
 
 // ─── Add Candidate Modal ─────────────────────────────────────────────────────
 
@@ -164,6 +167,7 @@ function AddCandidateModalResumeCard({
     previewLoading = false,
     onRejectedFile,
     onLockedRemove,
+    resumeUploadLimits,
 }: {
     file: File | null;
     onFileChange: (f: File | null) => void;
@@ -180,6 +184,7 @@ function AddCandidateModalResumeCard({
     previewLoading?: boolean;
     onRejectedFile?: (message: string) => void;
     onLockedRemove?: () => void;
+    resumeUploadLimits?: ResumeUploadLimits;
 }) {
     const inputRef = useRef<HTMLInputElement>(null);
     const [isDraggingOver, setIsDraggingOver] = useState(false);
@@ -197,6 +202,13 @@ function AddCandidateModalResumeCard({
         if (nextFile && !isAcceptedResumeFile(nextFile)) {
             onRejectedFile?.(`Only ${RESUME_ACCEPT_LABEL} resumes are supported.`);
             return;
+        }
+        if (nextFile) {
+            const sizeError = validateResumeFileSize(nextFile, resumeUploadLimits);
+            if (sizeError) {
+                onRejectedFile?.(sizeError);
+                return;
+            }
         }
         onFileChange(nextFile);
     };
@@ -602,6 +614,7 @@ export function AddCandidateModal({
     initialData?: Candidate;
     bulkContext?: AddCandidateBulkContext;
 }) {
+    const { data: resumeUploadLimits } = useResumeUploadLimits();
     const [form, setForm] = useState<CreateCandidatePayload>(buildCandidateForm(initialData));
     const [secondaryEmailInput, setSecondaryEmailInput] = useState('');
     const [skillInput, setSkillInput] = useState('');
@@ -1497,6 +1510,7 @@ export function AddCandidateModal({
                         </div>
                         <AddCandidateModalResumeCard
                             file={resumeFile}
+                            resumeUploadLimits={resumeUploadLimits}
                             lockAttachment={Boolean(bulkContext)}
                             disabled={submitting}
                             onPreview={openResumePreview}

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { UploadLimitsPreloader } from '@/components/providers/UploadLimitsPreloader';
 
 /**
  * Redirects to login when there is no JWT. Prevents dashboard pages from hanging
@@ -26,5 +27,10 @@ export function DashboardAuthGuard({ children }: { children: React.ReactNode }) 
         );
     }
 
-    return <>{children}</>;
+    return (
+        <>
+            <UploadLimitsPreloader />
+            {children}
+        </>
+    );
 }

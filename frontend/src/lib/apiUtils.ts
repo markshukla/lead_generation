@@ -1,3 +1,5 @@
+import { resumeUploadTooLargeApiMessage } from '@/modules/candidates/utils/resumeUploadValidation';
+
 /**
  * API response utilities for backend envelope format:
  * Success: { success: true, data: T }
@@ -100,6 +102,9 @@ export function getApiError(err: unknown): string {
 
   if (e.response) {
     const status = e.response.status;
+    if (status === 413) {
+      return resumeUploadTooLargeApiMessage();
+    }
     if (status === 502 || status === 503 || status === 504) {
       return 'The service is temporarily unavailable. Please try again in a moment.';
     }
@@ -109,8 +114,23 @@ export function getApiError(err: unknown): string {
   }
 
   const data = e?.response?.data;
+  if (typeof data === 'string' && /413|entity too large/i.test(data)) {
+    return resumeUploadTooLargeApiMessage();
+  }
   if (data && typeof data === 'object') {
     const obj = data as Record<string, unknown>;
+    const drfFieldMessages: string[] = [];
+    for (const [field, val] of Object.entries(obj)) {
+      if (field === 'error' || field === 'detail' || field === 'message' || field === 'success') continue;
+      if (Array.isArray(val) && val.length > 0) {
+        drfFieldMessages.push(`${field}: ${val.map(String).join(', ')}`);
+      } else if (typeof val === 'string' && val.trim()) {
+        drfFieldMessages.push(`${field}: ${val}`);
+      }
+    }
+    if (drfFieldMessages.length === 1) return drfFieldMessages[0].replace(/^[^:]+:\s*/, '');
+    if (drfFieldMessages.length > 1) return drfFieldMessages.join('; ');
+
     if (obj.error && typeof obj.error === 'object' && obj.error !== null) {
       const inner = obj.error as Record<string, unknown>;
       const msg = inner.message;

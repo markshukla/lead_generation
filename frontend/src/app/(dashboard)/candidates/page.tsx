@@ -40,6 +40,8 @@ import { DocumentOpenButton } from '@/modules/candidates/components/DocumentOpen
 import { toDateInputValue } from '@/modules/candidates/candidateFormUtils';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BulkImportModal } from '@/modules/candidates/bulk';
+import { useResumeUploadLimits } from '@/hooks/useResumeUploadLimits';
+import { filterResumeFilesWithinLimit } from '@/modules/candidates/utils/resumeUploadValidation';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 const AVATAR_COLORS = [
@@ -234,6 +236,7 @@ function CandidatesPageInner() {
     const searchParams = useSearchParams();
     const router = useRouter();
     const queryClient = useQueryClient();
+    const { data: resumeUploadLimits } = useResumeUploadLimits();
     const [textDraft, setTextDraft] = useState<CandidateTextFilters>({
         search: '',
         full_name: '',
@@ -658,7 +661,12 @@ function CandidatesPageInner() {
         // Snapshot before clearing: FileList can be a live view; clearing the input can empty it in some browsers.
         const picked = Array.from(fileList);
         e.target.value = '';
-        setBulkFiles(picked);
+        const { accepted, rejected } = filterResumeFilesWithinLimit(picked, resumeUploadLimits);
+        if (rejected.length > 0) {
+            alert(rejected.join('\n'));
+        }
+        if (!accepted.length) return;
+        setBulkFiles(accepted);
         setShowBulkImport(true);
     };
 

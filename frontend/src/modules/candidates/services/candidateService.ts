@@ -380,6 +380,7 @@ export const candidateService = {
         fd.append('resume', file);
         const response = await apiClient.post(API_ROUTES.candidates.parseResume, fd, {
             signal: config?.signal,
+            timeout: 90_000,
         });
         const data = unwrapApiResponse<{
             fields?: ResumeAutofillApiFields;

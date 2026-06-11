@@ -1,4 +1,7 @@
 export const API_ROUTES = {
+    config: {
+        public: '/config/public/',
+    },
     auth: {
         login: '/auth/login/',
         tokenRefresh: '/auth/token/refresh/',

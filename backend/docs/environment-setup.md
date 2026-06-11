@@ -142,7 +142,18 @@ NOTIF_ENABLED_CHANNELS=in_app
 NOTIF_DISPATCH_SYNC=1
 ```
 
-**Optional (resume autofill and bulk parse):** `RESUME_BULK_MAX_FILES` (default `20`) caps how many files may be sent to `POST /candidates/candidates/bulk-parse-resume/`. `RESUME_BULK_MAX_TOTAL_BYTES` (default `0` = no cap) enforces a maximum combined size for that request when set in `.env`.
+### Resume upload size limits
+
+Set both in backend `.env` / `.env.prod` (deploy scripts source the same file):
+
+| Variable | Example | Role |
+|----------|---------|------|
+| `MAX_RESUME_FILE_SIZE_MB` | `10` | Backend validation (`core/upload_limits.py`) and frontend via `GET /config/public/`. |
+| `NGINX_CLIENT_MAX_BODY_SIZE_MB` | `12` | Written to nginx `client_max_body_size` on deploy. **Must be greater than** `MAX_RESUME_FILE_SIZE_MB`. |
+
+Deploy scripts fail fast if nginx limit ≤ resume limit. After changing either value, redeploy backend **and** frontend so nginx is regenerated.
+
+**Bulk parse:** `RESUME_BULK_MAX_FILES` (default `20`) caps files per request. `RESUME_BULK_MAX_TOTAL_BYTES` defaults to `max_files × max_resume_file_bytes` when unset (`0`).
 
 **New machine checklist (resume autofill):**
 

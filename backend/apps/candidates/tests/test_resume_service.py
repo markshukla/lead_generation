@@ -258,6 +258,26 @@ class ResumeServiceTests(APITestCase):
         self.assertTrue(response.data["success"])
         self.assertEqual(response.data["data"]["fields"]["primary_email"], "alice.j@example.com")
 
+    @override_settings(MAX_RESUME_FILE_SIZE_MB=1)
+    def test_parse_resume_endpoint_rejects_oversize_file(self):
+        from core.upload_limits import resume_file_too_large_message
+
+        user = get_user_model().objects.create_user(email="parser-big@example.com", password="testpass123")
+        self.client.force_authenticate(user=user)
+
+        uploaded = SimpleUploadedFile("big.pdf", b"x" * (1024 * 1024 + 1), content_type="application/pdf")
+        response = self.client.post(
+            "/candidates/candidates/parse-resume/",
+            {"resume": uploaded},
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            response.data["error"]["fields"]["resume"],
+            resume_file_too_large_message(),
+        )
+
     def test_parse_resume_endpoint_rejects_unsupported_file_types(self):
         user = get_user_model().objects.create_user(email="parser-invalid@example.com", password="testpass123")
         self.client.force_authenticate(user=user)

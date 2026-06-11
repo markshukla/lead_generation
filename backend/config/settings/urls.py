@@ -13,6 +13,8 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.http import JsonResponse
 
+from core.views.public_config import PublicConfigView
+
 
 def health_check(request):
     return JsonResponse({"success": True, "data": {"status": "ok"}})
@@ -26,6 +28,7 @@ urlpatterns = [
     path("auth/", include("apps.authentication.urls")),
     path("candidates/", include("apps.candidates.urls")),
     path("health/", health_check, name="health_check"),
+    path("config/public/", PublicConfigView.as_view(), name="public_config"),
     path("leads/", include("apps.leads.urls")),
     path("jobs/", include("apps.jobs.urls")),
     path("interviews/", include("apps.interviews.urls")),

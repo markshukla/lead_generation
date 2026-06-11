@@ -53,6 +53,13 @@ PYTHON_BIN_REMOTE="${PYTHON_BIN_REMOTE:-python3.11}"
 
 log() { echo -e "[`date +%H:%M:%S`] $*"; }
 
+MAX_RESUME_FILE_SIZE_MB="${MAX_RESUME_FILE_SIZE_MB:-10}"
+NGINX_CLIENT_MAX_BODY_SIZE_MB="${NGINX_CLIENT_MAX_BODY_SIZE_MB:-12}"
+if ! python3 -c "import sys; r=float('${MAX_RESUME_FILE_SIZE_MB}'); n=float('${NGINX_CLIENT_MAX_BODY_SIZE_MB}'); sys.exit(0 if n > r else 1)"; then
+    echo "❌ NGINX_CLIENT_MAX_BODY_SIZE_MB (${NGINX_CLIENT_MAX_BODY_SIZE_MB}) must be greater than MAX_RESUME_FILE_SIZE_MB (${MAX_RESUME_FILE_SIZE_MB})"
+    exit 1
+fi
+
 # GitHub: HTTPS may use GITHUB_TOKEN; SSH uses deploy key on EC2 (see deploy env file).
 effective_git_remote_url() {
     : "${REPO_URL:?REPO_URL missing in deploy env file}"
@@ -799,6 +806,7 @@ fi
 # 8️⃣ Nginx
 # =========================================
 log "🌐 Nginx setup"
+log "Upload limits: MAX_RESUME_FILE_SIZE_MB=${MAX_RESUME_FILE_SIZE_MB}, NGINX_CLIENT_MAX_BODY_SIZE_MB=${NGINX_CLIENT_MAX_BODY_SIZE_MB}"
 
 # Nginx must traverse /home/<user>/data/... for static/media outside the repo tree.
 DATA_PARENT_DIR="$(dirname "$STATIC_ROOT")"
@@ -808,6 +816,8 @@ $SSH "sudo tee /etc/nginx/conf.d/$NGINX_SITE_NAME.conf >/dev/null <<EOF
 server {
     listen 80;
     server_name $NGINX_SERVER_NAME;
+    # From .env: NGINX_CLIENT_MAX_BODY_SIZE_MB (must be > MAX_RESUME_FILE_SIZE_MB)
+    client_max_body_size ${NGINX_CLIENT_MAX_BODY_SIZE_MB}m;
 
     location /static/ {
         alias $STATIC_ROOT/;
@@ -818,6 +828,9 @@ server {
     }
 
     location / {
+        client_max_body_size ${NGINX_CLIENT_MAX_BODY_SIZE_MB}m;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
         proxy_pass http://127.0.0.1:$BACKEND_PORT;
         proxy_set_header Host \\\$host;
         proxy_set_header X-Real-IP \\\$remote_addr;

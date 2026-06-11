@@ -197,15 +197,14 @@ def normalize_autofill_payload(parsed_data: dict[str, Any]) -> dict[str, Any]:
 
 def validate_resume_upload_security(uploaded_file) -> None:
     """
-    Serializer hook for resume upload preflight.
-
-    Legacy parser validates extension via :func:`validate_supported_extension`;
-    keep this as a stable no-op so API serializers do not require a separate
-    security module.
+    Serializer hook for resume upload preflight: extension + configured size cap.
     """
+    from core.upload_limits import validate_resume_file_size
+
     name = getattr(uploaded_file, "name", "") or ""
     if name:
         validate_supported_extension(name)
+    validate_resume_file_size(uploaded_file)
 
 
 def parse_resume_upload(uploaded_file) -> dict[str, Any]:

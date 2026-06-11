@@ -48,6 +48,13 @@ SCP="scp -i $KEY_PATH -o StrictHostKeyChecking=accept-new"
 
 log() { echo -e "[`date +%H:%M:%S`] $*"; }
 
+MAX_RESUME_FILE_SIZE_MB="${MAX_RESUME_FILE_SIZE_MB:-10}"
+NGINX_CLIENT_MAX_BODY_SIZE_MB="${NGINX_CLIENT_MAX_BODY_SIZE_MB:-12}"
+if ! python3 -c "import sys; r=float('${MAX_RESUME_FILE_SIZE_MB}'); n=float('${NGINX_CLIENT_MAX_BODY_SIZE_MB}'); sys.exit(0 if n > r else 1)"; then
+    echo "❌ NGINX_CLIENT_MAX_BODY_SIZE_MB (${NGINX_CLIENT_MAX_BODY_SIZE_MB}) must be greater than MAX_RESUME_FILE_SIZE_MB (${MAX_RESUME_FILE_SIZE_MB})"
+    exit 1
+fi
+
 effective_git_remote_url() {
     local url="$REPO_URL"
     local tok="${GITHUB_TOKEN:-${GIT_TOKEN:-}}"
@@ -337,6 +344,7 @@ fi
 # 6️⃣ Shared Nginx routing
 # =========================================
 log "🌐 Nginx setup"
+log "Upload limits: MAX_RESUME_FILE_SIZE_MB=${MAX_RESUME_FILE_SIZE_MB}, NGINX_CLIENT_MAX_BODY_SIZE_MB=${NGINX_CLIENT_MAX_BODY_SIZE_MB}"
 
 # Nginx needs execute permission on the parent home directory to traverse
 # into STATIC_ROOT and MEDIA_ROOT when the app lives under /home/<user>.
@@ -346,6 +354,8 @@ $SSH "sudo tee /etc/nginx/conf.d/$FRONTEND_NGINX_SITE_NAME.conf >/dev/null <<EOF
 server {
     listen 80;
     server_name $FRONTEND_NGINX_SERVER_NAME;
+    # From .env: NGINX_CLIENT_MAX_BODY_SIZE_MB (must be > MAX_RESUME_FILE_SIZE_MB)
+    client_max_body_size ${NGINX_CLIENT_MAX_BODY_SIZE_MB}m;
 
     location /static/ {
         alias $STATIC_ROOT/;
@@ -367,6 +377,9 @@ server {
     }
 
     location ^~ /candidates/candidates/ {
+        client_max_body_size ${NGINX_CLIENT_MAX_BODY_SIZE_MB}m;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
         proxy_pass http://127.0.0.1:$BACKEND_PORT;
         proxy_set_header Host \\\$host;
         proxy_set_header X-Real-IP \\\$remote_addr;
@@ -459,7 +472,7 @@ server {
         proxy_redirect off;
     }
 
-    location ~ ^/(admin|schema|docs|redocs|auth|health|leads|emails|notes|event-calendar|notifications|master)(/|$) {
+    location ~ ^/(admin|schema|docs|redocs|auth|health|config|leads|emails|notes|event-calendar|notifications|master)(/|$) {
         proxy_pass http://127.0.0.1:$BACKEND_PORT;
         proxy_set_header Host \\\$host;
         proxy_set_header X-Real-IP \\\$remote_addr;

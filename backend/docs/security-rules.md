@@ -101,7 +101,7 @@ For company-scoped endpoints, every data request passes through two gates:
 - `models.EmailField` for emails (automatic format validation)
 - `PhoneNumberField` for phone numbers (via `django-phonenumber-field`)
 - `FileExtensionValidator` on upload fields (restrict to `.pdf`, `.docx`, `.jpg`, `.png`)
-- File size validation: max 10 MB per upload
+- File size validation: `MAX_RESUME_FILE_SIZE_MB` in settings (see `core/upload_limits.py` and `GET /config/public/`)
 
 ### Query Parameter Safety
 
