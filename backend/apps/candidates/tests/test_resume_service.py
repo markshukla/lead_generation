@@ -311,6 +311,29 @@ class ResumeServiceTests(APITestCase):
         self.assertEqual(result["fields"]["full_name"], "PIYUSH SHAHI")
         self.assertEqual(result["fields"]["current_title"], "DATA ANALYST")
 
+    def test_extract_full_name_skips_pipe_separated_headline(self):
+        parser = resume_parser.ResumeAutofillParser()
+        lines = [
+            "Delivery Leader | Murex SRE | Data Platform Modernization",
+            "DHANANJAYAN PROFESSIONAL SUMMARY",
+            "Visionary Murex & Data Engineering Leader with 19+ years in IT.",
+            "MANIRAJ IT, specializing in MX platform integrations offshore.",
+            "buzzdeej@gmail.com",
+        ]
+
+        self.assertEqual(parser._extract_full_name(lines), "DHANANJAYAN MANIRAJ")
+
+    def test_extract_full_name_reconstructs_split_pdf_header_name(self):
+        parser = resume_parser.ResumeAutofillParser()
+        lines = [
+            "Senior Data Engineer | Python | AWS",
+            "JOHN PROFESSIONAL SUMMARY",
+            "Experienced engineer building data platforms.",
+            "SMITH LLC, delivering analytics solutions.",
+        ]
+
+        self.assertEqual(parser._extract_full_name(lines), "JOHN SMITH")
+
     def test_rule_parser_does_not_infer_years_from_timeline_only(self):
         uploaded = build_txt_upload(
             "\n".join([

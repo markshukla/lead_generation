@@ -24,6 +24,7 @@ from core.parsing.config_loader import (
 )
 from core.parsing.exceptions import UnsupportedDocumentError
 from core.parsing.name_normalization import (
+    OBJECTIVE_NAME_TOKENS,
     contains_objective_token,
     format_display_name,
     looks_like_person_name_core,
@@ -44,6 +45,13 @@ _EXPERIENCE_HEADING_KEYS = frozenset(
 _EXPERIENCE_SECTION_STOP_WORDS = load_experience_section_stop_words()
 _TITLE_SECTION_SKIP_WORDS = frozenset({"summary", "objective", "skills", "experience", "education"})
 _SECTION_HEADING_PUNCTUATION_RE = re.compile(r"[&(/\-–—|]")
+_SPLIT_NAME_SECTION_LINE_RE = re.compile(
+    r"^([A-Za-z][A-Za-z'-]+)\s+(?:PROFESSIONAL\s+)?(?:SUMMARY|PROFILE|OVERVIEW|OBJECTIVE|RESUME|CV)\s*$",
+    re.IGNORECASE,
+)
+_EMBEDDED_SURNAME_LINE_RE = re.compile(
+    r"^([A-Z][A-Za-z'-]{2,})\s+(?:IT|LLC|LTD|INC|CORP|PVT|PLC)\b",
+)
 
 _DATE_RANGE_LINE_RE = re.compile(
     r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)\b.*\b(?:present|current)\b"
@@ -291,13 +299,13 @@ class ResumeAutofillParser:
         if not prepared:
             return []
 
+        pipe_segments = [segment.strip() for segment in prepared.split("|") if segment.strip()]
+        if len(pipe_segments) >= 3:
+            return []
+
         segments = [prepared]
         if "|" in prepared:
-            segments.extend(
-                segment.strip()
-                for segment in prepared.split("|")
-                if segment.strip()
-            )
+            segments.extend(pipe_segments)
 
         candidates: list[str] = []
         seen: set[str] = set()
@@ -310,7 +318,55 @@ class ResumeAutofillParser:
             candidates.append(candidate)
         return candidates
 
+    def _looks_like_name_token(self, token: str) -> bool:
+        if len(token) < 2 or not re.fullmatch(r"[A-Za-z][A-Za-z'-]*", token):
+            return False
+        key = token.lower()
+        if key in self.config.title_keywords or key in OBJECTIVE_NAME_TOKENS:
+            return False
+        if key in self.config.name_banned_words:
+            return False
+        return True
+
+    def _extract_split_header_name(self, lines: list[str]) -> str | None:
+        """
+        Reconstruct a name when PDF layout splits it across lines, e.g.
+        ``DHANANJAYAN PROFESSIONAL SUMMARY`` followed by ``MANIRAJ IT ...``.
+        """
+        first_name: str | None = None
+        surname: str | None = None
+
+        for line in lines[: self.config.name_scan_limit]:
+            prepared = self._prepare_name_candidate_line(line).strip()
+            if not prepared:
+                continue
+
+            section_match = _SPLIT_NAME_SECTION_LINE_RE.match(prepared)
+            if section_match:
+                token = section_match.group(1)
+                if token.isupper() and self._looks_like_name_token(token):
+                    first_name = format_display_name(token)
+                continue
+
+            surname_match = _EMBEDDED_SURNAME_LINE_RE.match(prepared)
+            if surname_match:
+                token = surname_match.group(1)
+                if token.isupper() and self._looks_like_name_token(token):
+                    surname = format_display_name(token)
+
+        if not first_name or not surname:
+            return None
+
+        combined = format_display_name(f"{first_name} {surname}")
+        if self._looks_like_person_name(combined):
+            return combined
+        return None
+
     def _extract_full_name(self, lines: list[str]) -> str | None:
+        split_name = self._extract_split_header_name(lines)
+        if split_name:
+            return split_name
+
         for line in lines[: self.config.name_scan_limit]:
             for candidate in self._name_candidates_from_line(line):
                 if self._contains_banned_token(candidate, self.config.name_banned_words):
