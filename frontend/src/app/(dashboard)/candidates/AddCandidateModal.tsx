@@ -27,7 +27,6 @@ import { cn } from '@/lib/utils';
 import { CANDIDATE_STATUS_OPTIONS } from '@/modules/candidates/candidateStatus';
 import { jobsService, type Job } from '@/modules/jobs/services/jobsService';
 import { leadsService, type LeadListItem } from '@/modules/leads/services/leadsService';
-import { resolveApiBaseUrl } from '@/services/apiBaseUrl';
 import {
     BulkJobLinkSelectors,
     type JobLinkLeadOption,
@@ -845,11 +844,6 @@ export function AddCandidateModal({
         setManualLinkLeadsLoading(true);
         setManualLinkLeadsError(null);
         void (async () => {
-            const startedAt = Date.now();
-            const baseUrl = resolveApiBaseUrl();
-            // #region agent log
-            fetch('http://127.0.0.1:7715/ingest/614c2e2e-a341-4a35-b735-2c8959b66e78',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'3f9085'},body:JSON.stringify({sessionId:'3f9085',runId:'pre-fix',hypothesisId:'H2-H3',location:'AddCandidateModal.tsx:load-leads:start',message:'loading clients for company dropdown',data:{baseUrl},timestamp:Date.now()})}).catch(()=>{});
-            // #endregion
             try {
                 const response = await leadsService.getLeads();
                 let rows: LeadListItem[] = [];
@@ -871,17 +865,10 @@ export function AddCandidateModal({
                 if (controller.signal.aborted) return;
                 setManualLinkLeads(options);
                 setManualLinkLeadsError(null);
-                // #region agent log
-                fetch('http://127.0.0.1:7715/ingest/614c2e2e-a341-4a35-b735-2c8959b66e78',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'3f9085'},body:JSON.stringify({sessionId:'3f9085',runId:'pre-fix',hypothesisId:'H3',location:'AddCandidateModal.tsx:load-leads:done',message:'clients loaded',data:{count:options.length,durationMs:Date.now()-startedAt},timestamp:Date.now()})}).catch(()=>{});
-                // #endregion
             } catch (e) {
                 if (controller.signal.aborted || isAbortError(e)) return;
-                const err = e as { code?: string; message?: string };
                 setManualLinkLeads([]);
                 setManualLinkLeadsError(getApiError(e));
-                // #region agent log
-                fetch('http://127.0.0.1:7715/ingest/614c2e2e-a341-4a35-b735-2c8959b66e78',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'3f9085'},body:JSON.stringify({sessionId:'3f9085',runId:'pre-fix',hypothesisId:'H2-H3-H5',location:'AddCandidateModal.tsx:load-leads:error',message:'clients load failed',data:{baseUrl,code:err?.code,errorMessage:err?.message,durationMs:Date.now()-startedAt},timestamp:Date.now()})}).catch(()=>{});
-                // #endregion
             } finally {
                 if (!controller.signal.aborted) setManualLinkLeadsLoading(false);
             }
@@ -903,11 +890,6 @@ export function AddCandidateModal({
         setManualJobsLoading(true);
         setManualJobsError(null);
         void (async () => {
-            const startedAt = Date.now();
-            const baseUrl = resolveApiBaseUrl();
-            // #region agent log
-            fetch('http://127.0.0.1:7715/ingest/614c2e2e-a341-4a35-b735-2c8959b66e78',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'3f9085'},body:JSON.stringify({sessionId:'3f9085',runId:'pre-fix',hypothesisId:'H1',location:'AddCandidateModal.tsx:load-jobs:start',message:'loading jobs for selected client',data:{baseUrl,leadId:manualLeadId},timestamp:Date.now()})}).catch(()=>{});
-            // #endregion
             try {
                 const res = await jobsService.getJobs(
                     { lead_id: manualLeadId, size: 100 },
@@ -920,17 +902,10 @@ export function AddCandidateModal({
                 setManualJobId((prev) =>
                     prev !== '' && batch.some((j) => j.id === prev) ? prev : '',
                 );
-                // #region agent log
-                fetch('http://127.0.0.1:7715/ingest/614c2e2e-a341-4a35-b735-2c8959b66e78',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'3f9085'},body:JSON.stringify({sessionId:'3f9085',runId:'pre-fix',hypothesisId:'H1',location:'AddCandidateModal.tsx:load-jobs:done',message:'jobs loaded for client',data:{leadId:manualLeadId,jobCount:batch.length,durationMs:Date.now()-startedAt},timestamp:Date.now()})}).catch(()=>{});
-                // #endregion
             } catch (e) {
                 if (controller.signal.aborted || isAbortError(e)) return;
-                const err = e as { code?: string; message?: string };
                 setManualJobs([]);
                 setManualJobsError(getApiError(e));
-                // #region agent log
-                fetch('http://127.0.0.1:7715/ingest/614c2e2e-a341-4a35-b735-2c8959b66e78',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'3f9085'},body:JSON.stringify({sessionId:'3f9085',runId:'pre-fix',hypothesisId:'H1-H5',location:'AddCandidateModal.tsx:load-jobs:error',message:'jobs load failed',data:{baseUrl,leadId:manualLeadId,code:err?.code,errorMessage:err?.message,durationMs:Date.now()-startedAt},timestamp:Date.now()})}).catch(()=>{});
-                // #endregion
             } finally {
                 if (!controller.signal.aborted) setManualJobsLoading(false);
             }

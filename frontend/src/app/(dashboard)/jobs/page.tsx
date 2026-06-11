@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ModalBackdrop } from '@/components/ui/ModalBackdrop';
+import { StatusDropdown } from '@/components/ui/StatusDropdown';
 import { jobsService, Job, CreateJobPayload, type JobWritablePayload } from '@/modules/jobs/services/jobsService';
 import { JobBestMatchesModal } from '@/modules/jobs/components/JobBestMatchesModal';
 import { leadsService } from '@/modules/leads/services/leadsService';
@@ -1844,17 +1845,15 @@ function JobsPageInner() {
             >
                 {isEditingCell(job, 'status') && inlineDraft ? (
                     <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                        <select
+                        <StatusDropdown
+                            variant="plain"
+                            className="min-w-0 w-full"
+                            triggerClassName={inlineInputCls}
                             value={inlineDraft.status}
-                            onChange={(e) => updateInlineDraft('status', e.target.value)}
-                            className={inlineInputCls}
-                        >
-                            {JOB_STATUS_OPTIONS.map((opt) => (
-                                <option key={opt.value} value={opt.value}>
-                                    {opt.label}
-                                </option>
-                            ))}
-                        </select>
+                            options={JOB_STATUS_OPTIONS}
+                            onChange={(next) => updateInlineDraft('status', next)}
+                            ariaLabel="Job status"
+                        />
                         {renderInlineControls(job, 'status')}
                     </div>
                 ) : (

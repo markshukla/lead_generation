@@ -14,6 +14,19 @@ export type LeadFormErrors = Partial<Record<LeadFormField | 'general', string>>;
 export type InlineLeadDraft = Record<LeadFormField, string>;
 
 export const LEAD_STATUS_OPTIONS = ['new', 'contacted', 'active', 'dormant', 'blocked'] as const;
+
+export const LEAD_STATUS_LABELS: Record<(typeof LEAD_STATUS_OPTIONS)[number], string> = {
+    new: 'New Contact',
+    contacted: 'Contacted',
+    active: 'Active (Sending Jobs)',
+    dormant: 'Dormant',
+    blocked: 'Blocked / Spam',
+};
+
+export const LEAD_STATUS_DROPDOWN_OPTIONS = LEAD_STATUS_OPTIONS.map((value) => ({
+    value,
+    label: LEAD_STATUS_LABELS[value],
+}));
 export const LEAD_SOURCE_OPTIONS = ['manual', 'linkedin', 'email', 'referral', 'job_portal', 'website', 'other'] as const;
 
 export const leadFieldConfig = {

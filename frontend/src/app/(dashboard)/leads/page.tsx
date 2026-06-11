@@ -7,6 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { ModalBackdrop } from '@/components/ui/ModalBackdrop';
+import { StatusDropdown } from '@/components/ui/StatusDropdown';
 import { Search, Filter, Download, FileEdit, Check, Loader2, X, Mail, Trash2 } from 'lucide-react';
 import { leadsService, type LeadListItem, type LeadWritePayload } from '@/modules/leads/services/leadsService';
 import {
@@ -18,6 +19,7 @@ import {
     leadFieldConfig,
     leadModalFields,
     LEAD_SOURCE_OPTIONS,
+    LEAD_STATUS_DROPDOWN_OPTIONS,
     LEAD_STATUS_OPTIONS,
     normalizeLeadDraft,
     type InlineLeadDraft,
@@ -662,9 +664,17 @@ function LeadsPageInner() {
                                                     {isEditingCell(lead, 'status') && inlineDraft ? (
                                                         <div className="space-y-1.5">
                                                             <LeadFieldLabel field="status" className="mb-1 block text-[11px] font-semibold text-gray-600">Status</LeadFieldLabel>
-                                                            <select autoFocus value={inlineDraft.status} onKeyDown={(e) => handleInlineKeyDown(e, lead)} onChange={(e) => setInlineDraft((p) => (p ? { ...p, status: e.target.value } : p))} className={inlineInputCls} aria-required={isRequiredLeadField('status')} disabled={inlineSavingKey === `${lead.id}:status`}>
-                                                                {LEAD_STATUS_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                                                            </select>
+                                                            <StatusDropdown
+                                                                autoFocus
+                                                                variant="plain"
+                                                                className="min-w-0 w-full"
+                                                                triggerClassName={inlineInputCls}
+                                                                value={inlineDraft.status}
+                                                                options={LEAD_STATUS_DROPDOWN_OPTIONS}
+                                                                onChange={(next) => setInlineDraft((p) => (p ? { ...p, status: next } : p))}
+                                                                disabled={inlineSavingKey === `${lead.id}:status`}
+                                                                ariaLabel="Client status"
+                                                            />
                                                             {renderInlineControls(lead, 'status')}
                                                         </div>
                                                     ) : (
