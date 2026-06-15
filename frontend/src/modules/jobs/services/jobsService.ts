@@ -10,6 +10,13 @@ export interface JobLead {
     company_name?: string;
 }
 
+export interface JobArchivedBy {
+    id: number;
+    email?: string;
+    first_name?: string;
+    last_name?: string;
+}
+
 export interface Job {
     id: number;
     lead_id?: number;
@@ -30,6 +37,9 @@ export interface Job {
     mandatory_skills?: string[];
     optional_skills?: string[];
     key_responsibilities?: string[];
+    is_archived?: boolean;
+    archived_at?: string | null;
+    archived_by?: JobArchivedBy | null;
     created_at?: string;
     updated_at?: string;
 }
@@ -54,6 +64,10 @@ export interface JobsListParams {
     job_type?: string;
     job_location?: string;
     status?: string;
+    /** Include archived jobs alongside active (default list excludes archived). */
+    show_archived?: boolean;
+    /** Return only archived jobs — used for the “Show archived” jobs view. */
+    archived_only?: boolean;
     page?: number;
     size?: number;
     ordering?: string;
@@ -219,6 +233,16 @@ export const jobsService = {
         }
         const response = await apiClient.post(API_ROUTES.jobs.bestMatchCounts, { job_ids: unique });
         return unwrapApiResponse<BestMatchCountsResponse>(response.data);
+    },
+
+    async archiveJob(id: string | number) {
+        const response = await apiClient.post(API_ROUTES.jobs.archive(id));
+        return unwrapApiResponse<Job>(response.data);
+    },
+
+    async restoreJob(id: string | number) {
+        const response = await apiClient.post(API_ROUTES.jobs.restore(id));
+        return unwrapApiResponse<Job>(response.data);
     },
 };
 

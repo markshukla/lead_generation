@@ -644,3 +644,101 @@ class JobDescriptionStructuredFieldsApiTests(APITestCase):
         detail_response = self.client.get(f"/jobs/job-descriptions/{job.pk}/")
         self.assertEqual(detail_response.status_code, status.HTTP_200_OK)
         self.assertEqual(detail_response.data["data"]["mandatory_skills"], ["Python"])
+
+
+class JobArchiveApiTests(APITestCase):
+    """Phase 1 job archive: persist on job_descriptions, list filters, restore."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            email="archive-jobs@example.com",
+            password="testpass123",
+        )
+        self.client.force_authenticate(user=self.user)
+        self.lead = Lead.objects.create(
+            owner=self.user,
+            first_name="Archive",
+            last_name="Client",
+            email="archive-client@example.com",
+            company_name="Archive Co",
+        )
+        self.active_job = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=1,
+            industry_designation="Active Role",
+        )
+        self.archived_job = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=2,
+            industry_designation="Archived Role",
+            is_archived=True,
+        )
+
+    def test_list_hides_archived_jobs_by_default(self):
+        response = self.client.get("/jobs/job-descriptions/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        ids = {row["id"] for row in response.data["data"]["results"]}
+        self.assertIn(self.active_job.pk, ids)
+        self.assertNotIn(self.archived_job.pk, ids)
+
+    def test_list_show_archived_includes_archived_jobs(self):
+        response = self.client.get("/jobs/job-descriptions/?show_archived=true")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        ids = {row["id"] for row in response.data["data"]["results"]}
+        self.assertIn(self.active_job.pk, ids)
+        self.assertIn(self.archived_job.pk, ids)
+
+    def test_list_archived_only_returns_archived_jobs(self):
+        response = self.client.get("/jobs/job-descriptions/?archived_only=true")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        ids = {row["id"] for row in response.data["data"]["results"]}
+        self.assertNotIn(self.active_job.pk, ids)
+        self.assertIn(self.archived_job.pk, ids)
+        row = next(item for item in response.data["data"]["results"] if item["id"] == self.archived_job.pk)
+        self.assertTrue(row["is_archived"])
+
+    def test_archive_job_sets_metadata(self):
+        response = self.client.post(f"/jobs/job-descriptions/{self.active_job.pk}/archive/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        data = response.data["data"]
+        self.assertTrue(data["is_archived"])
+        self.assertIsNotNone(data["archived_at"])
+        self.assertEqual(data["archived_by"]["id"], self.user.pk)
+        self.active_job.refresh_from_db()
+        self.assertTrue(self.active_job.is_archived)
+        self.assertEqual(self.active_job.archived_by_id, self.user.pk)
+
+    def test_restore_job_clears_metadata(self):
+        response = self.client.post(f"/jobs/job-descriptions/{self.archived_job.pk}/restore/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        data = response.data["data"]
+        self.assertFalse(data["is_archived"])
+        self.assertIsNone(data["archived_at"])
+        self.assertIsNone(data["archived_by"])
+        self.archived_job.refresh_from_db()
+        self.assertFalse(self.archived_job.is_archived)
+        self.assertIsNone(self.archived_job.archived_by_id)
+
+    def test_retrieve_archived_job_by_id(self):
+        response = self.client.get(f"/jobs/job-descriptions/{self.archived_job.pk}/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["data"]["is_archived"])
+
+    def test_archive_does_not_delete_candidate_link(self):
+        from apps.candidates.models import Candidate, CandidateJobCorelation
+
+        candidate = Candidate.objects.create(
+            user=self.user,
+            full_name="Linked Candidate",
+            primary_email="linked-candidate@example.com",
+        )
+        link = CandidateJobCorelation.objects.create(
+            candidate=candidate,
+            job_description=self.active_job,
+            lead=self.lead,
+        )
+        response = self.client.post(f"/jobs/job-descriptions/{self.active_job.pk}/archive/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(CandidateJobCorelation.objects.filter(pk=link.pk, is_active=True).exists())
+        self.active_job.refresh_from_db()
+        self.assertTrue(self.active_job.is_active)

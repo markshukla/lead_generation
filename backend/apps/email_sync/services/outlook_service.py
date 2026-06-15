@@ -17,6 +17,7 @@ from apps.email_sync import selectors as email_selectors
 from apps.email_sync.providers.outlook_client import (
     DeltaTokenExpiredError,
     MicrosoftGraphClient,
+    OutlookGraphAPIError,
 )
 from apps.email_sync.services.base_service import BaseEmailService
 from apps.email_sync.services.candidate_email_matcher import CandidateEmailMatcher
@@ -69,7 +70,8 @@ class OutlookService(BaseEmailService):
         """
         Incremental Outlook sync via Microsoft Graph delta API.
 
-        ``mode``: ``incremental`` (default) or ``full`` (clears cursors, re-bootstrap).
+        ``mode``: ``incremental`` (default) or ``full`` (clears cursors only when
+        starting a fresh bootstrap; resumes ``next_link`` when mid-pagination).
         """
         folder = (folder or get_outlook_inbox_folder()).strip()
         max_pages = max_pages if max_pages is not None else getattr(
@@ -93,12 +95,41 @@ class OutlookService(BaseEmailService):
         )
 
         if mode == "full":
-            email_selectors.clear_sync_cursors(state)
+            if state.next_link:
+                logger.info(
+                    "Full sync resuming from stored next_link — cursors preserved for complete coverage."
+                )
+            else:
+                email_selectors.clear_sync_cursors(state)
             state.refresh_from_db()
 
+        auto_paginate = getattr(settings, "OUTLOOK_SYNC_AUTO_PAGINATE", True)
+        max_rounds = getattr(settings, "OUTLOOK_SYNC_MAX_ROUNDS_PER_REQUEST", 50)
+
         result = SyncResult(mode=mode)
-        start_delta = state.delta_link if mode == "incremental" else None
-        start_next = state.next_link
+        rebootstrap_done = False
+
+        def _start_cursors() -> tuple[str | None, str | None]:
+            state.refresh_from_db()
+            if state.next_link:
+                return None, state.next_link
+            if mode == "incremental" or result.mode == "incremental_rebootstrap":
+                return state.delta_link, None
+            return None, None
+
+        def _merge_bulk(bulk_result) -> None:
+            result.created += bulk_result.created
+            result.updated += bulk_result.updated
+            result.skipped += bulk_result.skipped
+            result.content_changed += bulk_result.content_changed
+            if bulk_result.created_ids:
+                result.created_ids = (result.created_ids or []) + bulk_result.created_ids
+            if bulk_result.updated_ids:
+                result.updated_ids = (result.updated_ids or []) + bulk_result.updated_ids
+            if bulk_result.content_changed_ids:
+                result.content_changed_ids = (
+                    (result.content_changed_ids or []) + bulk_result.content_changed_ids
+                )
 
         def _run_round(delta_link: str | None, next_link: str | None) -> tuple[bool, str | None, str | None]:
             """Returns (token_expired, final_delta_link, final_next_link)."""
@@ -117,6 +148,11 @@ class OutlookService(BaseEmailService):
                 )
             except DeltaTokenExpiredError:
                 return True, None, None
+            except OutlookGraphAPIError as exc:
+                if (delta_link or next_link) and "ErrorInvalidIdMalformed" in str(exc):
+                    logger.warning("Outlook sync cursor invalid — re-bootstrapping.")
+                    return True, None, None
+                raise
 
             for page in pages:
                 active_raw: List[Dict[str, Any]] = []
@@ -146,7 +182,7 @@ class OutlookService(BaseEmailService):
 
                 with transaction.atomic():
                     deleted = self.bulk_delete_by_message_ids(removed_ids)
-                    created, updated, skipped = self.bulk_process_emails(parsed_batch)
+                    bulk_result = self.bulk_process_emails(parsed_batch)
                     thread_ids = ThreadAggregateService.collect_thread_ids_from_parsed(
                         parsed_batch
                     )
@@ -154,10 +190,8 @@ class OutlookService(BaseEmailService):
                         ThreadAggregateService.refresh_threads(thread_ids=thread_ids)
 
                 result.fetched += len(active_raw) + len(removed_ids)
-                result.created += created
-                result.updated += updated
-                result.skipped += skipped
                 result.deleted += deleted
+                _merge_bulk(bulk_result)
 
                 for p in parsed_batch:
                     sent = p.get("sent_at")
@@ -186,20 +220,39 @@ class OutlookService(BaseEmailService):
 
             return token_expired, final_delta, final_next
 
-        token_expired, _, _ = _run_round(start_delta, start_next)
+        rounds = 0
+        while rounds < max_rounds:
+            start_delta, start_next = _start_cursors()
+            token_expired, _, _ = _run_round(start_delta, start_next)
+            rounds += 1
+            result.rounds_processed = rounds
 
-        if token_expired and mode == "incremental":
-            logger.warning("Outlook delta token expired — re-bootstrapping full delta round.")
-            email_selectors.clear_sync_cursors(state)
-            state.refresh_from_db()
-            result.mode = "incremental_rebootstrap"
-            _run_round(None, None)
+            if token_expired and mode == "incremental" and not rebootstrap_done:
+                logger.warning("Outlook delta token expired — re-bootstrapping full delta round.")
+                email_selectors.clear_sync_cursors(state)
+                state.refresh_from_db()
+                result.mode = "incremental_rebootstrap"
+                rebootstrap_done = True
+                _run_round(None, None)
+                rounds += 1
+                result.rounds_processed = rounds
+
+            if not result.next_page_pending or not auto_paginate:
+                break
+
+        result.coverage_complete = not result.next_page_pending
 
         result.message = (
             f"Outlook {folder} sync ({result.mode}): "
-            f"{result.created} created, {result.updated} updated, "
-            f"{result.skipped} skipped, {result.deleted} deleted."
+            f"{result.created} created, {result.updated} updated "
+            f"({result.content_changed} content-changed), "
+            f"{result.skipped} skipped, {result.deleted} deleted, "
+            f"{result.rounds_processed} round(s)."
         )
+        if result.next_page_pending:
+            result.message += " More pages pending — run sync again to continue."
+        elif result.coverage_complete:
+            result.message += " Inbox delta coverage complete for this folder."
         logger.info("%s", result.message)
         return result
 
@@ -329,10 +382,12 @@ class OutlookService(BaseEmailService):
         return parsed
 
     @transaction.atomic
-    def bulk_process_emails(self, parsed_list: List[Dict[str, Any]]) -> tuple[int, int, int]:
+    def bulk_process_emails(self, parsed_list: List[Dict[str, Any]]):
         """Bulk insert/update with batched lead resolution."""
+        from apps.email_sync.services.bulk_email_result import BulkEmailProcessResult
+
         if not parsed_list:
-            return 0, 0, 0
+            return BulkEmailProcessResult()
 
         senders = {p["sender"].lower() for p in parsed_list if p.get("sender")}
         leads_by_email: Dict[str, Lead] = {}

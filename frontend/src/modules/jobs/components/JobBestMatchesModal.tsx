@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { X, Loader2, ChevronDown, ChevronLeft, ChevronRight, Plus, Share2, Trash2, Check, FileText, Info } from 'lucide-react';
+import { X, Loader2, ChevronDown, ChevronLeft, ChevronRight, Plus, Share2, Trash2, Check, FileText, FileEdit, Info } from 'lucide-react';
 import {
     candidateService,
     type Candidate,
@@ -23,8 +23,13 @@ import {
 import type { JobScreeningQuestion, ScreeningOverviewRow } from '@/modules/jobs/types/jobScreening';
 import { getApiError } from '@/lib/apiUtils';
 import { Button } from '@/components/ui/Button';
+import { FormActionFooter } from '@/components/ui/FormActionFooter';
+import type { SaveStatus } from '@/components/ui/SaveStatusIndicator';
 import { CandidateStatusSelect } from '@/modules/candidates/components/CandidateStatusSelect';
-import { CandidateNotesPanel } from '@/modules/candidates/components/CandidateNotesPanel';
+import {
+    CandidateNotesPanel,
+    type NotesPanelFooterState,
+} from '@/modules/candidates/components/CandidateNotesPanel';
 import { BestMatchNotesCell } from '@/modules/jobs/components/BestMatchNotesCell';
 import { candidateKeys, invalidateCandidatePipelineCaches } from '@/modules/candidates/queryKeys';
 import { PHONE_EXAMPLE_PLACEHOLDER } from '@/modules/candidates/validation/candidateValidation';
@@ -314,6 +319,34 @@ function hasScreeningContent(row: ScreeningOverviewRow | null): boolean {
     );
 }
 
+function isScreeningRowDirty(
+    draft: ScreeningOverviewRow | null,
+    saved: ScreeningOverviewRow | null | undefined,
+): boolean {
+    if (!draft) return false;
+    if (!saved) return hasScreeningContent(draft);
+    const draftDetail = draft.interview_detail ?? emptyInterviewDetail();
+    const savedDetail = saved.interview_detail ?? emptyInterviewDetail();
+    if (
+        draftDetail.interview_round !== savedDetail.interview_round ||
+        draftDetail.interview_status !== savedDetail.interview_status
+    ) {
+        return true;
+    }
+    if (draft.questions.length !== saved.questions.length) return true;
+    return draft.questions.some((q, index) => {
+        const baseline = saved.questions[index];
+        if (!baseline) return true;
+        return (
+            q.question !== baseline.question ||
+            q.answer !== baseline.answer ||
+            q.remarks !== baseline.remarks ||
+            q.stage !== baseline.stage ||
+            q.rating !== baseline.rating
+        );
+    });
+}
+
 type CandidateScreeningPanelProps = {
     row: ScreeningOverviewRow | null;
     loading: boolean;
@@ -327,6 +360,7 @@ type CandidateScreeningPanelProps = {
     onAddQuestion: () => void;
     onRemoveQuestion: (qid: number | string) => void;
     onSave: () => void;
+    hideFooter?: boolean;
 };
 
 function CandidateScreeningPanel({
@@ -342,6 +376,7 @@ function CandidateScreeningPanel({
     onAddQuestion,
     onRemoveQuestion,
     onSave,
+    hideFooter = false,
 }: CandidateScreeningPanelProps) {
     const detail = row?.interview_detail ?? emptyInterviewDetail();
 
@@ -425,15 +460,17 @@ function CandidateScreeningPanel({
                         <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
                             Screening Questions
                         </h3>
-                        <Button type="button" variant="secondary" size="sm" className="gap-1" onClick={onAddQuestion}>
-                            <Plus className="h-4 w-4" />
-                            Add Question
-                        </Button>
+                        {!hideFooter ? (
+                            <Button type="button" variant="secondary" size="sm" className="gap-1" onClick={onAddQuestion}>
+                                <Plus className="h-4 w-4" />
+                                Add Question
+                            </Button>
+                        ) : null}
                     </div>
 
                     {row.questions.length === 0 ? (
                         <p className="rounded-lg bg-gray-50 py-6 text-center text-sm text-gray-500">
-                            No questions yet. Add rows for screening Q&amp;A.
+                            No questions yet.
                         </p>
                     ) : (
                         <div className="space-y-3">
@@ -522,18 +559,20 @@ function CandidateScreeningPanel({
                 </section>
             </div>
 
-            <div className="flex items-center justify-end gap-2 border-t border-purple-50 bg-purple-50/40 px-4 py-3 sm:px-5">
-                <Button type="button" variant="primary" disabled={saving || !hasScreeningContent(row)} onClick={onSave}>
-                    {saving ? (
-                        <span className="inline-flex items-center gap-2">
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                            Saving…
-                        </span>
-                    ) : (
-                        'Save'
-                    )}
-                </Button>
-            </div>
+            {!hideFooter ? (
+                <div className="flex items-center justify-end gap-2 border-t border-purple-50 bg-purple-50/40 px-4 py-3 sm:px-5">
+                    <Button type="button" variant="primary" disabled={saving || !hasScreeningContent(row)} onClick={onSave}>
+                        {saving ? (
+                            <span className="inline-flex items-center gap-2">
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                Saving…
+                            </span>
+                        ) : (
+                            'Save'
+                        )}
+                    </Button>
+                </div>
+            ) : null}
         </div>
     );
 }
@@ -576,6 +615,9 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     } | null>(null);
     const [inlineDraft, setInlineDraft] = useState<BestMatchInlineDraft | null>(null);
     const [inlineSavingCellKey, setInlineSavingCellKey] = useState<string | null>(null);
+    const [notesFooterState, setNotesFooterState] = useState<NotesPanelFooterState | null>(null);
+    const notesFooterStateRef = useRef<NotesPanelFooterState | null>(null);
+    const saveScreeningRef = useRef<() => void>(() => {});
 
     const jobIdNum = job?.id != null ? Number(job.id) : 0;
     const ordering = sort ? `${sort.direction === 'desc' ? '-' : ''}${sort.key}` : undefined;
@@ -640,6 +682,8 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
             setInlineEditingCell(null);
             setInlineDraft(null);
             setInlineSavingCellKey(null);
+            setNotesFooterState(null);
+            notesFooterStateRef.current = null;
             selectedCandidateLabelsRef.current.clear();
             return;
         }
@@ -662,8 +706,15 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         setInlineEditingCell(null);
         setInlineDraft(null);
         setInlineSavingCellKey(null);
+        setNotesFooterState(null);
+        notesFooterStateRef.current = null;
         selectedCandidateLabelsRef.current.clear();
     }, [open, job?.id]);
+
+    const handleNotesFooterStateChange = useCallback((state: NotesPanelFooterState | null) => {
+        notesFooterStateRef.current = state;
+        setNotesFooterState(state);
+    }, []);
 
     const startInlineEdit = useCallback((candidate: Candidate, field: BestMatchInlineEditableField) => {
         setInlineEditingCell({ id: String(candidate.id), field });
@@ -822,11 +873,23 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
             if (event.key === 'Escape') {
                 event.preventDefault();
                 onClose();
+                return;
+            }
+            if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+                event.preventDefault();
+                const notesState = notesFooterStateRef.current;
+                if (expandedDetailTab === 'notes' && notesState?.canSave) {
+                    notesState.save();
+                    return;
+                }
+                if (expandedDetailTab === 'screening' && expandedCandidateId !== null) {
+                    saveScreeningRef.current();
+                }
             }
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [onClose, open]);
+    }, [expandedCandidateId, expandedDetailTab, onClose, open]);
 
     useEffect(() => {
         setExpandedCandidateId(null);
@@ -834,7 +897,16 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         setDraftsByCandidate({});
         setPanelSaveError('');
         setPanelSaveMessage('');
+        setNotesFooterState(null);
+        notesFooterStateRef.current = null;
     }, [page, ordering]);
+
+    useEffect(() => {
+        if (expandedDetailTab !== 'notes') {
+            setNotesFooterState(null);
+            notesFooterStateRef.current = null;
+        }
+    }, [expandedDetailTab, expandedCandidateId]);
 
     const toggleSort = useCallback((key: SortKey) => {
         setPage(1);
@@ -1087,6 +1159,24 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         });
     }, [expandedCandidateId]);
 
+    const handleFooterAddQuestion = useCallback(() => {
+        if (expandedCandidateId === null) return;
+        setDraftsByCandidate((prev) => {
+            const existing = prev[expandedCandidateId];
+            const row =
+                existing ??
+                (screeningQuery.data ? cloneRow(screeningQuery.data) : null);
+            if (!row) return prev;
+            return {
+                ...prev,
+                [expandedCandidateId]: {
+                    ...row,
+                    questions: [...row.questions, newClientQuestion()],
+                },
+            };
+        });
+    }, [expandedCandidateId, screeningQuery.data]);
+
     const removeExpandedQuestion = useCallback(
         (qid: number | string) => {
             if (expandedCandidateId === null) return;
@@ -1167,6 +1257,10 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         savingCandidateId,
     ]);
 
+    saveScreeningRef.current = () => {
+        void saveExpandedScreening();
+    };
+
     const selectAllMatchingCandidates = useCallback(async () => {
         if (!job?.id || totalCount === 0) return;
         const jid = Number(job.id);
@@ -1245,6 +1339,139 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     const showingFrom = totalCount === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
     const showingTo = Math.min(page * PAGE_SIZE, totalCount);
     const allMatchesSelected = totalCount > 0 && selectedIds.size === totalCount;
+
+    const expandedScreeningDraft =
+        expandedCandidateId !== null
+            ? draftsByCandidate[expandedCandidateId] ?? screeningQuery.data ?? null
+            : null;
+    const screeningDirty = isScreeningRowDirty(expandedScreeningDraft, screeningQuery.data ?? undefined);
+    const screeningSaving = savingCandidateId === expandedCandidateId;
+    const notesFooterActive = expandedCandidateId !== null && expandedDetailTab === 'notes';
+    const screeningFooterActive =
+        expandedCandidateId !== null && expandedDetailTab === 'screening' && !screeningQuery.isLoading;
+
+    let footerSaveStatus: SaveStatus = 'saved';
+    if (notesFooterActive && notesFooterState) {
+        footerSaveStatus = notesFooterState.status;
+    } else if (screeningFooterActive) {
+        footerSaveStatus = screeningSaving ? 'saving' : screeningDirty ? 'unsaved' : 'saved';
+    }
+
+    const paginationLeading =
+        totalCount > 0 ? (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <span>
+                    Showing {showingFrom}–{showingTo} of {totalCount}
+                </span>
+                <div className="flex items-center gap-2">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={loading || page <= 1}
+                        onClick={() => setPage((p) => Math.max(1, p - 1))}
+                        className="h-8 gap-1"
+                        aria-label="Previous page"
+                    >
+                        <ChevronLeft className="h-4 w-4" aria-hidden />
+                        Prev
+                    </Button>
+                    <span className="min-w-[3rem] text-center tabular-nums">
+                        {page} / {totalPages}
+                    </span>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={loading || page >= totalPages}
+                        onClick={() => setPage((p) => p + 1)}
+                        className="h-8 gap-1"
+                        aria-label="Next page"
+                    >
+                        Next
+                        <ChevronRight className="h-4 w-4" aria-hidden />
+                    </Button>
+                </div>
+            </div>
+        ) : null;
+
+    const screeningFooterSecondaryButtonClass =
+        'inline-flex h-10 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-[#7C3AED] shadow-sm transition hover:border-purple-200 hover:bg-purple-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-45';
+
+    const footerSecondaryActions =
+        notesFooterActive && notesFooterState ? (
+            <>
+                <button
+                    type="button"
+                    onClick={notesFooterState.startNew}
+                    className={screeningFooterSecondaryButtonClass}
+                >
+                    <Plus className="h-4 w-4 shrink-0" aria-hidden />
+                    New note
+                </button>
+                <button
+                    type="button"
+                    disabled={!notesFooterState.canEdit}
+                    onClick={notesFooterState.startEdit}
+                    className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-45"
+                    aria-label="Edit selected note"
+                >
+                    <FileEdit className="h-4 w-4 shrink-0" aria-hidden />
+                    Edit
+                </button>
+                {notesFooterState.canDelete ? (
+                    <button
+                        type="button"
+                        disabled={notesFooterState.isDeleting}
+                        onClick={notesFooterState.deleteSelected}
+                        className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-sm font-semibold text-red-600 shadow-sm transition hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:ring-offset-2 disabled:opacity-50"
+                        aria-label="Delete selected note"
+                    >
+                        {notesFooterState.isDeleting ? (
+                            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                        ) : (
+                            <Trash2 className="h-4 w-4" aria-hidden />
+                        )}
+                        Delete
+                    </button>
+                ) : null}
+            </>
+        ) : screeningFooterActive ? (
+            <button
+                type="button"
+                disabled={screeningSaving || !expandedScreeningDraft}
+                onClick={handleFooterAddQuestion}
+                className={screeningFooterSecondaryButtonClass}
+                aria-label="Add screening question"
+            >
+                <Plus className="h-4 w-4 shrink-0" aria-hidden />
+                Add question
+            </button>
+        ) : undefined;
+
+    const footerPrimaryAction =
+        notesFooterActive && notesFooterState
+            ? {
+                  label: 'Save note',
+                  onClick: notesFooterState.save,
+                  disabled: !notesFooterState.canSave,
+                  loading: notesFooterState.status === 'saving',
+                  ariaLabel: 'Save note changes',
+              }
+            : screeningFooterActive
+              ? {
+                    label: 'Save screening',
+                    onClick: () => saveScreeningRef.current(),
+                    disabled:
+                        screeningSaving ||
+                        !hasScreeningContent(expandedScreeningDraft) ||
+                        !screeningDirty,
+                    loading: screeningSaving,
+                    ariaLabel: 'Save screening Q and A',
+                }
+              : undefined;
+
+    const showFooterStatus = Boolean((notesFooterActive && notesFooterState) || screeningFooterActive);
 
     return (
         <div
@@ -1899,6 +2126,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                                 onAddQuestion={addExpandedQuestion}
                                                                 onRemoveQuestion={removeExpandedQuestion}
                                                                 onSave={() => void saveExpandedScreening()}
+                                                                hideFooter
                                                             />
                                                         ) : (
                                                             <div className="overflow-hidden rounded-xl border border-purple-100 bg-white p-4 shadow-sm">
@@ -1906,6 +2134,12 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                                     candidateId={c.id}
                                                                     compact
                                                                     textareaId={`best-match-notes-${String(c.id)}`}
+                                                                    actionsPlacement="footer"
+                                                                    onFooterStateChange={
+                                                                        isExpanded && expandedDetailTab === 'notes'
+                                                                            ? handleNotesFooterStateChange
+                                                                            : undefined
+                                                                    }
                                                                 />
                                                             </div>
                                                         )}
@@ -1921,40 +2155,13 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                     )}
                 </div>
 
-                {totalCount > 0 && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 px-5 py-3">
-                        <p className="text-xs text-gray-500">
-                            Showing {showingFrom}–{showingTo} of {totalCount}
-                        </p>
-                        <div className="flex items-center gap-2">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                disabled={loading || page <= 1}
-                                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                                className="gap-1"
-                            >
-                                <ChevronLeft className="h-4 w-4" />
-                                Prev
-                            </Button>
-                            <span className="text-xs text-gray-500">
-                                {page} / {totalPages}
-                            </span>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                disabled={loading || page >= totalPages}
-                                onClick={() => setPage((p) => p + 1)}
-                                className="gap-1"
-                            >
-                                Next
-                                <ChevronRight className="h-4 w-4" />
-                            </Button>
-                        </div>
-                    </div>
-                )}
+                <FormActionFooter
+                    sticky
+                    leading={paginationLeading}
+                    saveStatus={showFooterStatus ? footerSaveStatus : undefined}
+                    secondaryActions={footerSecondaryActions}
+                    primaryAction={footerPrimaryAction}
+                />
             </div>
         </div>
     );

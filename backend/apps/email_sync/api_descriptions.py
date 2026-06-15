@@ -1,5 +1,17 @@
 from drf_spectacular.utils import extend_schema
 
+from apps.email_sync.serializers import EmailLogSerializer
+
+_OUTLOOK_SYNC_DESCRIPTION = (
+    "Trigger Outlook sync via Microsoft Graph delta API. "
+    "Tuning is controlled only via .env: OUTLOOK_SYNC_MODE, OUTLOOK_MAX_PAGES_PER_SYNC, "
+    "OUTLOOK_SYNC_AUTO_PAGINATE, OUTLOOK_SYNC_MAX_ROUNDS_PER_REQUEST, OUTLOOK_PAGE_SIZE, "
+    "EMAIL_SYNC_MAX_REVISIONS, OUTLOOK_INBOX_FOLDER, OUTLOOK_SENT_FOLDER. "
+    "Sync auto-paginates until coverage_complete=true when OUTLOOK_SYNC_AUTO_PAGINATE=True. "
+    "Prior subject/body is preserved in metadata.revisions when Graph reports content changes. "
+    "Optional request body matches EmailLog schema and is ignored by sync."
+)
+
 EMAIL_LOG_VIEWSET_SCHEMA = {
 
     # CRUD
@@ -14,13 +26,15 @@ EMAIL_LOG_VIEWSET_SCHEMA = {
     "sync_outlook_inbox": extend_schema(
         tags=["Email Sync"],
         summary="Sync Outlook Inbox",
-        description="Fetch emails from Outlook Inbox via Microsoft Graph",
+        description=_OUTLOOK_SYNC_DESCRIPTION,
+        request=EmailLogSerializer,
     ),
 
     "sync_outlook_sent": extend_schema(
         tags=["Email Sync"],
         summary="Sync Outlook Sent",
-        description="Fetch emails from Outlook SentItems",
+        description=_OUTLOOK_SYNC_DESCRIPTION,
+        request=EmailLogSerializer,
     ),
 
     # GMAIL
@@ -70,4 +84,3 @@ LINKEDIN_SCHEMA = {
         summary="Delete LinkedIn raw data",
     ),
 }
-

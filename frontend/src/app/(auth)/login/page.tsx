@@ -91,12 +91,12 @@ export default function LoginPage() {
                     <h1 className="text-5xl xl:text-6xl font-bold tracking-tight text-white mb-6 leading-[1.1]">
                         Transform Your<br />Hiring Process
                     </h1>
-                    <p className="text-lg xl:text-xl text-purple-100 mb-8 max-w-lg leading-relaxed">
+                    {/* <p className="text-lg xl:text-xl text-purple-100 mb-8 max-w-lg leading-relaxed">
                         Join 10,000+ recruiters who are revolutionizing talent acquisition with intelligent automation and seamless workflows.
-                    </p>
+                    </p> */}
 
                     {/* Tags */}
-                    <div className="flex flex-wrap gap-3 mb-12">
+                    {/* <div className="flex flex-wrap gap-3 mb-12">
                         <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 border border-white/20 text-white text-sm font-medium backdrop-blur-md">
                             <span className="text-yellow-400">★</span> 4.9/5 Rating
                         </span>
@@ -106,10 +106,10 @@ export default function LoginPage() {
                         <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 border border-white/20 text-white text-sm font-medium backdrop-blur-md">
                             <Globe className="h-4 w-4 text-purple-300" /> 150+ Countries
                         </span>
-                    </div>
+                    </div> */}
 
                     {/* Feature Cards */}
-                    <div className="space-y-4 mb-16 max-w-xl">
+                    {/* <div className="space-y-4 mb-16 max-w-xl">
                         <div className="flex items-start gap-4 p-5 rounded-2xl bg-white/10 border border-white/10 backdrop-blur-md">
                             <div className="bg-blue-500/20 p-3 rounded-xl">
                                 <Users className="h-6 w-6 text-blue-300" />
@@ -129,7 +129,7 @@ export default function LoginPage() {
                                 <p className="text-purple-200 text-sm leading-relaxed">Get real-time analytics and predictive insights to optimize hiring</p>
                             </div>
                         </div>
-                    </div>
+                    </div> */}
 
                     {/* Stats */}
                     <div className="flex gap-x-12 mt-auto">
@@ -223,7 +223,7 @@ export default function LoginPage() {
                                 </Button>
                             </form>
 
-                            <div className="relative my-7 flex items-center justify-center">
+                            {/* <div className="relative my-7 flex items-center justify-center">
                                 <div className="border-t border-gray-100 w-full absolute"></div>
                                 <span className="bg-white px-4 text-xs text-gray-400 relative z-10">Or continue with</span>
                             </div>
@@ -265,7 +265,7 @@ export default function LoginPage() {
                                     </svg>
                                     GitHub
                                 </Button>
-                            </div>
+                            </div> */}
 
                             <p className="text-center text-xs text-gray-500 mt-8">
                                 Don't have an account? <Link href="/register" className="text-purple-600 font-semibold hover:underline">Sign up for free</Link>
@@ -274,11 +274,11 @@ export default function LoginPage() {
 
                         {/* Text Below the Card (Matching the figma) */}
                         <div className="mt-6 text-center lg:text-left flex flex-col items-center lg:items-start ml-2 relative z-20 w-full pl-0 lg:pl-[10%]">
-                            <div className="flex items-center justify-center lg:justify-start gap-4 text-purple-200 text-xs font-medium mb-3">
+                            {/* <div className="flex items-center justify-center lg:justify-start gap-4 text-purple-200 text-xs font-medium mb-3">
                                 <span className="flex items-center justify-center gap-1.5"><Lock className="h-3 w-3" /> SSL Secured</span>
                                 <span className="opacity-50">•</span>
                                 <span className="flex items-center justify-center gap-1.5"><CheckCircle2 className="h-3 w-3" /> GDPR Compliant</span>
-                            </div>
+                            </div> */}
                             <p className="text-purple-200 text-[11px] opacity-80 pl-1">
                                 By signing in, you agree to our <a href="#" className="underline hover:text-white transition-colors">Terms</a> and <a href="#" className="underline hover:text-white transition-colors">Privacy Policy</a>
                             </p>

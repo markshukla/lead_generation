@@ -23,6 +23,11 @@ from apps.email_sync.serializers import (
 from apps.email_sync import api_descriptions
 from core import custom_pagination
 from apps.email_sync.utils.email_identity import get_outlook_inbox_folder, get_outlook_sent_folder
+from apps.email_sync.utils.sync_options import (
+    get_outlook_max_pages_per_sync,
+    get_outlook_sync_mode,
+    normalize_outlook_folder,
+)
 from core.enums import DirectionChoice
 from core.mixins import SuccessResponseEnvelopeMixin
 
@@ -63,33 +68,22 @@ class EmailLogViewSet(
     # ── Outlook ──────────────────────────────────────────────────────────────
 
     def _run_outlook_sync(self, request, direction, folder: str):
-        """Outlook delta sync with structured response."""
-        mode = (
-            request.data.get("mode")
-            or request.query_params.get("mode")
-            or "incremental"
-        )
-        max_pages = request.data.get("max_pages") or request.query_params.get("max_pages")
-        if max_pages is not None:
-            try:
-                max_pages = int(max_pages)
-            except (TypeError, ValueError):
-                return Response(
-                    {
-                        "success": False,
-                        "error": {
-                            "code": "VALIDATION_ERROR",
-                            "message": "max_pages must be an integer.",
-                        },
-                    },
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+        """Outlook delta sync — mode/page limits from .env only (see sync_options)."""
+        mode, mode_error = get_outlook_sync_mode()
+        if mode_error:
+            return Response(
+                {
+                    "success": False,
+                    "error": {"code": "CONFIG_ERROR", "message": mode_error},
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
         try:
             result = OutlookChannel(user=request.user, direction=direction).run_sync(
                 mode=mode,
                 folder=folder,
-                max_pages=max_pages,
+                max_pages=get_outlook_max_pages_per_sync(),
             )
             if isinstance(result, SyncResult):
                 return Response({"success": True, "data": result.to_dict()})
@@ -112,20 +106,34 @@ class EmailLogViewSet(
 
     @action(detail=False, methods=["post"], url_path="outlook/inbox/sync")
     def sync_outlook_inbox(self, request):
-        folder = (
-            request.data.get("folder")
-            or request.query_params.get("folder")
-            or get_outlook_inbox_folder()
+        folder, folder_error = normalize_outlook_folder(
+            get_outlook_inbox_folder(),
+            default_folder=get_outlook_inbox_folder(),
         )
+        if folder_error:
+            return Response(
+                {
+                    "success": False,
+                    "error": {"code": "CONFIG_ERROR", "message": folder_error},
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         return self._run_outlook_sync(request, DirectionChoice.INBOUND, folder=folder)
 
     @action(detail=False, methods=["post"], url_path="outlook/sent/sync")
     def sync_outlook_sent(self, request):
-        folder = (
-            request.data.get("folder")
-            or request.query_params.get("folder")
-            or get_outlook_sent_folder()
+        folder, folder_error = normalize_outlook_folder(
+            get_outlook_sent_folder(),
+            default_folder=get_outlook_sent_folder(),
         )
+        if folder_error:
+            return Response(
+                {
+                    "success": False,
+                    "error": {"code": "CONFIG_ERROR", "message": folder_error},
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         return self._run_outlook_sync(request, DirectionChoice.OUTBOUND, folder=folder)
 
     # ── Gmail ─────────────────────────────────────────────────────────────────

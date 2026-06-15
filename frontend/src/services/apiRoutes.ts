@@ -53,6 +53,8 @@ export const API_ROUTES = {
     jobs: {
         list: '/jobs/job-descriptions/',
         detail: (id: string | number) => `/jobs/job-descriptions/${id}/`,
+        archive: (id: string | number) => `/jobs/job-descriptions/${id}/archive/`,
+        restore: (id: string | number) => `/jobs/job-descriptions/${id}/restore/`,
         /** GET — stream JD with Content-Disposition: inline (use for preview; avoids raw S3 in iframe). */
         jdFile: (id: string | number) => `/jobs/job-descriptions/${id}/jd-file/`,
         stats: '/jobs/job-descriptions/stats/',

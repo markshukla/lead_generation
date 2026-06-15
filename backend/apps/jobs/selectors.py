@@ -12,6 +12,65 @@ from apps.companies import selectors as company_selectors
 from apps.jobs.models import JobDescription
 from apps.leads.models import Lead
 
+ARCHIVE_QUERY_SHOW_ARCHIVED = "show_archived"
+ARCHIVE_QUERY_ARCHIVED_ONLY = "archived_only"
+
+_TRUTHY_QUERY_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
+def parse_truthy_query_param(value: str | None) -> bool:
+    """Interpret common boolean query-string values."""
+    if value is None:
+        return False
+    return str(value).strip().lower() in _TRUTHY_QUERY_VALUES
+
+
+def parse_job_archive_query_params(
+    *,
+    show_archived: str | None = None,
+    archived_only: str | None = None,
+) -> tuple[bool, bool]:
+    """
+    Parse list-archive query params.
+
+    ``archived_only`` takes precedence when both flags are set.
+    """
+    only_archived = parse_truthy_query_param(archived_only)
+    include_archived = parse_truthy_query_param(show_archived)
+    return include_archived, only_archived
+
+
+def apply_job_archive_filter(
+    qs: QuerySet[JobDescription],
+    *,
+    show_archived: bool = False,
+    archived_only: bool = False,
+) -> QuerySet[JobDescription]:
+    """
+    Apply archive visibility to a job queryset.
+
+    Default: active (non-archived) jobs only.
+    """
+    if archived_only:
+        return qs.filter(is_archived=True)
+    if show_archived:
+        return qs
+    return qs.filter(is_archived=False)
+
+
+def job_qs_active_for_user(
+    *,
+    user,
+    company_id: Optional[str] = None,
+    **filters,
+) -> QuerySet[JobDescription]:
+    """Authorized jobs excluding archived rows (dashboards, counts, matchers)."""
+    return apply_job_archive_filter(
+        get_job_queryset_for_user(user=user, company_id=company_id, **filters),
+        show_archived=False,
+        archived_only=False,
+    )
+
 
 def job_qs_same_client_company(*, lead: Lead) -> QuerySet[JobDescription]:
     """
@@ -37,9 +96,20 @@ def get_job_queryset_for_user(
     job_type: Optional[str] = None,
     job_location: Optional[str] = None,
     status: Optional[str] = None,
+    show_archived: Optional[bool] = None,
+    archived_only: Optional[bool] = None,
 ) -> QuerySet[JobDescription]:
-    """Return jobs visible to the user with optional filters."""
-    base = JobDescription.objects.select_related("lead", "lead__owner").order_by("-created_at")
+    """
+    Return jobs visible to the user with optional filters.
+
+    Archive filtering is applied only when ``show_archived`` or ``archived_only`` is
+    explicitly provided (list endpoints). Detail/archive actions omit both to include
+    archived rows in the authorized scope.
+    """
+    base = (
+        JobDescription.objects.select_related("lead", "lead__owner", "archived_by")
+        .order_by("-created_at")
+    )
     if user.is_superuser or user.is_staff:
         qs = base
     elif company_id:
@@ -59,4 +129,11 @@ def get_job_queryset_for_user(
         qs = qs.filter(job_location__icontains=job_location)
     if status:
         qs = qs.filter(status=status)
+
+    if show_archived is not None or archived_only is not None:
+        return apply_job_archive_filter(
+            qs,
+            show_archived=bool(show_archived),
+            archived_only=bool(archived_only),
+        )
     return qs

@@ -9,9 +9,16 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from django.conf import settings
 from django.db import transaction
+from django.utils import timezone
 
 from apps.email_sync import selectors as email_selectors
 from apps.email_sync.models import EmailLog
+from apps.email_sync.services.bulk_email_result import BulkEmailProcessResult
+from apps.email_sync.utils.email_revision import (
+    append_content_revision,
+    compute_content_hash,
+    init_sync_metadata,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -64,19 +71,22 @@ class BaseEmailService:
         return email_log, True
 
     @transaction.atomic
-    def bulk_process_emails(self, parsed_list: List[Dict[str, Any]]) -> Tuple[int, int, int]:
+    def bulk_process_emails(self, parsed_list: List[Dict[str, Any]]) -> BulkEmailProcessResult:
         """
         Insert or update EmailLog rows in bulk.
 
-        Returns ``(created_count, updated_count, skipped_count)``.
+        Preserves prior subject/body in ``metadata.revisions`` when content changes.
         """
+        result = BulkEmailProcessResult()
         if not parsed_list:
-            return 0, 0, 0
+            return result
 
         batch_size = getattr(settings, "BULK_CREATE_BATCH_SIZE", 100)
+        max_revisions = getattr(settings, "EMAIL_SYNC_MAX_REVISIONS", 20)
         message_ids = [p["message_id"] for p in parsed_list if p.get("message_id")]
         if not message_ids:
-            return 0, 0, len(parsed_list)
+            result.skipped = len(parsed_list)
+            return result
 
         existing_by_id = {
             log.message_id: log
@@ -85,7 +95,8 @@ class BaseEmailService:
 
         to_create: List[EmailLog] = []
         to_update: List[EmailLog] = []
-        skipped = 0
+        create_message_ids: List[str] = []
+        now = timezone.now()
 
         update_fields = [
             "subject",
@@ -113,46 +124,82 @@ class BaseEmailService:
         for parsed in parsed_list:
             message_id = parsed.get("message_id")
             if not message_id:
-                skipped += 1
+                result.skipped += 1
                 continue
 
             row_data = {k: v for k, v in parsed.items() if not str(k).startswith("_")}
             row_data["provider"] = self.provider_name
+            new_hash = compute_content_hash(row_data)
 
             existing = existing_by_id.get(message_id)
             if existing:
+                old_hash = (existing.metadata or {}).get("content_hash")
+                if old_hash is None:
+                    content_changed = False
+                else:
+                    content_changed = old_hash != new_hash
+
+                meta = dict(existing.metadata or {})
+                if content_changed:
+                    meta = append_content_revision(
+                        meta,
+                        existing,
+                        max_revisions=max_revisions,
+                    )
+                    meta["content_hash"] = new_hash
+                elif "content_hash" not in meta:
+                    meta["content_hash"] = new_hash
+
                 changed = False
+                if meta != (existing.metadata or {}):
+                    existing.metadata = meta
+                    changed = True
+
                 for field in update_fields:
-                    if field == "updated_at":
+                    if field in {"updated_at", "sync_version", "metadata"}:
                         continue
                     new_val = row_data.get(field)
-                    if field == "sync_version" and existing.pk:
-                        new_val = (existing.sync_version or 0) + 1
-                    if new_val is not None and getattr(existing, field) != new_val:
+                    if new_val is None:
+                        continue
+                    if getattr(existing, field) != new_val:
                         setattr(existing, field, new_val)
                         changed = True
-                if changed:
-                    to_update.append(existing)
-                else:
-                    skipped += 1
-            else:
-                to_create.append(EmailLog(**row_data))
 
-        created = 0
+                if content_changed:
+                    existing.sync_version = (existing.sync_version or 0) + 1
+                    changed = True
+
+                if changed:
+                    existing.updated_at = now
+                    to_update.append(existing)
+                    result.updated += 1
+                    result.updated_ids.append(existing.pk)
+                    if content_changed:
+                        result.content_changed += 1
+                        result.content_changed_ids.append(existing.pk)
+                else:
+                    result.skipped += 1
+            else:
+                row_data["metadata"] = init_sync_metadata(row_data, synced_at=now)
+                to_create.append(EmailLog(**row_data))
+                create_message_ids.append(message_id)
+
         if to_create:
             EmailLog.objects.bulk_create(
                 to_create,
                 ignore_conflicts=True,
                 batch_size=batch_size,
             )
-            created = len(to_create)
+            result.created = len(to_create)
+            if create_message_ids:
+                result.created_ids = list(
+                    EmailLog.objects.filter(message_id__in=create_message_ids).values_list("id", flat=True)
+                )
 
-        updated = 0
         if to_update:
             EmailLog.objects.bulk_update(to_update, update_fields, batch_size=batch_size)
-            updated = len(to_update)
 
-        return created, updated, skipped
+        return result
 
     def bulk_delete_by_message_ids(self, message_ids: List[str]) -> int:
         """Remove email logs for Graph @removed delta items."""

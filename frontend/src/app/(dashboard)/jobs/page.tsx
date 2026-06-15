@@ -19,10 +19,15 @@ import {
     Eye,
     Trash2,
     ExternalLink,
+    Archive,
+    ArchiveRestore,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ModalBackdrop } from '@/components/ui/ModalBackdrop';
 import { StatusDropdown } from '@/components/ui/StatusDropdown';
+import { jobCompanyKey, isJobArchived, areAllJobsArchived } from '@/modules/jobs/archive/jobsArchive';
+import { useJobsArchiveActions } from '@/modules/jobs/hooks/useJobsArchive';
 import { jobsService, Job, CreateJobPayload, type JobWritablePayload } from '@/modules/jobs/services/jobsService';
 import { JobBestMatchesModal } from '@/modules/jobs/components/JobBestMatchesModal';
 import { leadsService } from '@/modules/leads/services/leadsService';
@@ -178,6 +183,19 @@ const formatJobExperienceYears = (job: Job) => {
 };
 
 type JobsTableGroupBy = 'company' | 'job_title';
+
+type JobsArchiveConfirmState =
+    | { kind: 'archive-company'; companyKey: string; jobIds: number[] }
+    | { kind: 'restore-company'; companyKey: string; jobIds: number[] }
+    | { kind: 'archive-job'; jobId: number }
+    | { kind: 'restore-job'; jobId: number }
+    | { kind: 'archive-title-group'; jobIds: number[] }
+    | { kind: 'restore-title-group'; jobIds: number[] };
+
+const ACTION_CELL_BASE =
+    'sticky right-0 z-20 whitespace-nowrap border-l border-gray-100 py-2 pl-3 pr-4 text-right shadow-[-8px_0_18px_-8px_rgba(0,0,0,0.1)]';
+const ACTION_BTN =
+    'inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400';
 
 type InlineJobField = 'client_job_designation' | 'job_location' | 'job_type' | 'status';
 
@@ -1329,12 +1347,23 @@ function JobsPageInner() {
     const [bestMatchCountsLoading, setBestMatchCountsLoading] = useState(false);
     const [bestMatchesModalJob, setBestMatchesModalJob] = useState<Job | null>(null);
     const [tableGroupBy, setTableGroupBy] = useState<JobsTableGroupBy>('company');
+    const [showArchived, setShowArchived] = useState(false);
+    const [archiveConfirm, setArchiveConfirm] = useState<JobsArchiveConfirmState | null>(null);
+    const [archiveSubmitting, setArchiveSubmitting] = useState(false);
+    const { archiveJob, restoreJob, archiveJobs, restoreJobs } = useJobsArchiveActions();
 
     // Debounce search input
     useEffect(() => {
         const t = setTimeout(() => setSearchDebounced(searchQuery), 300);
         return () => clearTimeout(t);
     }, [searchQuery]);
+
+    /** API applies archive filters; `jobs` is already the visible set for the current mode. */
+    const visibleJobs = jobs;
+
+    useEffect(() => {
+        setPage(1);
+    }, [showArchived]);
 
     /** Reopen Post New Job when returning from Clients with ?postJob=1&leadId= */
     useEffect(() => {
@@ -1364,6 +1393,7 @@ function JobsPageInner() {
                 job_type: typeFilter && typeFilter !== 'all' ? typeFilter : undefined,
                 job_location: deptFilter && deptFilter !== 'all' ? deptFilter : undefined,
                 status: statusFilter && statusFilter !== 'all' ? statusFilter : undefined,
+                archived_only: showArchived || undefined,
             });
             const list = res?.results ?? [];
             const count = res?.count ?? 0;
@@ -1376,7 +1406,7 @@ function JobsPageInner() {
         } finally {
             setIsLoading(false);
         }
-    }, [searchDebounced, page, typeFilter, deptFilter, statusFilter]);
+    }, [searchDebounced, page, typeFilter, deptFilter, statusFilter, showArchived]);
 
     const fetchStats = useCallback(async () => {
         setStatsLoading(true);
@@ -1405,11 +1435,11 @@ function JobsPageInner() {
 
     /** Load match badges after the table is visible (avoids blocking initial render). */
     useEffect(() => {
-        if (!jobs.length || isLoading) {
+        if (!visibleJobs.length || isLoading) {
             setBestMatchCounts({});
             return;
         }
-        const ids = [...new Set(jobs.map((j) => j.id))];
+        const ids = [...new Set(visibleJobs.map((j) => j.id))];
         let cancelled = false;
         const timer = window.setTimeout(() => {
             setBestMatchCountsLoading(true);
@@ -1433,7 +1463,7 @@ function JobsPageInner() {
             cancelled = true;
             window.clearTimeout(timer);
         };
-    }, [jobs, isLoading]);
+    }, [visibleJobs, isLoading]);
 
     /** QnA save may change canonical `candidate.status` / best-match membership; refresh badge counts (not backed by React Query). */
     const handleScreeningPipelineChanged = useCallback(() => {
@@ -1492,39 +1522,48 @@ function JobsPageInner() {
         });
     };
 
+    const pageStats = useMemo(() => {
+        const companyKeys = new Set(visibleJobs.map((job) => jobCompanyKey(job)));
+        return {
+            companies: companyKeys.size,
+            openPositions: visibleJobs.length,
+            totalJobs: visibleJobs.length,
+            totalApplicants: stats.totalApplicants,
+        };
+    }, [visibleJobs, stats.totalApplicants]);
+
     const groupedByCompany = useMemo(
         () =>
-            jobs.reduce<Record<string, Job[]>>((acc, job) => {
-                const key = job.lead?.company_name ?? `Company ${job.lead_id ?? job.id}`;
+            visibleJobs.reduce<Record<string, Job[]>>((acc, job) => {
+                const key = jobCompanyKey(job);
                 if (!acc[key]) acc[key] = [];
                 acc[key].push(job);
                 return acc;
             }, {}),
-        [jobs],
+        [visibleJobs],
     );
 
     const groupedByCompanyAndTitle = useMemo(() => {
         const out: Record<string, Record<string, Job[]>> = {};
-        for (const job of jobs) {
-            const company = job.lead?.company_name ?? `Company ${job.lead_id ?? job.id}`;
+        for (const job of visibleJobs) {
+            const company = jobCompanyKey(job);
             const title = jobTitleGroupKey(job);
             if (!out[company]) out[company] = {};
             if (!out[company][title]) out[company][title] = [];
             out[company][title].push(job);
         }
         return out;
-    }, [jobs]);
+    }, [visibleJobs]);
 
     const groupedByJobTitle = useMemo(
         () =>
-            jobs.reduce<Record<string, Job[]>>((acc, job) => {
-                const key =
-                    (job.client_job_designation ?? job.industry_designation)?.trim() || 'Untitled role';
+            visibleJobs.reduce<Record<string, Job[]>>((acc, job) => {
+                const key = jobTitleGroupKey(job);
                 if (!acc[key]) acc[key] = [];
                 acc[key].push(job);
                 return acc;
             }, {}),
-        [jobs],
+        [visibleJobs],
     );
 
     const tableGroupEntries = useMemo(() => {
@@ -1538,7 +1577,7 @@ function JobsPageInner() {
         setExpandedJobTitles(new Set());
     }, [tableGroupBy]);
 
-    const uniqueLocations = [...new Set(jobs.map((j) => j.job_location).filter(Boolean))] as string[];
+    const uniqueLocations = [...new Set(visibleJobs.map((j) => j.job_location).filter(Boolean))] as string[];
     uniqueLocations.sort((a, b) => (a ?? '').localeCompare(b ?? ''));
 
     const searchSuggestions = (() => {
@@ -1546,7 +1585,7 @@ function JobsPageInner() {
         if (!q || q.length < 2) return [];
         const seen = new Set<string>();
         const out: string[] = [];
-        for (const job of jobs) {
+        for (const job of visibleJobs) {
             const company = job.lead?.company_name?.trim();
             if (company && !seen.has(company) && company.toLowerCase().includes(q)) {
                 seen.add(company);
@@ -1595,11 +1634,94 @@ function JobsPageInner() {
     };
 
     const statCards: { key: 'companies' | 'openPositions' | 'applicants' | 'jobs'; label: string; value: number; icon: typeof Building2; color: string; bg: string }[] = [
-        { key: 'companies', label: 'Companies', value: stats.companies, icon: Building2, color: 'text-blue-600', bg: 'bg-blue-50' },
-        { key: 'openPositions', label: 'Open Positions', value: stats.openPositions, icon: Briefcase, color: 'text-green-600', bg: 'bg-green-50' },
-        { key: 'applicants', label: 'Total Applicants', value: stats.totalApplicants, icon: Users, color: 'text-purple-600', bg: 'bg-purple-50' },
-        { key: 'jobs', label: 'Total Jobs', value: stats.totalJobs, icon: Calendar, color: 'text-amber-600', bg: 'bg-amber-50' },
+        { key: 'companies', label: 'Companies', value: pageStats.companies, icon: Building2, color: 'text-blue-600', bg: 'bg-blue-50' },
+        { key: 'openPositions', label: 'Open Positions', value: pageStats.openPositions, icon: Briefcase, color: 'text-green-600', bg: 'bg-green-50' },
+        { key: 'applicants', label: 'Total Applicants', value: pageStats.totalApplicants, icon: Users, color: 'text-purple-600', bg: 'bg-purple-50' },
+        { key: 'jobs', label: 'Total Jobs', value: pageStats.totalJobs, icon: Calendar, color: 'text-amber-600', bg: 'bg-amber-50' },
     ];
+
+    const handleArchiveConfirm = async () => {
+        if (!archiveConfirm || archiveSubmitting) return;
+        setArchiveSubmitting(true);
+        setError('');
+        try {
+            switch (archiveConfirm.kind) {
+                case 'archive-company':
+                    await archiveJobs(archiveConfirm.jobIds);
+                    break;
+                case 'restore-company':
+                    await restoreJobs(archiveConfirm.jobIds);
+                    break;
+                case 'archive-job':
+                    await archiveJob(archiveConfirm.jobId);
+                    break;
+                case 'restore-job':
+                    await restoreJob(archiveConfirm.jobId);
+                    break;
+                case 'archive-title-group':
+                    await archiveJobs(archiveConfirm.jobIds);
+                    break;
+                case 'restore-title-group':
+                    await restoreJobs(archiveConfirm.jobIds);
+                    break;
+            }
+            setArchiveConfirm(null);
+            await fetchJobs();
+            await fetchStats();
+        } catch (err) {
+            setError(getApiError(err) || 'Archive action failed.');
+        } finally {
+            setArchiveSubmitting(false);
+        }
+    };
+
+    const archiveConfirmCopy = (() => {
+        if (!archiveConfirm) return null;
+        switch (archiveConfirm.kind) {
+            case 'archive-company':
+                return {
+                    title: 'Archive company',
+                    message: 'Archive this company and all associated jobs?',
+                    confirmLabel: 'Archive',
+                    confirmVariant: 'amber' as const,
+                };
+            case 'restore-company':
+                return {
+                    title: 'Restore company',
+                    message: 'Restore this company and all associated jobs to the active list?',
+                    confirmLabel: 'Restore',
+                    confirmVariant: 'default' as const,
+                };
+            case 'archive-job':
+                return {
+                    title: 'Archive job',
+                    message: 'Archive this job?',
+                    confirmLabel: 'Archive',
+                    confirmVariant: 'amber' as const,
+                };
+            case 'restore-job':
+                return {
+                    title: 'Restore job',
+                    message: 'Restore this job to the active list?',
+                    confirmLabel: 'Restore',
+                    confirmVariant: 'default' as const,
+                };
+            case 'archive-title-group':
+                return {
+                    title: 'Archive job group',
+                    message: 'Archive all openings in this job title group?',
+                    confirmLabel: 'Archive',
+                    confirmVariant: 'amber' as const,
+                };
+            case 'restore-title-group':
+                return {
+                    title: 'Restore job group',
+                    message: 'Restore all openings in this job title group?',
+                    confirmLabel: 'Restore',
+                    confirmVariant: 'default' as const,
+                };
+        }
+    })();
 
     const openJobEditor = (job: Job) => {
         setInlineEditingCell(null);
@@ -1683,45 +1805,230 @@ function JobsPageInner() {
 
     const inlineInputCls = 'h-8 w-full min-w-0 max-w-full rounded-lg border border-purple-200 bg-white px-2.5 text-[12px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400';
 
-    const renderJobActionCell = (job: Job, bgClassName = 'bg-white group-hover:bg-gray-50/50') => (
-        <td
+    const renderArchiveButton = (
+        onClick: () => void,
+        {
+            mode,
+            label,
+        }: {
+            mode: 'archive' | 'restore';
+            label: string;
+        },
+    ) => (
+        <button
+            type="button"
+            onClick={onClick}
+            title={label}
+            aria-label={label}
             className={cn(
-                'sticky right-0 z-20 min-w-[128px] whitespace-nowrap border-l border-gray-100 py-2 pl-3 pr-4 text-right shadow-[-8px_0_18px_-8px_rgba(0,0,0,0.1)]',
-                bgClassName,
+                ACTION_BTN,
+                mode === 'archive'
+                    ? 'text-amber-700 hover:bg-amber-50'
+                    : 'text-emerald-700 hover:bg-emerald-50',
             )}
-            onClick={(e) => e.stopPropagation()}
         >
-            <div className="inline-flex items-center justify-end gap-0.5 rounded-lg border border-gray-200 bg-white p-0.5 shadow-sm">
-                <button
-                    type="button"
-                    onClick={() => setBestMatchesModalJob(job)}
-                    title="Short Listed"
-                    aria-label="Open short listed"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-purple-600 transition-colors hover:bg-purple-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
-                >
-                    <Users className="h-3.5 w-3.5" aria-hidden />
-                </button>
-                <button
-                    type="button"
-                    onClick={() => router.push(`/jobs/${job.id}`)}
-                    title="View"
-                    aria-label="View job"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
-                >
-                    <Eye className="h-3.5 w-3.5" aria-hidden />
-                </button>
+            {mode === 'archive' ? (
+                <Archive className="h-3.5 w-3.5" aria-hidden />
+            ) : (
+                <ArchiveRestore className="h-3.5 w-3.5" aria-hidden />
+            )}
+        </button>
+    );
+
+    const renderShortListViewEditButtons = (job: Job, { includeEdit = true }: { includeEdit?: boolean } = {}) => (
+        <>
+            <button
+                type="button"
+                onClick={() => setBestMatchesModalJob(job)}
+                title="Short Listed"
+                aria-label="Open short listed"
+                className={cn(ACTION_BTN, 'text-purple-600 hover:bg-purple-50')}
+            >
+                <Users className="h-3.5 w-3.5" aria-hidden />
+            </button>
+            <button
+                type="button"
+                onClick={() => router.push(`/jobs/${job.id}`)}
+                title="View"
+                aria-label="View job"
+                className={cn(ACTION_BTN, 'text-gray-500 hover:bg-gray-100 hover:text-gray-800')}
+            >
+                <Eye className="h-3.5 w-3.5" aria-hidden />
+            </button>
+            {includeEdit ? (
                 <button
                     type="button"
                     onClick={() => openJobEditor(job)}
                     title="Edit"
                     aria-label="Edit job"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
+                    className={cn(ACTION_BTN, 'text-gray-500 hover:bg-gray-100 hover:text-gray-800')}
                 >
                     <FileEdit className="h-3.5 w-3.5" aria-hidden />
                 </button>
-            </div>
-        </td>
+            ) : null}
+        </>
     );
+
+    const renderCompanyActionCell = (
+        companyKey: string,
+        companyJobs: Job[],
+        representativeJob: Job,
+        bgClassName: string,
+    ) => {
+        const jobIds = companyJobs.map((j) => j.id);
+        const companyArchived = areAllJobsArchived(companyJobs);
+
+        return (
+            <td
+                className={cn(ACTION_CELL_BASE, 'min-w-[148px]', bgClassName)}
+                onClick={(e) => e.stopPropagation()}
+            >
+                <div className="inline-flex items-center justify-end gap-0.5 rounded-lg border border-gray-200 bg-white p-0.5 shadow-sm">
+                    {showArchived && companyArchived ? (
+                        <>
+                            <button
+                                type="button"
+                                onClick={() => router.push(`/jobs/${representativeJob.id}`)}
+                                title="View"
+                                aria-label="View job"
+                                className={cn(ACTION_BTN, 'text-gray-500 hover:bg-gray-100 hover:text-gray-800')}
+                            >
+                                <Eye className="h-3.5 w-3.5" aria-hidden />
+                            </button>
+                            {renderArchiveButton(
+                                () =>
+                                    setArchiveConfirm({
+                                        kind: 'restore-company',
+                                        companyKey,
+                                        jobIds,
+                                    }),
+                                { mode: 'restore', label: 'Restore Company' },
+                            )}
+                        </>
+                    ) : (
+                        <>
+                            {renderShortListViewEditButtons(representativeJob)}
+                            {!showArchived
+                                ? renderArchiveButton(
+                                      () =>
+                                          setArchiveConfirm({
+                                              kind: 'archive-company',
+                                              companyKey,
+                                              jobIds,
+                                          }),
+                                      {
+                                          mode: 'archive',
+                                          label: 'Archive Company & All Jobs',
+                                      },
+                                  )
+                                : null}
+                        </>
+                    )}
+                </div>
+            </td>
+        );
+    };
+
+    const renderTitleGroupActionCell = (groupJobs: Job[], representativeJob: Job, bgClassName: string) => {
+        const jobIds = groupJobs.map((j) => j.id);
+        const allArchived = areAllJobsArchived(groupJobs);
+
+        return (
+            <td
+                className={cn(ACTION_CELL_BASE, 'min-w-[148px]', bgClassName)}
+                onClick={(e) => e.stopPropagation()}
+            >
+                <div className="inline-flex items-center justify-end gap-0.5 rounded-lg border border-gray-200 bg-white p-0.5 shadow-sm">
+                    {showArchived && allArchived ? (
+                        <>
+                            <button
+                                type="button"
+                                onClick={() => router.push(`/jobs/${representativeJob.id}`)}
+                                title="View"
+                                aria-label="View job"
+                                className={cn(ACTION_BTN, 'text-gray-500 hover:bg-gray-100 hover:text-gray-800')}
+                            >
+                                <Eye className="h-3.5 w-3.5" aria-hidden />
+                            </button>
+                            {renderArchiveButton(
+                                () =>
+                                    setArchiveConfirm({
+                                        kind: 'restore-title-group',
+                                        jobIds,
+                                    }),
+                                { mode: 'restore', label: 'Restore Job Group' },
+                            )}
+                        </>
+                    ) : (
+                        <>
+                            {renderShortListViewEditButtons(representativeJob)}
+                            {!showArchived
+                                ? renderArchiveButton(
+                                      () =>
+                                          setArchiveConfirm({
+                                              kind: 'archive-title-group',
+                                              jobIds,
+                                          }),
+                                      { mode: 'archive', label: 'Archive Job Group' },
+                                  )
+                                : null}
+                        </>
+                    )}
+                </div>
+            </td>
+        );
+    };
+
+    const renderJobActionCell = (
+        job: Job,
+        bgClassName = 'bg-white group-hover:bg-gray-50/50',
+        options?: { includeArchive?: boolean },
+    ) => {
+        const jobArchived = isJobArchived(job);
+        const includeArchive = options?.includeArchive ?? false;
+
+        if (showArchived && jobArchived) {
+            return (
+                <td
+                    className={cn(ACTION_CELL_BASE, 'min-w-[72px]', bgClassName)}
+                    onClick={(e) => e.stopPropagation()}
+                >
+                    <div className="inline-flex items-center justify-end gap-0.5 rounded-lg border border-gray-200 bg-white p-0.5 shadow-sm">
+                        <button
+                            type="button"
+                            onClick={() => router.push(`/jobs/${job.id}`)}
+                            title="View"
+                            aria-label="View job"
+                            className={cn(ACTION_BTN, 'text-gray-500 hover:bg-gray-100 hover:text-gray-800')}
+                        >
+                            <Eye className="h-3.5 w-3.5" aria-hidden />
+                        </button>
+                        {renderArchiveButton(
+                            () => setArchiveConfirm({ kind: 'restore-job', jobId: job.id }),
+                            { mode: 'restore', label: 'Restore Job' },
+                        )}
+                    </div>
+                </td>
+            );
+        }
+
+        return (
+            <td
+                className={cn(ACTION_CELL_BASE, includeArchive ? 'min-w-[148px]' : 'min-w-[108px]', bgClassName)}
+                onClick={(e) => e.stopPropagation()}
+            >
+                <div className="inline-flex items-center justify-end gap-0.5 rounded-lg border border-gray-200 bg-white p-0.5 shadow-sm">
+                    {renderShortListViewEditButtons(job)}
+                    {includeArchive && !showArchived
+                        ? renderArchiveButton(
+                              () => setArchiveConfirm({ kind: 'archive-job', jobId: job.id }),
+                              { mode: 'archive', label: 'Archive Job' },
+                          )
+                        : null}
+                </div>
+            </td>
+        );
+    };
 
     const renderJobDataRow = (job: Job, titleCellClassName: string, showCompanyNameInTitleColumn: boolean) => (
         <tr key={job.id} className="group border-b border-gray-100 bg-gray-50/30 hover:bg-gray-50/50">
@@ -1867,7 +2174,7 @@ function JobsPageInner() {
                     View
                 </Button>
             </td>
-            {renderJobActionCell(job)}
+            {renderJobActionCell(job, 'bg-gray-50/30 group-hover:bg-gray-50/50', { includeArchive: true })}
         </tr>
     );
 
@@ -2022,6 +2329,15 @@ function JobsPageInner() {
                                 </option>
                             ))}
                         </select>
+                        <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 transition hover:bg-gray-50">
+                            <input
+                                type="checkbox"
+                                checked={showArchived}
+                                onChange={(e) => setShowArchived(e.target.checked)}
+                                className="h-4 w-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
+                            />
+                            <span className="whitespace-nowrap font-medium">Show archived</span>
+                        </label>
                     </div>
                 </div>
             </div>
@@ -2054,7 +2370,7 @@ function JobsPageInner() {
                                 <th className={cn('text-left', JOB_TH)}>Applicants</th>
                                 <th
                                     className={cn(
-                                        'sticky right-0 z-30 min-w-[128px] border-l border-gray-200 bg-gray-50 pr-4 text-right shadow-[-8px_0_18px_-8px_rgba(0,0,0,0.12)]',
+                                        'sticky right-0 z-30 min-w-[148px] border-l border-gray-200 bg-gray-50 pr-4 text-right shadow-[-8px_0_18px_-8px_rgba(0,0,0,0.12)]',
                                         JOB_TH,
                                     )}
                                 >
@@ -2072,7 +2388,7 @@ function JobsPageInner() {
                             ) : tableGroupEntries.length === 0 ? (
                                 <tr>
                                     <td colSpan={14} className="px-4 py-12 text-center text-sm text-gray-500">
-                                        No jobs found.
+                                        {showArchived ? 'No archived jobs found.' : 'No jobs found.'}
                                     </td>
                                 </tr>
                             ) : tableGroupBy === 'company' ? (
@@ -2137,7 +2453,12 @@ function JobsPageInner() {
                                                         {openingsCount} Openings
                                                     </Button>
                                                 </td>
-                                                {renderJobActionCell(firstJob)}
+                                                {renderCompanyActionCell(
+                                                    companyName,
+                                                    companyJobs,
+                                                    firstJob,
+                                                    'bg-white group-hover:bg-gray-50/50',
+                                                )}
                                             </tr>
                                             {isCompanyExpanded &&
                                                 titleEntries.map(([title, titleJobs]) => {
@@ -2193,7 +2514,11 @@ function JobsPageInner() {
                                                                 <td className="px-4 py-2.5 text-sm text-gray-500">{formatDate(tf.created_at)}</td>
                                                                 <td className="px-4 py-2.5 text-sm text-gray-500">{formatHiringManager(tf)}</td>
                                                                 <td className="px-4 py-2.5 text-sm text-gray-400">—</td>
-                                                                {renderJobActionCell(tf, 'bg-gray-50/40 group-hover:bg-gray-50/60')}
+                                                                {renderTitleGroupActionCell(
+                                                                    titleJobs,
+                                                                    tf,
+                                                                    'bg-gray-50/40 group-hover:bg-gray-50/60',
+                                                                )}
                                                             </tr>
                                                             {isTitleExpanded &&
                                                                 titleJobs.map((job) =>
@@ -2265,7 +2590,11 @@ function JobsPageInner() {
                                                         {openingsCount} Openings
                                                     </Button>
                                                 </td>
-                                                {renderJobActionCell(firstJob)}
+                                                {renderTitleGroupActionCell(
+                                                    groupJobs,
+                                                    firstJob,
+                                                    'bg-white group-hover:bg-gray-50/50',
+                                                )}
                                             </tr>
                                             {isExpanded &&
                                                 groupJobs.map((job) =>
@@ -2374,6 +2703,20 @@ function JobsPageInner() {
                     </div>
                 </div>
             )}
+
+            {archiveConfirmCopy ? (
+                <ConfirmDialog
+                    open={archiveConfirm !== null}
+                    title={archiveConfirmCopy.title}
+                    message={archiveConfirmCopy.message}
+                    confirmLabel={archiveSubmitting ? 'Please wait…' : archiveConfirmCopy.confirmLabel}
+                    confirmVariant={archiveConfirmCopy.confirmVariant}
+                    onConfirm={() => void handleArchiveConfirm()}
+                    onCancel={() => {
+                        if (!archiveSubmitting) setArchiveConfirm(null);
+                    }}
+                />
+            ) : null}
 
             <JobBestMatchesModal
                 key={bestMatchesModalJob?.id ?? 'closed'}

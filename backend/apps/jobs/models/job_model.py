@@ -4,6 +4,7 @@ JobDescription Model
 A Job Description linked to a Lead (client).
 """
 
+from django.conf import settings
 from django.contrib.postgres.fields import ArrayField
 from django.db import models
 
@@ -67,6 +68,25 @@ class JobDescription(BaseModel):
         help_text="Job posting status (Open, Closed, On Hold, Draft).",
     )
 
+    is_archived = models.BooleanField(
+        default=False,
+        db_index=True,
+        help_text="Hidden from default job lists; does not delete related pipeline data.",
+    )
+    archived_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="When this job was archived.",
+    )
+    archived_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="archived_jobs",
+        help_text="User who archived this job.",
+    )
+
     jd_description  = models.FileField(
         upload_to="jd_descriptions/",
         null=True,
@@ -102,6 +122,8 @@ class JobDescription(BaseModel):
         indexes = [
             models.Index(fields=["lead", "-created_at"], name="job_lead_created_idx"),
             models.Index(fields=["lead", "status"], name="job_lead_status_idx"),
+            models.Index(fields=["is_archived", "-created_at"], name="job_archived_created_idx"),
+            models.Index(fields=["lead", "is_archived"], name="job_lead_archived_idx"),
         ]
 
     def __str__(self) -> str:

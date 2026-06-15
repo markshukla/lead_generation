@@ -6,6 +6,7 @@ import { Card, CardContent } from '@/components/ui/Card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/Table';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { FormActionFooter } from '@/components/ui/FormActionFooter';
 import { ModalBackdrop } from '@/components/ui/ModalBackdrop';
 import { StatusDropdown } from '@/components/ui/StatusDropdown';
 import { Search, Filter, Download, FileEdit, Check, Loader2, X, Mail, Trash2 } from 'lucide-react';
@@ -166,7 +167,7 @@ function LeadModal({
                         <X className="w-5 h-5" />
                     </button>
                 </div>
-                <form onSubmit={submit} className="px-6 py-5 space-y-4 overflow-y-auto flex-1">
+                <form id="lead-modal-form" onSubmit={submit} className="px-6 py-5 space-y-4 overflow-y-auto flex-1 min-h-0">
                     {errors.general && <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-600">{errors.general}</div>}
                     <div className="grid grid-cols-2 gap-3">
                         <div>
@@ -232,13 +233,28 @@ function LeadModal({
                             </select>
                         </div>
                     </div>
-                    <div className="flex justify-end gap-2 pt-4 border-t border-gray-100">
-                        <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-100 rounded-lg transition">Cancel</button>
-                        <button type="submit" disabled={submitting} className="px-5 py-2 text-sm font-bold text-white bg-[#8000ff] hover:bg-[#7000e6] disabled:opacity-60 rounded-lg transition">
-                            {submitting ? 'Saving...' : lead ? 'Save Changes' : 'Create Client'}
-                        </button>
-                    </div>
                 </form>
+                <FormActionFooter
+                    sticky
+                    saveStatus={submitting ? 'saving' : 'saved'}
+                    secondaryActions={
+                        <button
+                            type="button"
+                            onClick={onClose}
+                            className="inline-flex h-10 items-center rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2"
+                        >
+                            Cancel
+                        </button>
+                    }
+                    primaryAction={{
+                        label: lead ? 'Save Changes' : 'Create Client',
+                        type: 'submit',
+                        form: 'lead-modal-form',
+                        disabled: submitting,
+                        loading: submitting,
+                        ariaLabel: lead ? 'Save client changes' : 'Create client',
+                    }}
+                />
             </div>
         </ModalBackdrop>
     );

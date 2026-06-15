@@ -20,6 +20,7 @@ from core.s3_helper import inferred_response_content_type
 from apps.jobs.models import JobDescription
 from apps.jobs import selectors as job_selectors
 from apps.jobs import services as job_services
+from apps.jobs.permissions import assert_user_can_archive_jobs
 from apps.jobs.serializers import (
     JobDescriptionListSerializer,
     JobDescriptionDetailSerializer,
@@ -40,15 +41,23 @@ from apps.jobs.api_descriptions import (
 )
 
 
-def _job_query_kwargs(request):
+def _job_query_kwargs(request, *, for_list: bool = False):
     q, h = request.query_params, request.headers
-    return {
+    kwargs = {
         "company_id": h.get("X-Company-Id") or None,
         "lead_id": q.get("lead_id") or None,
         "job_type": q.get("job_type") or None,
         "job_location": q.get("job_location") or None,
         "status": q.get("status") or None,
     }
+    if for_list:
+        show_archived, archived_only = job_selectors.parse_job_archive_query_params(
+            show_archived=q.get(job_selectors.ARCHIVE_QUERY_SHOW_ARCHIVED),
+            archived_only=q.get(job_selectors.ARCHIVE_QUERY_ARCHIVED_ONLY),
+        )
+        kwargs["show_archived"] = show_archived
+        kwargs["archived_only"] = archived_only
+    return kwargs
 
 
 @extend_schema_view(
@@ -71,11 +80,15 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
     ordering = ["-created_at"]
 
     def get_queryset(self):
+        for_list = self.action == "list"
         return job_selectors.get_job_queryset_for_user(
-            user=self.request.user, **_job_query_kwargs(self.request)
+            user=self.request.user,
+            **_job_query_kwargs(self.request, for_list=for_list),
         )
 
     def get_serializer_class(self):
+        if self.action in ("archive", "restore"):
+            return JobDescriptionDetailSerializer
         if self.action == "parse_jd":
             return JobDescriptionParseUploadSerializer
         if self.action == "parse_jd_text":
@@ -182,3 +195,45 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
         response = FileResponse(file_obj, content_type=content_type, as_attachment=False)
         response["Content-Disposition"] = f'inline; filename="{basename}"'
         return response
+
+    @extend_schema(
+        tags=["Job Descriptions"],
+        summary="Archive job",
+        description=(
+            "Hide a job from default lists without deleting related candidates, "
+            "interviews, or notes. Requires ``job.archive`` when ``X-Company-Id`` is set."
+        ),
+        responses={200: JobDescriptionDetailSerializer},
+    )
+    @action(detail=True, methods=["post"], url_path="archive")
+    def archive(self, request, pk=None):
+        assert_user_can_archive_jobs(
+            user=request.user,
+            company_id=request.headers.get("X-Company-Id"),
+            company=getattr(request, "company", None),
+        )
+        job = self.get_object()
+        job = job_services.archive_job(instance=job, user=request.user)
+        serializer = JobDescriptionDetailSerializer(job, context={"request": request})
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+    @extend_schema(
+        tags=["Job Descriptions"],
+        summary="Restore archived job",
+        description=(
+            "Return an archived job to default lists. Requires ``job.archive`` when "
+            "``X-Company-Id`` is set."
+        ),
+        responses={200: JobDescriptionDetailSerializer},
+    )
+    @action(detail=True, methods=["post"], url_path="restore")
+    def restore(self, request, pk=None):
+        assert_user_can_archive_jobs(
+            user=request.user,
+            company_id=request.headers.get("X-Company-Id"),
+            company=getattr(request, "company", None),
+        )
+        job = self.get_object()
+        job = job_services.restore_job(instance=job)
+        serializer = JobDescriptionDetailSerializer(job, context={"request": request})
+        return Response(serializer.data, status=status.HTTP_200_OK)

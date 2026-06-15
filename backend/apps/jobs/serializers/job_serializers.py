@@ -9,6 +9,8 @@ Three-tier strategy:
 
 from rest_framework import serializers
 
+from django.contrib.auth import get_user_model
+
 from core import enums
 from apps.candidates.services import resume_service
 from apps.leads import selectors as lead_selectors
@@ -16,6 +18,17 @@ from apps.jobs import selectors as job_selectors
 from apps.jobs.models import JobDescription
 from apps.leads.models import Lead
 from core.s3_helper import build_private_file_url, list_storage_file_basename
+
+User = get_user_model()
+
+
+class ArchivedByMiniSerializer(serializers.ModelSerializer):
+    """Minimal user payload for archive audit fields."""
+
+    class Meta:
+        model = User
+        fields = ("id", "email", "first_name", "last_name")
+        read_only_fields = fields
 
 
 class ClientJobRefField(serializers.IntegerField):
@@ -43,6 +56,7 @@ class JobDescriptionListSerializer(serializers.ModelSerializer):
 
     lead = JobLeadMiniSerializer(read_only=True)
     lead_id = serializers.IntegerField(source="lead.id", read_only=True)
+    archived_by = ArchivedByMiniSerializer(read_only=True)
     jd_description = serializers.SerializerMethodField()
 
     class Meta:
@@ -54,9 +68,13 @@ class JobDescriptionListSerializer(serializers.ModelSerializer):
             "experience_min", "experience_max",
             "job_location", "job_type", "status", "jd_description", "tags",
             "mandatory_skills", "optional_skills", "key_responsibilities",
+            "is_archived", "archived_at", "archived_by",
             "created_at", "updated_at",
         ]
-        read_only_fields = ["id", "lead", "lead_id", "created_at", "updated_at"]
+        read_only_fields = [
+            "id", "lead", "lead_id", "is_archived", "archived_at", "archived_by",
+            "created_at", "updated_at",
+        ]
 
     def get_jd_description(self, obj):
         # List: avoid per-row S3 presign; edit/detail use jd-file or retrieve.
@@ -68,12 +86,16 @@ class JobDescriptionDetailSerializer(serializers.ModelSerializer):
 
     lead = JobLeadMiniSerializer(read_only=True)
     lead_id = serializers.IntegerField(source="lead.id", read_only=True)
+    archived_by = ArchivedByMiniSerializer(read_only=True)
     jd_description = serializers.SerializerMethodField()
 
     class Meta:
         model = JobDescription
         fields = "__all__"
-        read_only_fields = ["id", "lead", "lead_id", "created_at", "updated_at"]
+        read_only_fields = [
+            "id", "lead", "lead_id", "is_archived", "archived_at", "archived_by",
+            "created_at", "updated_at",
+        ]
 
     def get_jd_description(self, obj):
         return build_private_file_url(obj.jd_description, request=self.context.get("request"))

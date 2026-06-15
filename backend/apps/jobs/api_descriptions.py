@@ -17,7 +17,11 @@ JOB_STATUS_ENUM = [value for value, _label in enums.JobStatusChoice.choices]
 
 # List Job Descriptions (GET)
 JobDescriptionViewSet_GET = {
-    "description": "List job descriptions.",
+    "description": (
+        "List job descriptions. Archived jobs are hidden by default. "
+        "Use `?show_archived=true` to include archived jobs, or `?archived_only=true` "
+        "to list archived jobs only (`archived_only` wins when both are set)."
+    ),
     "tags": JOBS_TAG,
 }
 

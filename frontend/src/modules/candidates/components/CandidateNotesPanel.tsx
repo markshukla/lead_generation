@@ -1,9 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, FileEdit, Loader2, SendHorizontal, Trash2 } from 'lucide-react';
+import { FileEdit, Loader2, Plus, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { extractValidationFieldErrors, getApiError } from '@/lib/apiUtils';
+import { FormActionFooter } from '@/components/ui/FormActionFooter';
+import type { SaveStatus } from '@/components/ui/SaveStatusIndicator';
 import { useCandidateNotes } from '@/modules/candidates/hooks/useCandidateNotes';
 import type { CandidateNote } from '@/modules/candidates/services/candidateNotesService';
 import { C } from '@/modules/candidates/validation/candidateValidation';
@@ -23,12 +25,30 @@ function formatNoteTimestamp(value?: string) {
     }
 }
 
+export type NotesPanelFooterState = {
+    status: SaveStatus;
+    canSave: boolean;
+    canEdit: boolean;
+    canDelete: boolean;
+    isDeleting: boolean;
+    save: () => void;
+    startNew: () => void;
+    startEdit: () => void;
+    deleteSelected: () => void;
+};
+
 export type CandidateNotesPanelProps = {
     candidateId: number | string;
     /** Compact layout for Best Match expanded row */
     compact?: boolean;
     textareaId?: string;
     className?: string;
+    /**
+     * `inline` — action bar at top of panel (contact panel, standalone).
+     * `footer` — parent renders sticky footer via `onFooterStateChange`.
+     */
+    actionsPlacement?: 'inline' | 'footer';
+    onFooterStateChange?: (state: NotesPanelFooterState | null) => void;
 };
 
 export function CandidateNotesPanel({
@@ -36,6 +56,8 @@ export function CandidateNotesPanel({
     compact = false,
     textareaId = 'candidate-notes-editor',
     className,
+    actionsPlacement = 'inline',
+    onFooterStateChange,
 }: CandidateNotesPanelProps) {
     const {
         notes,
@@ -127,6 +149,24 @@ export function CandidateNotesPanel({
         }
     }, [createNote, markSaved, notesMode, notesText, selectedNote, updateNote]);
 
+    const startNewNote = useCallback(() => {
+        setNotesMode('create');
+        setSelectedNoteId(null);
+        setNotesText('');
+        setNotesError(null);
+        setNotesSaveSuccess(false);
+        requestAnimationFrame(() => notesTextareaRef.current?.focus());
+    }, []);
+
+    const startEditSelectedNote = useCallback(() => {
+        if (!selectedNote || notesMode !== 'view') return;
+        setNotesMode('edit');
+        setNotesText(selectedNote.note);
+        setNotesError(null);
+        setNotesSaveSuccess(false);
+        requestAnimationFrame(() => notesTextareaRef.current?.focus());
+    }, [notesMode, selectedNote]);
+
     const handleDelete = useCallback(async () => {
         if (!selectedNote || notesMode !== 'view') return;
         if (!window.confirm('Delete this note? This cannot be undone.')) return;
@@ -140,6 +180,41 @@ export function CandidateNotesPanel({
         }
     }, [deleteNote, notesMode, selectedNote]);
 
+    const saveStatus: SaveStatus = isSaving ? 'saving' : notesUnsaved ? 'unsaved' : 'saved';
+    const canSave = notesMode !== 'view' && notesUnsaved && Boolean(notesText.trim());
+    const canEdit = Boolean(selectedNote && notesMode === 'view');
+    const canDelete = Boolean(selectedNote && notesMode === 'view');
+
+    useEffect(() => {
+        if (actionsPlacement !== 'footer') {
+            onFooterStateChange?.(null);
+            return;
+        }
+        onFooterStateChange?.({
+            status: saveStatus,
+            canSave,
+            canEdit,
+            canDelete,
+            isDeleting,
+            save: () => void saveNotes(),
+            startNew: startNewNote,
+            startEdit: startEditSelectedNote,
+            deleteSelected: () => void handleDelete(),
+        });
+    }, [
+        actionsPlacement,
+        canDelete,
+        canEdit,
+        canSave,
+        handleDelete,
+        isDeleting,
+        onFooterStateChange,
+        saveNotes,
+        saveStatus,
+        startEditSelectedNote,
+        startNewNote,
+    ]);
+
     const selectNote = (note: CandidateNote) => {
         setSelectedNoteId(note.id);
         setNotesMode('view');
@@ -148,71 +223,63 @@ export function CandidateNotesPanel({
         setNotesSaveSuccess(false);
     };
 
+    const renderSecondaryActions = () => (
+        <>
+            <button
+                type="button"
+                onClick={startNewNote}
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-[#7C3AED] shadow-sm transition hover:border-purple-200 hover:bg-purple-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2"
+            >
+                <Plus className="h-4 w-4 shrink-0" aria-hidden />
+                New note
+            </button>
+            <button
+                type="button"
+                disabled={!canEdit || isSaving}
+                onClick={startEditSelectedNote}
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-45"
+                aria-label="Edit selected note"
+            >
+                <FileEdit className="h-4 w-4 shrink-0" aria-hidden />
+                Edit
+            </button>
+            {canDelete ? (
+                <button
+                    type="button"
+                    disabled={isDeleting}
+                    onClick={() => void handleDelete()}
+                    className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-sm font-semibold text-red-600 shadow-sm transition hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:ring-offset-2 disabled:opacity-50"
+                    aria-label="Delete selected note"
+                >
+                    {isDeleting ? (
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                    ) : (
+                        <Trash2 className="h-4 w-4" aria-hidden />
+                    )}
+                    Delete
+                </button>
+            ) : null}
+        </>
+    );
+
     return (
         <div className={cn('min-h-0', className)}>
             <div className={cn('overflow-hidden rounded-xl bg-slate-50/50', compact ? 'p-0' : '')}>
-                <div
-                    className={cn(
-                        'flex flex-wrap items-center justify-end gap-2 pb-3 pt-0.5',
-                        compact ? 'px-0' : 'px-1 sm:px-0',
-                    )}
-                >
-                    {notesSaveSuccess ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200/80">
-                            <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2.5} />
-                            Saved
-                        </span>
-                    ) : notesUnsaved ? (
-                        <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900 ring-1 ring-amber-200/90">
-                            Unsaved changes
-                        </span>
-                    ) : (
-                        <span className="text-[11px] font-medium text-gray-400">All changes saved</span>
-                    )}
-                    <button
-                        type="button"
-                        onClick={() => {
-                            setNotesMode('create');
-                            setSelectedNoteId(null);
-                            setNotesText('');
-                            setNotesError(null);
-                            setNotesSaveSuccess(false);
-                            requestAnimationFrame(() => notesTextareaRef.current?.focus());
+                {actionsPlacement === 'inline' ? (
+                    <FormActionFooter
+                        sticky={false}
+                        saveStatus={saveStatus}
+                        secondaryActions={renderSecondaryActions()}
+                        primaryAction={{
+                            label: 'Save',
+                            onClick: () => void saveNotes(),
+                            disabled: !canSave,
+                            loading: isSaving,
+                            ariaLabel: 'Save note',
                         }}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-purple-200 bg-white px-3 py-2 text-[12px] font-semibold text-[#7C3AED] shadow-sm transition hover:bg-purple-50"
-                    >
-                        + New
-                    </button>
-                    <button
-                        type="button"
-                        disabled={isSaving || notesMode === 'view' || !notesText.trim()}
-                        onClick={() => void saveNotes()}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#7C3AED] px-3 py-2 text-[12px] font-semibold text-white shadow-sm shadow-purple-200/80 transition hover:bg-purple-700 disabled:pointer-events-none disabled:opacity-50"
-                    >
-                        {isSaving ? (
-                            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-                        ) : (
-                            <SendHorizontal className="h-3.5 w-3.5 shrink-0" />
-                        )}
-                        Save
-                    </button>
-                    {selectedNote && notesMode === 'view' ? (
-                        <button
-                            type="button"
-                            disabled={isDeleting}
-                            onClick={() => void handleDelete()}
-                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-2 text-[12px] font-semibold text-red-600 shadow-sm transition hover:bg-red-50 disabled:opacity-50"
-                            title="Delete note"
-                        >
-                            {isDeleting ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                                <Trash2 className="h-3.5 w-3.5" />
-                            )}
-                            Delete
-                        </button>
-                    ) : null}
-                </div>
+                        className="border-0 border-b border-gray-100 bg-transparent px-0 py-0 pb-3 pt-0.5 backdrop-blur-none"
+                    />
+                ) : null}
 
                 {notesMode !== 'view' ? (
                     <div className="px-0 pb-1 pt-0">
@@ -244,9 +311,15 @@ export function CandidateNotesPanel({
                             <span className="text-[11px] text-gray-500">
                                 {notesText.length.toLocaleString()} / {C.notesMaxLength.toLocaleString()} characters
                             </span>
-                            <span className="text-[11px] text-gray-400">
-                                {notesUnsaved ? 'Unsaved changes' : 'Ready to save'}
-                            </span>
+                            {actionsPlacement === 'footer' ? (
+                                <span className="text-[11px] text-gray-400">
+                                    {notesUnsaved ? 'Press Save in the footer to commit' : 'No pending edits'}
+                                </span>
+                            ) : (
+                                <span className="text-[11px] text-gray-400">
+                                    {notesUnsaved ? 'Unsaved changes' : 'Ready to save'}
+                                </span>
+                            )}
                         </div>
 
                         {notesError ? (
@@ -258,12 +331,7 @@ export function CandidateNotesPanel({
                             </p>
                         ) : null}
                     </div>
-                ) : (
-                    <div className="rounded-xl border border-dashed border-gray-200 bg-white px-4 py-3 text-[12px] text-gray-500">
-                        Click <span className="font-semibold text-[#7C3AED]">+ New</span> to write a note, or select a
-                        note below and use <span className="font-semibold text-gray-700">Edit</span> on the right.
-                    </div>
-                )}
+                ) : null}
             </div>
 
             <div className={cn('mt-5', compact && 'mt-4')}>
@@ -274,7 +342,7 @@ export function CandidateNotesPanel({
                 <div className="grid gap-2.5">
                     {notes.length === 0 && !isLoading ? (
                         <div className="rounded-xl border border-dashed border-gray-200 bg-white px-4 py-3 text-[12px] text-gray-500">
-                            No saved notes yet. Click <span className="font-semibold text-[#7C3AED]">+ New</span> to
+                            No saved notes yet. Click <span className="font-semibold text-[#7C3AED]">New note</span> to
                             create the first note.
                         </div>
                     ) : (
@@ -319,9 +387,9 @@ export function CandidateNotesPanel({
                                                         setNotesSaveSuccess(false);
                                                         requestAnimationFrame(() => notesTextareaRef.current?.focus());
                                                     }}
-                                                    className="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2 py-1 text-[11px] font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 disabled:pointer-events-none disabled:opacity-40"
+                                                    className="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2 py-1 text-[11px] font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 disabled:pointer-events-none disabled:opacity-40"
                                                 >
-                                                    <FileEdit className="h-3 w-3 shrink-0" />
+                                                    <FileEdit className="h-3 w-3 shrink-0" aria-hidden />
                                                     Edit
                                                 </button>
                                             ) : null}

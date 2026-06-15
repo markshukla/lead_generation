@@ -8,6 +8,7 @@ from typing import Optional
 
 from django.db import transaction
 from django.db.models import Max
+from django.utils import timezone
 
 from apps.candidates import selectors as candidate_selectors
 from apps.candidates.best_job_match import (
@@ -24,7 +25,7 @@ from core.utils import update_instance
 
 def get_job_stats(user, company_id: Optional[str] = None) -> dict:
     """Return aggregate counts for the Jobs Management dashboard."""
-    qs = job_selectors.get_job_queryset_for_user(user=user, company_id=company_id)
+    qs = job_selectors.job_qs_active_for_user(user=user, company_id=company_id)
     companies_count = qs.values("lead").distinct().count()
     total_jobs = qs.count()
     candidates_qs = candidate_selectors.get_candidate_queryset(user=user)
@@ -79,6 +80,30 @@ def update_job(instance: JobDescription, validated_data: dict) -> JobDescription
     return update_instance(instance, validated_data)
 
 
+@transaction.atomic
+def archive_job(*, instance: JobDescription, user) -> JobDescription:
+    """Mark a job archived without touching related pipeline rows."""
+    if instance.is_archived:
+        return instance
+    instance.is_archived = True
+    instance.archived_at = timezone.now()
+    instance.archived_by = user
+    instance.save(update_fields=["is_archived", "archived_at", "archived_by", "updated_at"])
+    return instance
+
+
+@transaction.atomic
+def restore_job(*, instance: JobDescription) -> JobDescription:
+    """Clear archive metadata and return the job to default lists."""
+    if not instance.is_archived:
+        return instance
+    instance.is_archived = False
+    instance.archived_at = None
+    instance.archived_by = None
+    instance.save(update_fields=["is_archived", "archived_at", "archived_by", "updated_at"])
+    return instance
+
+
 def best_match_counts(
     *,
     user,
@@ -100,7 +125,7 @@ def best_match_counts(
             seen.add(jid)
             deduped.append(jid)
 
-    job_qs = job_selectors.get_job_queryset_for_user(user=user, company_id=company_id)
+    job_qs = job_selectors.job_qs_active_for_user(user=user, company_id=company_id)
     jobs_by_id = {
         job.pk: job
         for job in job_qs.filter(pk__in=deduped).select_related("lead")

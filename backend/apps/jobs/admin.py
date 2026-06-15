@@ -6,8 +6,8 @@ from apps.jobs.models import JobDescription
 
 @admin.register(JobDescription)
 class JobDescriptionAdmin(admin.ModelAdmin):
-    list_display    = ["job_title", "lead_link", "job_type", "job_location", "created_at"]
-    list_filter     = ["created_at", "job_type"]
+    list_display    = ["job_title", "lead_link", "job_type", "job_location", "is_archived", "created_at"]
+    list_filter     = ["created_at", "job_type", "is_archived"]
     search_fields   = [
         "client_job_designation", "industry_designation",
         "lead__company_name", "lead__email",

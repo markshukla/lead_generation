@@ -1,4 +1,5 @@
 from apps.jobs.serializers.job_serializers import (
+    ArchivedByMiniSerializer,
     JobLeadMiniSerializer,
     JobDescriptionListSerializer,
     JobDescriptionDetailSerializer,
@@ -9,6 +10,7 @@ from apps.jobs.serializers.job_serializers import (
 )
 
 __all__ = [
+    "ArchivedByMiniSerializer",
     "JobLeadMiniSerializer",
     "JobDescriptionListSerializer",
     "JobDescriptionDetailSerializer",
