@@ -145,3 +145,174 @@ class NormalizeOutlookFolderTests(SimpleTestCase):
         folder, error = normalize_outlook_folder(guid, default_folder="Inbox")
         self.assertIsNone(error)
         self.assertEqual(folder, guid)
+
+
+class BuildOutlookAttachmentMetadataTests(TestCase):
+    def test_keeps_file_attachments_and_skips_inline(self):
+        from apps.email_sync.services.outlook_service import _build_outlook_attachment_metadata
+
+        graph_items = [
+            {
+                "@odata.type": "#microsoft.graph.fileAttachment",
+                "id": "att-1",
+                "name": "invoice.pdf",
+                "size": 1200,
+                "contentType": "application/pdf",
+                "isInline": False,
+            },
+            {
+                "@odata.type": "#microsoft.graph.fileAttachment",
+                "id": "att-inline",
+                "name": "logo.png",
+                "size": 300,
+                "contentType": "image/png",
+                "isInline": True,
+            },
+            {
+                "@odata.type": "#microsoft.graph.itemAttachment",
+                "id": "att-item",
+                "name": "message",
+                "size": 0,
+            },
+        ]
+        meta = _build_outlook_attachment_metadata(graph_items)
+        self.assertEqual(len(meta), 1)
+        self.assertEqual(meta[0]["id"], "att-1")
+        self.assertEqual(meta[0]["name"], "invoice.pdf")
+        self.assertIsNone(meta[0]["stored_path"])
+
+
+class HasAttachmentsUtilTests(TestCase):
+    def test_recognizes_s3_https_url(self):
+        from apps.email_sync.utils import has_attachments
+
+        self.assertTrue(
+            has_attachments(
+                [
+                    {
+                        "id": "x",
+                        "stored_path": "https://bucket.s3.ap-south-1.amazonaws.com/attachments/2026/06/18/file.pdf",
+                    }
+                ]
+            )
+        )
+
+
+class OutlookAttachmentEnrichmentTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+
+        from apps.email_sync.services.outlook_service import OutlookService
+        from core.enums import EmailProviderChoice
+
+        self.OutlookService = OutlookService
+        self.EmailProviderChoice = EmailProviderChoice
+        self.user = get_user_model().objects.create_user(
+            email="outlook-att@example.com",
+            password="x",
+        )
+        self.service = OutlookService(user=self.user)
+        self.email_log = EmailLog.objects.create(
+            user=self.user,
+            provider=EmailProviderChoice.OUTLOOK,
+            message_id="graph-msg-1",
+            sender="sender@example.com",
+            recipient="recipient@example.com",
+            subject="Invoice attached",
+            body_text="Please find enclosed invoice",
+            sent_at=timezone.now(),
+            mailbox="inbox@example.com",
+            attachments=[],
+        )
+
+    def test_parse_lightweight_flags_graph_has_attachments(self):
+        raw = {
+            "id": "graph-msg-2",
+            "from": {"emailAddress": {"address": "a@b.com"}},
+            "toRecipients": [],
+            "subject": "Test",
+            "body": {"content": "Hello"},
+            "receivedDateTime": "2026-06-18T10:00:00Z",
+            "hasAttachments": True,
+        }
+        parsed = self.service.parse_payload_lightweight(raw, folder="Inbox")
+        self.assertTrue(parsed["_graph_has_attachments"])
+        self.assertEqual(parsed["attachments"], [])
+
+    def test_sync_attachments_persists_metadata_and_s3_url(self):
+        from unittest.mock import MagicMock, patch
+
+        mock_upload = patch(
+            "apps.email_sync.services.attachment_service.upload_attachment_to_s3",
+            return_value=(
+                "https://test-bucket.s3.ap-south-1.amazonaws.com/attachments/2026/06/18/abc_invoice.pdf"
+            ),
+        )
+        pdf_bytes = b"%PDF-1.4 test"
+        self.service.client = MagicMock()
+        self.service.client.list_message_attachments.return_value = [
+            {
+                "@odata.type": "#microsoft.graph.fileAttachment",
+                "id": "att-pdf",
+                "name": "invoice.pdf",
+                "size": len(pdf_bytes),
+                "contentType": "application/pdf",
+                "isInline": False,
+            }
+        ]
+        self.service.client.fetch_single_attachment_bytes.return_value = pdf_bytes
+
+        with mock_upload as upload_fn:
+            ok = self.service._sync_attachments_for_email_log(self.email_log)
+            self.assertTrue(ok)
+            upload_fn.assert_called_once()
+
+        self.email_log.refresh_from_db()
+        self.assertEqual(len(self.email_log.attachments), 1)
+        self.assertEqual(self.email_log.attachments[0]["id"], "att-pdf")
+        self.assertTrue(self.email_log.attachments[0]["stored_path"].startswith("https://"))
+
+    def test_enrich_after_bulk_only_for_has_attachments_flag(self):
+        from unittest.mock import MagicMock, patch
+
+        self.service.client = MagicMock()
+        self.service.client.list_message_attachments.return_value = [
+            {
+                "@odata.type": "#microsoft.graph.fileAttachment",
+                "id": "att-pdf",
+                "name": "invoice.pdf",
+                "size": 10,
+                "contentType": "application/pdf",
+                "isInline": False,
+            }
+        ]
+        self.service.client.fetch_single_attachment_bytes.return_value = b"pdf-bytes"
+
+        parsed_batch = [
+            {"message_id": "graph-msg-1", "_graph_has_attachments": True},
+            {"message_id": "graph-msg-no-att", "_graph_has_attachments": False},
+        ]
+        EmailLog.objects.create(
+            user=self.user,
+            provider=self.EmailProviderChoice.OUTLOOK,
+            message_id="graph-msg-no-att",
+            sender="x@y.com",
+            recipient="z@y.com",
+            subject="No files",
+            body_text="plain",
+            sent_at=timezone.now(),
+            mailbox="inbox@example.com",
+            attachments=[],
+        )
+
+        with patch(
+            "apps.email_sync.services.attachment_service.upload_attachment_to_s3",
+            return_value="https://bucket.s3.amazonaws.com/attachments/file.pdf",
+        ):
+            self.service._enrich_attachments_after_bulk(parsed_batch, MagicMock())
+
+        self.email_log.refresh_from_db()
+        self.assertEqual(len(self.email_log.attachments), 1)
+        no_att = EmailLog.objects.get(message_id="graph-msg-no-att")
+        self.assertEqual(no_att.attachments, [])
+        self.service.client.list_message_attachments.assert_called_once_with("graph-msg-1")

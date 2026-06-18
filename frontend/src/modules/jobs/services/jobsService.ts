@@ -17,10 +17,18 @@ export interface JobArchivedBy {
     last_name?: string;
 }
 
+export interface JobOwner {
+    id: number;
+    email?: string;
+    first_name?: string;
+    last_name?: string;
+}
+
 export interface Job {
     id: number;
     lead_id?: number;
     lead?: JobLead;
+    owner?: JobOwner | null;
     client_job_id?: number;
     client_job_designation?: string;
     industry_designation?: string;
@@ -64,6 +72,8 @@ export interface JobsListParams {
     job_type?: string;
     job_location?: string;
     status?: string;
+    /** Filter jobs by internal owner (recruiter). */
+    owner_id?: number;
     /** Include archived jobs alongside active (default list excludes archived). */
     show_archived?: boolean;
     /** Return only archived jobs — used for the “Show archived” jobs view. */
@@ -244,10 +254,24 @@ export const jobsService = {
         const response = await apiClient.post(API_ROUTES.jobs.restore(id));
         return unwrapApiResponse<Job>(response.data);
     },
+
+    async removeFromShortlist(jobId: string | number, candidateId: number) {
+        const response = await apiClient.post(API_ROUTES.jobs.removeFromShortlist(jobId), {
+            candidate_id: candidateId,
+        });
+        return unwrapApiResponse<{
+            candidate_id: number;
+            job_id: number;
+            previous_status?: string;
+            candidate_status?: string;
+            removed_from_shortlist: boolean;
+        }>(response.data);
+    },
 };
 
 export interface CreateJobPayload {
     lead: number;
+    owner_id?: number;
     client_job_id?: number | null;
     client_job_designation?: string;
     industry_designation?: string;

@@ -38,12 +38,70 @@ class AttachmentParserService:
     ) -> None:
         """Upload allowed attachments via s3_helper, then parse LinkedIn exports."""
         ext = _normalize_extension(name)
+        logger.info(
+            "[%s] Processing attachment email_log_id=%s att_id=%s name=%s ext=%s bytes=%s",
+            provider_label,
+            email_log.pk,
+            att_id,
+            name,
+            ext,
+            len(file_bytes) if file_bytes else 0,
+        )
         if ext not in ALLOWED_ATTACHMENT_TYPES:
+            logger.info(
+                "[%s] Attachment skipped (unsupported type) email_log_id=%s name=%s ext=%s",
+                provider_label,
+                email_log.pk,
+                name,
+                ext,
+            )
             return
 
+        logger.info(
+            "[%s] S3 upload started email_log_id=%s att_id=%s name=%s",
+            provider_label,
+            email_log.pk,
+            att_id,
+            name,
+        )
         s3_url = upload_attachment_to_s3(file_bytes, name)
         if s3_url:
-            mark_attachment_uploaded(email_log, att_id, s3_url)
+            logger.info(
+                "[%s] S3 upload completed email_log_id=%s att_id=%s url=%s",
+                provider_label,
+                email_log.pk,
+                att_id,
+                s3_url,
+            )
+            logger.info(
+                "[%s] Database attachment update started email_log_id=%s att_id=%s",
+                provider_label,
+                email_log.pk,
+                att_id,
+            )
+            saved = mark_attachment_uploaded(email_log, att_id, s3_url)
+            if saved:
+                logger.info(
+                    "[%s] Database attachment update completed email_log_id=%s att_id=%s",
+                    provider_label,
+                    email_log.pk,
+                    att_id,
+                )
+            else:
+                logger.warning(
+                    "[%s] Database attachment update failed (id not found) email_log_id=%s att_id=%s",
+                    provider_label,
+                    email_log.pk,
+                    att_id,
+                )
+        else:
+            logger.error(
+                "[%s] S3 upload failed email_log_id=%s att_id=%s name=%s",
+                provider_label,
+                email_log.pk,
+                att_id,
+                name,
+            )
 
         if ext in LINKEDIN_ATTACHMENT_EXTENSIONS:
             try:
@@ -63,6 +121,22 @@ class AttachmentParserService:
         for item in items:
             att_id = item.get("id")
             name = item.get("name") or "unnamed"
+            if item.get("stored_path"):
+                logger.info(
+                    "[%s] Attachment already uploaded email_log_id=%s att_id=%s name=%s",
+                    provider_label,
+                    email_log.pk,
+                    att_id,
+                    name,
+                )
+                continue
+            logger.info(
+                "[%s] Attachment discovered email_log_id=%s att_id=%s name=%s",
+                provider_label,
+                email_log.pk,
+                att_id,
+                name,
+            )
             try:
                 file_bytes = get_bytes(item)
             except Exception as exc:
@@ -70,6 +144,13 @@ class AttachmentParserService:
                 continue
 
             if not file_bytes:
+                logger.warning(
+                    "[%s] Attachment download returned empty email_log_id=%s att_id=%s name=%s",
+                    provider_label,
+                    email_log.pk,
+                    att_id,
+                    name,
+                )
                 continue
 
             try:

@@ -41,6 +41,19 @@ def get_active_member_user_ids(*, company_id: str) -> list[int]:
     )
 
 
+def get_active_members_for_company(*, company_id: str):
+    """Return active company memberships with user and role prefetched."""
+    return (
+        CompanyMember.objects.filter(
+            company_id=company_id,
+            is_active=True,
+            company__is_active=True,
+        )
+        .select_related("user", "role")
+        .order_by("user__first_name", "user__last_name", "user__email")
+    )
+
+
 def get_companies_for_user(*, user):
     """Return active companies visible to the user."""
     return Company.objects.filter(

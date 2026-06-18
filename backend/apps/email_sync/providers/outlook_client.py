@@ -6,6 +6,7 @@ Client-credentials auth + mailbox-scoped endpoints (/users/{mailbox}/...).
 
 from __future__ import annotations
 
+import base64
 import logging
 import time
 from dataclasses import dataclass
@@ -269,14 +270,81 @@ class MicrosoftGraphClient(BaseMailProvider):
             if not target:
                 break
 
-    def fetch_attachment_bytes(self, message_id: str) -> list[dict]:
+    def list_message_attachments(self, message_id: str) -> list[dict]:
+        """List attachment metadata for a Graph message (no contentBytes)."""
         path = f"{self._user_prefix()}/messages/{message_id}/attachments"
         try:
+            logger.info("Attachment list started message_id=%s", message_id)
             response = self._request("GET", path)
-            return response.json().get("value", [])
+            items = response.json().get("value", []) or []
+            logger.info(
+                "Attachment list completed message_id=%s count=%s",
+                message_id,
+                len(items),
+            )
+            return items
         except OutlookGraphAPIError as exc:
-            logger.error("Attachment fetch failed for msg %s: %s", message_id, exc)
+            logger.error("Attachment list failed message_id=%s: %s", message_id, exc)
             return []
+
+    def fetch_attachment_bytes(self, message_id: str) -> list[dict]:
+        """BaseMailProvider compatibility — returns attachment metadata list."""
+        return self.list_message_attachments(message_id)
+
+    def fetch_single_attachment_bytes(self, message_id: str, attachment_id: str) -> bytes | None:
+        """Download one fileAttachment's contentBytes from Graph."""
+        path = f"{self._user_prefix()}/messages/{message_id}/attachments/{attachment_id}"
+        try:
+            logger.info(
+                "Attachment download started message_id=%s attachment_id=%s",
+                message_id,
+                attachment_id,
+            )
+            response = self._request("GET", path)
+            data = response.json() or {}
+            odata_type = (data.get("@odata.type") or "").lower()
+            if "fileattachment" not in odata_type and not data.get("contentBytes"):
+                logger.info(
+                    "Attachment skipped (non-file) message_id=%s attachment_id=%s type=%s",
+                    message_id,
+                    attachment_id,
+                    odata_type,
+                )
+                return None
+
+            content_b64 = data.get("contentBytes")
+            if not content_b64:
+                logger.warning(
+                    "Attachment missing contentBytes message_id=%s attachment_id=%s",
+                    message_id,
+                    attachment_id,
+                )
+                return None
+
+            file_bytes = base64.b64decode(content_b64)
+            logger.info(
+                "Attachment download completed message_id=%s attachment_id=%s bytes=%s",
+                message_id,
+                attachment_id,
+                len(file_bytes),
+            )
+            return file_bytes
+        except OutlookGraphAPIError as exc:
+            logger.error(
+                "Attachment download failed message_id=%s attachment_id=%s: %s",
+                message_id,
+                attachment_id,
+                exc,
+            )
+            return None
+        except Exception as exc:
+            logger.exception(
+                "Attachment decode failed message_id=%s attachment_id=%s: %s",
+                message_id,
+                attachment_id,
+                exc,
+            )
+            return None
 
     def send_mail(self, message: dict, *, save_to_sent: bool = True) -> None:
         """POST /users/{mailbox}/sendMail — returns 202 Accepted."""

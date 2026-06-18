@@ -8,6 +8,7 @@ import os
 from django.http import FileResponse, Http404
 from rest_framework import viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.filters import OrderingFilter, SearchFilter
 from rest_framework.response import Response
@@ -20,6 +21,7 @@ from core.s3_helper import inferred_response_content_type
 from apps.jobs.models import JobDescription
 from apps.jobs import selectors as job_selectors
 from apps.jobs import services as job_services
+from apps.candidates import services as candidate_services
 from apps.jobs.permissions import assert_user_can_archive_jobs
 from apps.jobs.serializers import (
     JobDescriptionListSerializer,
@@ -28,6 +30,7 @@ from apps.jobs.serializers import (
     BestMatchCountsSerializer,
     JobDescriptionParseUploadSerializer,
     JobDescriptionParseTextSerializer,
+    RemoveFromShortlistSerializer,
 )
 from apps.jobs.api_descriptions import (
     SEARCH_FIELDS,
@@ -49,6 +52,7 @@ def _job_query_kwargs(request, *, for_list: bool = False):
         "job_type": q.get("job_type") or None,
         "job_location": q.get("job_location") or None,
         "status": q.get("status") or None,
+        "owner_id": q.get("owner_id") or None,
     }
     if for_list:
         show_archived, archived_only = job_selectors.parse_job_archive_query_params(
@@ -100,7 +104,10 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
         return JobDescriptionCreateUpdateSerializer
 
     def perform_create(self, serializer):
-        instance = job_services.create_job(validated_data=serializer.validated_data)
+        instance = job_services.create_job(
+            validated_data=serializer.validated_data,
+            default_owner=self.request.user,
+        )
         serializer.instance = instance
 
     def perform_update(self, serializer):
@@ -108,6 +115,7 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
             instance=serializer.instance,
             validated_data=serializer.validated_data,
         )
+        serializer.instance.refresh_from_db()
 
     @extend_schema(tags=["Job Descriptions"], summary="Jobs dashboard stats")
     @action(detail=False, methods=["get"], url_path="stats")
@@ -237,3 +245,29 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
         job = job_services.restore_job(instance=job)
         serializer = JobDescriptionDetailSerializer(job, context={"request": request})
         return Response(serializer.data, status=status.HTTP_200_OK)
+
+    @extend_schema(
+        tags=["Job Descriptions"],
+        summary="Remove candidate from job shortlist",
+        description=(
+            "Exclude a candidate from this job's Short Listed / best-match pool. "
+            "Does not delete the candidate, notes, interviews, or activity history."
+        ),
+        request=RemoveFromShortlistSerializer,
+        responses={200: {"type": "object"}},
+    )
+    @action(detail=True, methods=["post"], url_path="remove-from-shortlist")
+    def remove_from_shortlist(self, request, pk=None):
+        serializer = RemoveFromShortlistSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        job = self.get_object()
+        try:
+            payload = candidate_services.remove_candidate_from_job_shortlist(
+                user=request.user,
+                candidate_id=serializer.validated_data["candidate_id"],
+                job=job,
+                company_id=request.headers.get("X-Company-Id"),
+            )
+        except ValueError as exc:
+            raise DRFValidationError({"candidate_id": str(exc)}) from exc
+        return Response({"success": True, "data": payload}, status=status.HTTP_200_OK)

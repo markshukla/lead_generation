@@ -28,9 +28,11 @@ import { ModalBackdrop } from '@/components/ui/ModalBackdrop';
 import { StatusDropdown } from '@/components/ui/StatusDropdown';
 import { jobCompanyKey, isJobArchived, areAllJobsArchived } from '@/modules/jobs/archive/jobsArchive';
 import { useJobsArchiveActions } from '@/modules/jobs/hooks/useJobsArchive';
-import { jobsService, Job, CreateJobPayload, type JobWritablePayload } from '@/modules/jobs/services/jobsService';
+import { jobsService, Job, CreateJobPayload, type JobOwner, type JobWritablePayload } from '@/modules/jobs/services/jobsService';
 import { JobBestMatchesModal } from '@/modules/jobs/components/JobBestMatchesModal';
+import { companiesService } from '@/modules/companies/services/companiesService';
 import { leadsService } from '@/modules/leads/services/leadsService';
+import { useProfile } from '@/hooks/useProfile';
 import { buildFormErrorsFromApiError, getApiError } from '@/lib/apiUtils';
 import { cn } from '@/lib/utils';
 import { API_ROUTES } from '@/services/apiRoutes';
@@ -92,6 +94,7 @@ const POST_JOB_MODAL_INLINE_ERROR_KEYS = new Set([
     'experience_min',
     'experience_max',
     'client_job_id',
+    'owner_id',
     'jd_description',
     'mandatory_skills',
     'optional_skills',
@@ -157,11 +160,17 @@ const formatJobStatus = (status?: string) => {
     return opt?.label ?? status.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 };
 
-const formatHiringManager = (job: Job) => {
-    const fn = job.lead?.first_name ?? '';
-    const ln = job.lead?.last_name ?? '';
-    const name = `${fn} ${ln}`.trim();
-    return name || '—';
+const formatJobOwner = (job: Job) => {
+    const owner = job.owner;
+    if (!owner) return '—';
+    const name = `${owner.first_name ?? ''} ${owner.last_name ?? ''}`.trim();
+    return name || owner.email || '—';
+};
+
+const formatOwnerOptionLabel = (owner: JobOwner) => {
+    const name = `${owner.first_name ?? ''} ${owner.last_name ?? ''}`.trim();
+    if (name && owner.email) return `${name} (${owner.email})`;
+    return name || owner.email || `User #${owner.id}`;
 };
 
 const formatSalaryAmount = (value: number | undefined, currency?: string) => {
@@ -338,10 +347,14 @@ function PostNewJobModal({
     preselectedLeadId?: number;
 }) {
     const router = useRouter();
+    const { profile } = useProfile();
     const [leads, setLeads] = useState<LeadOption[]>([]);
     const [leadsLoading, setLeadsLoading] = useState(true);
+    const [ownerOptions, setOwnerOptions] = useState<JobOwner[]>([]);
+    const [ownersLoading, setOwnersLoading] = useState(true);
     const [form, setForm] = useState<CreateJobPayload & { lead: number }>({
         lead: initialData?.lead_id ?? 0,
+        owner_id: initialData?.owner?.id ?? undefined,
         client_job_id: initialData?.client_job_id ?? undefined,
         client_job_designation: initialData?.client_job_designation ?? '',
         industry_designation: initialData?.industry_designation ?? '',
@@ -398,6 +411,63 @@ function PostNewJobModal({
         loadLeads();
     }, []);
 
+    useEffect(() => {
+        async function loadOwners() {
+            setOwnersLoading(true);
+            try {
+                const members = await companiesService.getMembers();
+                const users = (members ?? [])
+                    .map((member) => member.user)
+                    .filter((user): user is JobOwner => Boolean(user?.id));
+                setOwnerOptions(users);
+            } catch {
+                if (profile?.email) {
+                    const cached = localStorage.getItem('user');
+                    try {
+                        const parsed = cached ? JSON.parse(cached) : null;
+                        if (parsed?.email) {
+                            setOwnerOptions([
+                                {
+                                    id: parsed.id ?? 0,
+                                    email: parsed.email,
+                                    first_name: parsed.first_name ?? undefined,
+                                    last_name: parsed.last_name ?? undefined,
+                                },
+                            ]);
+                        }
+                    } catch {
+                        setOwnerOptions([]);
+                    }
+                } else {
+                    setOwnerOptions([]);
+                }
+            } finally {
+                setOwnersLoading(false);
+            }
+        }
+        loadOwners();
+    }, [profile?.email]);
+
+    const defaultOwnerAppliedRef = useRef(false);
+    useEffect(() => {
+        if (ownersLoading || defaultOwnerAppliedRef.current || initialData?.owner?.id) return;
+        if (ownerOptions.length === 0) return;
+        defaultOwnerAppliedRef.current = true;
+        let profileId: number | undefined;
+        try {
+            const cached = localStorage.getItem('user');
+            profileId = cached ? JSON.parse(cached)?.id : undefined;
+        } catch {
+            profileId = undefined;
+        }
+        const preferred =
+            (profileId ? ownerOptions.find((user) => user.id === profileId) : undefined) ??
+            ownerOptions[0];
+        if (preferred) {
+            setForm((prev) => (prev.owner_id ? prev : { ...prev, owner_id: preferred.id }));
+        }
+    }, [ownersLoading, ownerOptions, initialData?.owner?.id]);
+
     const preselectedAppliedRef = useRef(false);
     useEffect(() => {
         if (!preselectedLeadId || preselectedAppliedRef.current || leadsLoading) return;
@@ -408,6 +478,7 @@ function PostNewJobModal({
     useEffect(() => {
         setForm({
             lead: initialData?.lead_id ?? 0,
+            owner_id: initialData?.owner?.id ?? undefined,
             client_job_id: initialData?.client_job_id ?? undefined,
             client_job_designation: initialData?.client_job_designation ?? '',
             industry_designation: initialData?.industry_designation ?? '',
@@ -441,6 +512,7 @@ function PostNewJobModal({
         userJdAutofillLocksRef.current.clear();
         lastJdSuggestedFieldsRef.current = {};
         setJdAutofillSkippedCount(0);
+        defaultOwnerAppliedRef.current = false;
     }, [initialData]);
 
     const dismissJdPreview = useCallback(() => {
@@ -714,6 +786,7 @@ function PostNewJobModal({
         e.preventDefault();
         const errs: Record<string, string> = {};
         if (!form.lead) errs.lead = 'Please select a client';
+        if (!form.owner_id) errs.owner_id = 'Please select a job owner';
         if (Object.keys(errs).length) {
             setErrors(errs);
             return;
@@ -723,6 +796,7 @@ function PostNewJobModal({
             const isEdit = Boolean(initialData?.id);
             const payload: JobWritablePayload = {
                 lead: form.lead,
+                ...(form.owner_id ? { owner_id: form.owner_id } : {}),
                 ...(isEdit
                     ? { client_job_id: form.client_job_id ?? null }
                     : form.client_job_id !== undefined && form.client_job_id !== null
@@ -955,6 +1029,28 @@ function PostNewJobModal({
                             </button>
                         </div>
                         {errors.lead && <p className="text-xs text-red-500 mt-0.5">{errors.lead}</p>}
+                    </div>
+
+                    <div>
+                        <label className={labelCls}>
+                            Job Owner <span className="text-red-500">*</span>
+                        </label>
+                        <select
+                            value={form.owner_id || ''}
+                            onChange={(e) => upd('owner_id', Number(e.target.value))}
+                            className={`w-full ${errors.owner_id ? inputErrCls : inputCls}`}
+                            disabled={ownersLoading || ownerOptions.length === 0}
+                        >
+                            <option value="">
+                                {ownersLoading ? 'Loading team members...' : 'Select job owner'}
+                            </option>
+                            {ownerOptions.map((owner) => (
+                                <option key={owner.id} value={owner.id}>
+                                    {formatOwnerOptionLabel(owner)}
+                                </option>
+                            ))}
+                        </select>
+                        {errors.owner_id && <p className="text-xs text-red-500 mt-0.5">{errors.owner_id}</p>}
                     </div>
 
                     <div>
@@ -2168,7 +2264,7 @@ function JobsPageInner() {
                 )}
             </td>
             <td className="px-4 py-2 text-sm text-gray-500">{formatDate(job.created_at)}</td>
-            <td className="px-4 py-2 text-sm text-gray-500">{formatHiringManager(job)}</td>
+            <td className="px-4 py-2 text-sm text-gray-500">{formatJobOwner(job)}</td>
             <td className="px-4 py-2">
                 <Button variant="secondary" size="sm" onClick={() => router.push(`/jobs/${job.id}`)}>
                     View
@@ -2366,7 +2462,7 @@ function JobsPageInner() {
                                 <th className={cn('text-left', JOB_TH)}>Type</th>
                                 <th className={cn('text-left', JOB_TH)}>Status</th>
                                 <th className={cn('text-left', JOB_TH)}>Date Posted</th>
-                                <th className={cn('text-left', JOB_TH)}>Hiring Manager</th>
+                                <th className={cn('text-left', JOB_TH)}>Job Owner</th>
                                 <th className={cn('text-left', JOB_TH)}>Applicants</th>
                                 <th
                                     className={cn(
@@ -2443,7 +2539,7 @@ function JobsPageInner() {
                                                 <td className="px-4 py-3 text-sm text-gray-500">{formatJobType(firstJob.job_type)}</td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">{formatJobStatus(firstJob.status)}</td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">{formatDate(firstJob.created_at)}</td>
-                                                <td className="px-4 py-3 text-sm text-gray-500">{formatHiringManager(firstJob)}</td>
+                                                <td className="px-4 py-3 text-sm text-gray-500">{formatJobOwner(firstJob)}</td>
                                                 <td className="px-4 py-3">
                                                     <Button
                                                         variant="secondary"
@@ -2512,7 +2608,7 @@ function JobsPageInner() {
                                                                 <td className="px-4 py-2.5 text-sm text-gray-500">{formatJobType(tf.job_type)}</td>
                                                                 <td className="px-4 py-2.5 text-sm text-gray-500">{formatJobStatus(tf.status)}</td>
                                                                 <td className="px-4 py-2.5 text-sm text-gray-500">{formatDate(tf.created_at)}</td>
-                                                                <td className="px-4 py-2.5 text-sm text-gray-500">{formatHiringManager(tf)}</td>
+                                                                <td className="px-4 py-2.5 text-sm text-gray-500">{formatJobOwner(tf)}</td>
                                                                 <td className="px-4 py-2.5 text-sm text-gray-400">—</td>
                                                                 {renderTitleGroupActionCell(
                                                                     titleJobs,
@@ -2580,7 +2676,7 @@ function JobsPageInner() {
                                                 <td className="px-4 py-3 text-sm text-gray-500">{formatJobType(firstJob.job_type)}</td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">{formatJobStatus(firstJob.status)}</td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">{formatDate(firstJob.created_at)}</td>
-                                                <td className="px-4 py-3 text-sm text-gray-500">{formatHiringManager(firstJob)}</td>
+                                                <td className="px-4 py-3 text-sm text-gray-500">{formatJobOwner(firstJob)}</td>
                                                 <td className="px-4 py-3">
                                                     <Button
                                                         variant="secondary"

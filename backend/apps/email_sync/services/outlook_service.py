@@ -19,6 +19,7 @@ from apps.email_sync.providers.outlook_client import (
     MicrosoftGraphClient,
     OutlookGraphAPIError,
 )
+from apps.email_sync.services.attachment_service import AttachmentParserService
 from apps.email_sync.services.base_service import BaseEmailService
 from apps.email_sync.services.candidate_email_matcher import CandidateEmailMatcher
 from apps.email_sync.services.sync_result import SyncResult
@@ -40,6 +41,37 @@ from apps.email_sync.utils.email_identity import (
 from core.enums import EmailProviderChoice
 
 logger = logging.getLogger(__name__)
+
+_GRAPH_FILE_ATTACHMENT = "#microsoft.graph.fileattachment"
+
+
+def _is_graph_file_attachment(att: Dict[str, Any]) -> bool:
+    odata_type = (att.get("@odata.type") or "").lower()
+    return "fileattachment" in odata_type
+
+
+def _build_outlook_attachment_metadata(graph_attachments: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Normalize Graph attachment list into EmailLog.attachments metadata."""
+    out: List[Dict[str, Any]] = []
+    for att in graph_attachments or []:
+        if not _is_graph_file_attachment(att):
+            continue
+        if att.get("isInline"):
+            continue
+        att_id = att.get("id")
+        name = att.get("name") or "unnamed"
+        if not att_id:
+            continue
+        out.append(
+            {
+                "id": att_id,
+                "name": name,
+                "size": att.get("size", 0),
+                "content_type": att.get("contentType") or "",
+                "stored_path": None,
+            }
+        )
+    return out
 
 
 def _is_removed_item(raw_payload: Dict[str, Any]) -> bool:
@@ -192,6 +224,7 @@ class OutlookService(BaseEmailService):
                 result.fetched += len(active_raw) + len(removed_ids)
                 result.deleted += deleted
                 _merge_bulk(bulk_result)
+                self._enrich_attachments_after_bulk(parsed_batch, bulk_result)
 
                 for p in parsed_batch:
                     sent = p.get("sent_at")
@@ -315,6 +348,8 @@ class OutlookService(BaseEmailService):
                 conversation_id=conversation_id,
             )
 
+        has_attachments = bool(raw_payload.get("hasAttachments"))
+
         return {
             "user": self.user,
             "lead": None,
@@ -336,6 +371,7 @@ class OutlookService(BaseEmailService):
             "subject": (raw_payload.get("subject") or "(No Subject)")[:255],
             "body_text": body_text,
             "attachments": [],
+            "_graph_has_attachments": has_attachments,
             "sent_at": sent_at,
             "ip_address": ip_addr,
             "location": location or "",
@@ -402,3 +438,107 @@ class OutlookService(BaseEmailService):
                 parsed["lead"] = leads_by_email[sender]
 
         return super().bulk_process_emails(parsed_list)
+
+    def _enrich_attachments_after_bulk(
+        self,
+        parsed_batch: List[Dict[str, Any]],
+        bulk_result,
+    ) -> None:
+        """Download Graph attachments, upload to S3, and persist metadata on EmailLog."""
+        pending_message_ids = [
+            p["message_id"]
+            for p in parsed_batch
+            if p.get("message_id") and p.get("_graph_has_attachments")
+        ]
+        if not pending_message_ids:
+            return
+
+        from apps.email_sync.models import EmailLog
+
+        email_logs = {
+            log.message_id: log
+            for log in EmailLog.objects.filter(message_id__in=pending_message_ids)
+        }
+        enriched = 0
+        for message_id in pending_message_ids:
+            email_log = email_logs.get(message_id)
+            if not email_log:
+                logger.warning(
+                    "Attachment enrichment skipped — EmailLog not found message_id=%s",
+                    message_id,
+                )
+                continue
+            try:
+                if self._sync_attachments_for_email_log(email_log):
+                    enriched += 1
+            except Exception as exc:
+                logger.exception(
+                    "Attachment enrichment failed email_log_id=%s message_id=%s: %s",
+                    email_log.pk,
+                    message_id,
+                    exc,
+                )
+        if enriched:
+            logger.info(
+                "Outlook attachment enrichment completed count=%s message_ids=%s",
+                enriched,
+                pending_message_ids,
+            )
+
+    def _sync_attachments_for_email_log(self, email_log) -> bool:
+        """
+        Fetch attachments from Graph, save metadata, upload allowed files to S3.
+
+        Returns True when at least one attachment metadata row was persisted.
+        """
+        message_id = email_log.message_id
+        graph_attachments = self.client.list_message_attachments(message_id)
+        metadata = _build_outlook_attachment_metadata(graph_attachments)
+        if not metadata:
+            logger.info(
+                "No file attachments to persist email_log_id=%s message_id=%s has_graph_flag=%s graph_count=%s",
+                email_log.pk,
+                message_id,
+                True,
+                len(graph_attachments),
+            )
+            return False
+
+        existing_by_id = {
+            (att.get("id")): att
+            for att in (email_log.attachments or [])
+            if att.get("id")
+        }
+        merged: List[Dict[str, Any]] = []
+        for item in metadata:
+            prior = existing_by_id.get(item["id"])
+            if prior and prior.get("stored_path"):
+                merged.append(prior)
+            else:
+                merged.append(item)
+
+        logger.info(
+            "Database save started email_log_id=%s attachment_count=%s",
+            email_log.pk,
+            len(merged),
+        )
+        email_log.attachments = merged
+        email_log.save(update_fields=["attachments", "updated_at"])
+        logger.info(
+            "Database save completed email_log_id=%s attachment_count=%s",
+            email_log.pk,
+            len(merged),
+        )
+
+        def _get_bytes(att: Dict[str, Any]) -> bytes | None:
+            if att.get("stored_path"):
+                return None
+            return self.client.fetch_single_attachment_bytes(message_id, att["id"])
+
+        AttachmentParserService.process_email_attachment_items(
+            email_log,
+            merged,
+            provider_label="OutlookService",
+            get_bytes=_get_bytes,
+        )
+        return True

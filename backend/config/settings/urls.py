@@ -36,6 +36,7 @@ urlpatterns = [
     path("notes/", include("apps.notes.urls")),
     path("event-calendar/", include("apps.event_calendar.urls")),
     path("notifications/", include("apps.notifications.urls")),
+    path("companies/", include("apps.companies.urls")),
     path("master/", include("master.urls")),
 ]
 

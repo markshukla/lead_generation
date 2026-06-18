@@ -190,6 +190,13 @@ def upload_attachment_to_s3(
 
     for attempt in range(1, max_retries + 1):
         try:
+            logger.info(
+                "S3 upload started filename=%s key=%s bytes=%s attempt=%s",
+                filename,
+                s3_key,
+                len(file_bytes),
+                attempt,
+            )
             s3_client.put_object(
                 Bucket=bucket_name,
                 Key=s3_key,

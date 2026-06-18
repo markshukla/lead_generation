@@ -8,6 +8,7 @@ from unittest import mock
 
 from apps.jobs.models import JobDescription
 from apps.leads.models import Lead
+from apps.companies.models import Company, CompanyMember, Role
 
 
 class JobDescriptionJdFileApiTests(APITestCase):
@@ -742,3 +743,172 @@ class JobArchiveApiTests(APITestCase):
         self.assertTrue(CandidateJobCorelation.objects.filter(pk=link.pk, is_active=True).exists())
         self.active_job.refresh_from_db()
         self.assertTrue(self.active_job.is_active)
+
+
+class JobOwnerApiTests(APITestCase):
+    """Job owner assignment, defaults, validation, and API serialization."""
+
+    def setUp(self):
+        User = get_user_model()
+        self.user = User.objects.create_user(
+            email="job-owner-primary@example.com",
+            password="testpass123",
+            first_name="Primary",
+            last_name="Recruiter",
+        )
+        self.other_member = User.objects.create_user(
+            email="job-owner-member@example.com",
+            password="testpass123",
+            first_name="Team",
+            last_name="Member",
+        )
+        self.outsider = User.objects.create_user(
+            email="job-owner-outsider@example.com",
+            password="testpass123",
+        )
+        self.client.force_authenticate(user=self.user)
+        self.lead = Lead.objects.create(
+            owner=self.user,
+            first_name="Client",
+            last_name="Contact",
+            email="client@example.com",
+            company_name="Owner Test Co",
+        )
+        self.company = Company.objects.create(name="Owner Test Co", created_by=self.user)
+        self.role = Role.objects.create(name="Recruiter", is_editable=False)
+        CompanyMember.objects.create(
+            company=self.company,
+            user=self.user,
+            role=self.role,
+            is_active=True,
+        )
+        CompanyMember.objects.create(
+            company=self.company,
+            user=self.other_member,
+            role=self.role,
+            is_active=True,
+        )
+
+    def test_create_defaults_owner_to_logged_in_user(self):
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {"lead": self.lead.pk, "client_job_designation": "Default Owner Role"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        data = response.data["data"]
+        self.assertEqual(data["owner"]["id"], self.user.pk)
+        job = JobDescription.objects.get(pk=data["id"])
+        self.assertEqual(job.owner_id, self.user.pk)
+
+    def test_create_with_explicit_owner_in_company_context(self):
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {
+                "lead": self.lead.pk,
+                "client_job_designation": "Assigned Owner Role",
+                "owner_id": self.other_member.pk,
+            },
+            format="json",
+            HTTP_X_COMPANY_ID=str(self.company.pk),
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        data = response.data["data"]
+        self.assertEqual(data["owner"]["id"], self.other_member.pk)
+        self.assertEqual(data["owner"]["email"], self.other_member.email)
+
+    def test_create_rejects_non_member_owner_in_company_context(self):
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {
+                "lead": self.lead.pk,
+                "client_job_designation": "Invalid Owner Role",
+                "owner_id": self.outsider.pk,
+            },
+            format="json",
+            HTTP_X_COMPANY_ID=str(self.company.pk),
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        fields = response.data["error"]["fields"]
+        self.assertIn("owner_id", fields)
+
+    def test_solo_user_cannot_assign_another_user_as_owner(self):
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {
+                "lead": self.lead.pk,
+                "client_job_designation": "Solo Invalid Owner",
+                "owner_id": self.other_member.pk,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        fields = response.data["error"]["fields"]
+        self.assertIn("owner_id", fields)
+
+    def test_list_and_detail_include_owner(self):
+        job = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=77,
+            client_job_designation="Owned Role",
+            owner=self.other_member,
+        )
+        list_response = self.client.get("/jobs/job-descriptions/")
+        self.assertEqual(list_response.status_code, status.HTTP_200_OK)
+        row = next(item for item in list_response.data["data"]["results"] if item["id"] == job.pk)
+        self.assertEqual(row["owner"]["id"], self.other_member.pk)
+        self.assertEqual(row["owner"]["first_name"], "Team")
+
+        detail_response = self.client.get(f"/jobs/job-descriptions/{job.pk}/")
+        self.assertEqual(detail_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(detail_response.data["data"]["owner"]["id"], self.other_member.pk)
+
+    def test_list_filter_by_owner_id(self):
+        owned_by_other = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=78,
+            industry_designation="Other Owner Job",
+            owner=self.other_member,
+        )
+        owned_by_self = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=79,
+            industry_designation="Self Owner Job",
+            owner=self.user,
+        )
+        response = self.client.get(
+            f"/jobs/job-descriptions/?owner_id={self.other_member.pk}",
+            HTTP_X_COMPANY_ID=str(self.company.pk),
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        ids = {row["id"] for row in response.data["data"]["results"]}
+        self.assertIn(owned_by_other.pk, ids)
+        self.assertNotIn(owned_by_self.pk, ids)
+
+    def test_update_owner(self):
+        job = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=80,
+            industry_designation="Reassign Owner Job",
+            owner=self.user,
+        )
+        response = self.client.patch(
+            f"/jobs/job-descriptions/{job.pk}/",
+            {"owner_id": self.other_member.pk},
+            format="json",
+            HTTP_X_COMPANY_ID=str(self.company.pk),
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["data"]["owner"]["id"], self.other_member.pk)
+        job.refresh_from_db()
+        self.assertEqual(job.owner_id, self.other_member.pk)
+
+    def test_company_members_endpoint_returns_active_members(self):
+        response = self.client.get(
+            "/companies/members/",
+            HTTP_X_COMPANY_ID=str(self.company.pk),
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        user_ids = {row["user"]["id"] for row in response.data["data"]}
+        self.assertEqual(user_ids, {self.user.pk, self.other_member.pk})
+

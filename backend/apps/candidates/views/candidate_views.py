@@ -173,6 +173,8 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
             serializer.instance = candidate_service.update_candidate(
                 instance=inst,
                 validated_data=payload,
+                user=self.request.user,
+                company_id=self.request.headers.get("X-Company-Id"),
             )
             if jd_id is not None:
                 link = candidate_service.link_candidate_to_job_description(

@@ -187,6 +187,15 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
         write_only=True,
         help_text="Optional: link this candidate to a visible job after save (create/update).",
     )
+    shortlist_job_id = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        write_only=True,
+        help_text=(
+            "When setting status to shortlisted, restore shortlist membership for this job "
+            "(clears a prior withdrawn exclusion)."
+        ),
+    )
 
     class Meta:
         model  = Candidate
@@ -207,6 +216,7 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
             "years_of_experience",
             "bulk_import_state",
             "job_description_id",
+            "shortlist_job_id",
         ]
         extra_kwargs = {
             "id": {"read_only": True},

@@ -172,6 +172,8 @@ def has_attachments(attachments_list):
             return True
         stored_path = att.get("stored_path")
         if stored_path:
+            if str(stored_path).startswith(("http://", "https://", "s3://")):
+                return True
             local_path = stored_path
             if stored_path.startswith("/media/"):
                 local_path = stored_path.replace("/media/", "")

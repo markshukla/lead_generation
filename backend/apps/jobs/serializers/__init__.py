@@ -5,6 +5,7 @@ from apps.jobs.serializers.job_serializers import (
     JobDescriptionDetailSerializer,
     JobDescriptionCreateUpdateSerializer,
     BestMatchCountsSerializer,
+    RemoveFromShortlistSerializer,
     JobDescriptionParseUploadSerializer,
     JobDescriptionParseTextSerializer,
 )

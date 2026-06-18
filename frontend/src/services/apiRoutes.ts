@@ -42,6 +42,9 @@ export const API_ROUTES = {
         emailThreads: (id: string | number) => `/candidates/candidates/${id}/email-threads/`,
         sendEmail: (id: string | number) => `/candidates/candidates/${id}/send-email/`,
     },
+    companies: {
+        members: '/companies/members/',
+    },
     emails: {
         threadMessages: (threadId: string | number) => `/emails/threads/${threadId}/messages/`,
         threadReply: (threadId: string | number) => `/emails/threads/${threadId}/reply/`,
@@ -55,6 +58,7 @@ export const API_ROUTES = {
         detail: (id: string | number) => `/jobs/job-descriptions/${id}/`,
         archive: (id: string | number) => `/jobs/job-descriptions/${id}/archive/`,
         restore: (id: string | number) => `/jobs/job-descriptions/${id}/restore/`,
+        removeFromShortlist: (id: string | number) => `/jobs/job-descriptions/${id}/remove-from-shortlist/`,
         /** GET — stream JD with Content-Disposition: inline (use for preview; avoids raw S3 in iframe). */
         jdFile: (id: string | number) => `/jobs/job-descriptions/${id}/jd-file/`,
         stats: '/jobs/job-descriptions/stats/',

@@ -20,6 +20,7 @@ from apps.candidates.choices import (
     BulkImportState,
     CandidateJobLinkSource,
     CandidateJobStage,
+    CandidateStatus,
 )
 from apps.candidates.models import Candidate
 from apps.candidates.models.candidate_job_corelation_model import CandidateJobCorelation
@@ -28,6 +29,73 @@ from core.utils import update_instance
 logger = logging.getLogger(__name__)
 
 _STATUS_NOT_IN_PAYLOAD = object()
+
+# Per-job stages that imply the candidate is still in an active hiring pipeline elsewhere.
+_ACTIVE_PIPELINE_STAGES_ELSEWHERE = frozenset({
+    CandidateJobStage.SHORTLISTED,
+    CandidateJobStage.INTERVIEWING,
+    CandidateJobStage.OFFER,
+    CandidateJobStage.HIRED,
+})
+
+
+def candidate_has_active_pipeline_on_other_jobs(*, candidate_id: int, exclude_job_id: int) -> bool:
+    """True when another job still has a non-withdrawn active pipeline stage."""
+    return CandidateJobCorelation.objects.filter(
+        candidate_id=candidate_id,
+        is_active=True,
+        stage__in=_ACTIVE_PIPELINE_STAGES_ELSEWHERE,
+    ).exclude(job_description_id=exclude_job_id).exists()
+
+
+def restore_job_shortlist_membership(
+    *,
+    candidate: Candidate,
+    job,
+    stage: str = CandidateJobStage.SHORTLISTED,
+    link_source: CandidateJobLinkSource | None = None,
+) -> CandidateJobCorelation:
+    """
+    Re-include a candidate in a job's shortlist / best-match pool.
+
+    Clears a prior ``withdrawn`` stage or creates a new active link when none exists.
+    """
+    link = CandidateJobCorelation.objects.filter(
+        candidate_id=candidate.pk,
+        job_description_id=job.pk,
+        is_active=True,
+    ).first()
+    if link:
+        update_fields = ["stage", "updated_at"]
+        link.stage = stage
+        if link_source is not None:
+            link.source = link_source
+            update_fields.append("source")
+        link.save(update_fields=update_fields)
+        return link
+
+    source = link_source or CandidateJobLinkSource.MANUAL
+    try:
+        return CandidateJobCorelation.objects.create(
+            candidate=candidate,
+            job_description=job,
+            lead_id=job.lead_id,
+            stage=stage,
+            source=source,
+        )
+    except IntegrityError:
+        link = CandidateJobCorelation.objects.filter(
+            candidate_id=candidate.pk,
+            job_description_id=job.pk,
+            is_active=True,
+        ).first()
+        if link is None:
+            raise
+        link.stage = stage
+        if link_source is not None:
+            link.source = link_source
+        link.save(update_fields=["stage", "source", "updated_at"])
+        return link
 
 
 # ---------------------------------------------------------------------------
@@ -49,9 +117,16 @@ def create_candidate(validated_data: dict, owner=None) -> Candidate:
 
 
 @transaction.atomic
-def update_candidate(instance: Candidate, validated_data: dict) -> Candidate:
+def update_candidate(
+    instance: Candidate,
+    validated_data: dict,
+    *,
+    user=None,
+    company_id: Optional[str] = None,
+) -> Candidate:
     """Full or partial update of a Candidate record."""
     validated_data = dict(validated_data)
+    shortlist_job_id = validated_data.pop("shortlist_job_id", None)
     new_status = validated_data.pop("status", _STATUS_NOT_IN_PAYLOAD)
     instance = update_instance(instance, validated_data)
     if new_status is not _STATUS_NOT_IN_PAYLOAD:
@@ -62,6 +137,20 @@ def update_candidate(instance: Candidate, validated_data: dict) -> Candidate:
             target_status=new_status,
             source="candidate_profile",
         )
+        if (
+            new_status == CandidateStatus.SHORTLISTED
+            and shortlist_job_id is not None
+            and user is not None
+        ):
+            from apps.jobs import selectors as job_selectors
+
+            job = (
+                job_selectors.get_job_queryset_for_user(user=user, company_id=company_id)
+                .filter(pk=shortlist_job_id)
+                .first()
+            )
+            if job:
+                restore_job_shortlist_membership(candidate=instance, job=job)
     return instance
 
 
@@ -114,8 +203,12 @@ def link_candidate_to_job_description(
     existing = CandidateJobCorelation.objects.filter(
         candidate_id=candidate.pk,
         job_description_id=job.pk,
+        is_active=True,
     ).first()
     if existing:
+        if existing.stage == CandidateJobStage.WITHDRAWN:
+            existing.stage = CandidateJobStage.MATCHED
+            existing.save(update_fields=["stage", "updated_at"])
         return existing
 
     try:
@@ -136,6 +229,92 @@ def link_candidate_to_job_description(
             candidate_id=candidate.pk,
             job_description_id=job.pk,
         ).first()
+
+
+@transaction.atomic
+def remove_candidate_from_job_shortlist(
+    *,
+    user,
+    candidate_id: int,
+    job,
+    company_id: Optional[str] = None,
+) -> dict:
+    """
+    Remove a candidate from a job's Short Listed / best-match pool without deleting data.
+
+    Marks the per-job link as ``withdrawn`` (creates one for rule-only matches). Reverts
+    global ``Candidate.status`` from ``shortlisted`` to ``submitted`` when applicable.
+    Interview QnA, notes, and the candidate row are preserved.
+    """
+    from apps.candidates import selectors
+    from apps.candidates.services.candidate_status_pipeline import sync_candidate_pipeline_status
+    from apps.jobs import selectors as job_selectors
+
+    visible_job = (
+        job_selectors.get_job_queryset_for_user(user=user, company_id=company_id)
+        .filter(pk=job.pk)
+        .first()
+    )
+    if not visible_job:
+        raise ValueError("Job is not accessible.")
+
+    candidate = (
+        selectors.get_candidate_queryset(user=user)
+        .select_for_update()
+        .filter(pk=candidate_id)
+        .first()
+    )
+    if not candidate:
+        raise ValueError("Candidate is not accessible.")
+
+    previous_status = candidate.status
+    link = CandidateJobCorelation.objects.filter(
+        candidate_id=candidate.pk,
+        job_description_id=visible_job.pk,
+        is_active=True,
+    ).first()
+
+    if link:
+        if link.stage != CandidateJobStage.WITHDRAWN:
+            link.stage = CandidateJobStage.WITHDRAWN
+            link.save(update_fields=["stage", "updated_at"])
+    else:
+        try:
+            CandidateJobCorelation.objects.create(
+                candidate=candidate,
+                job_description=visible_job,
+                lead_id=visible_job.lead_id,
+                stage=CandidateJobStage.WITHDRAWN,
+                source=CandidateJobLinkSource.BEST_MATCH,
+            )
+        except IntegrityError:
+            link = CandidateJobCorelation.objects.filter(
+                candidate_id=candidate.pk,
+                job_description_id=visible_job.pk,
+                is_active=True,
+            ).first()
+            if link and link.stage != CandidateJobStage.WITHDRAWN:
+                link.stage = CandidateJobStage.WITHDRAWN
+                link.save(update_fields=["stage", "updated_at"])
+
+    if candidate.status == CandidateStatus.SHORTLISTED:
+        if not candidate_has_active_pipeline_on_other_jobs(
+            candidate_id=candidate.pk,
+            exclude_job_id=visible_job.pk,
+        ):
+            candidate = sync_candidate_pipeline_status(
+                candidate=candidate,
+                target_status=CandidateStatus.SUBMITTED,
+                source="remove_from_shortlist",
+            )
+
+    return {
+        "candidate_id": candidate.pk,
+        "job_id": visible_job.pk,
+        "previous_status": previous_status,
+        "candidate_status": candidate.status,
+        "removed_from_shortlist": True,
+    }
 
 
 # ---------------------------------------------------------------------------

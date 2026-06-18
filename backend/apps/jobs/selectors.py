@@ -96,6 +96,7 @@ def get_job_queryset_for_user(
     job_type: Optional[str] = None,
     job_location: Optional[str] = None,
     status: Optional[str] = None,
+    owner_id: Optional[str] = None,
     show_archived: Optional[bool] = None,
     archived_only: Optional[bool] = None,
 ) -> QuerySet[JobDescription]:
@@ -107,7 +108,7 @@ def get_job_queryset_for_user(
     archived rows in the authorized scope.
     """
     base = (
-        JobDescription.objects.select_related("lead", "lead__owner", "archived_by")
+        JobDescription.objects.select_related("lead", "lead__owner", "owner", "archived_by")
         .order_by("-created_at")
     )
     if user.is_superuser or user.is_staff:
@@ -129,6 +130,8 @@ def get_job_queryset_for_user(
         qs = qs.filter(job_location__icontains=job_location)
     if status:
         qs = qs.filter(status=status)
+    if owner_id:
+        qs = qs.filter(owner_id=owner_id)
 
     if show_archived is not None or archived_only is not None:
         return apply_job_archive_filter(

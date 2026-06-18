@@ -5,12 +5,15 @@ import { cn } from '@/lib/utils';
 import { StatusDropdown, type StatusDropdownOption } from '@/components/ui/StatusDropdown';
 import { CANDIDATE_STATUS_OPTIONS, statusConfigForApiValue } from '@/modules/candidates/candidateStatus';
 import { usePatchCandidate } from '@/modules/candidates/hooks/usePatchCandidate';
+import type { CreateCandidatePayload } from '@/modules/candidates/services/candidateService';
 
 export type CandidateStatusSelectProps = {
     candidateId: number | string;
     status: string;
     className?: string;
     disabled?: boolean;
+    /** When set, shortlisted status restores membership for this job (clears withdrawn). */
+    shortlistJobId?: number;
 };
 
 const CANDIDATE_DROPDOWN_OPTIONS: StatusDropdownOption[] = CANDIDATE_STATUS_OPTIONS.map((o) => {
@@ -29,6 +32,7 @@ export function CandidateStatusSelect({
     status,
     className,
     disabled = false,
+    shortlistJobId,
 }: CandidateStatusSelectProps) {
     const { mutate, isPending } = usePatchCandidate();
     const [optimistic, setOptimistic] = useState<string | null>(null);
@@ -55,8 +59,12 @@ export function CandidateStatusSelect({
                 const prev = (status || 'new').toLowerCase();
                 if (next === prev) return;
                 setOptimistic(next);
+                const patchData: Partial<CreateCandidatePayload> = { status: next };
+                if (shortlistJobId && next === 'shortlisted') {
+                    patchData.shortlist_job_id = shortlistJobId;
+                }
                 mutate(
-                    { id: candidateId, data: { status: next } },
+                    { id: candidateId, data: patchData },
                     {
                         onSuccess: () => setOptimistic(null),
                         onError: () => setOptimistic(null),

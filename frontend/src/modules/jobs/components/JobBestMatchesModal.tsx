@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { X, Loader2, ChevronDown, ChevronLeft, ChevronRight, Plus, Share2, Trash2, Check, FileText, FileEdit, Info } from 'lucide-react';
+import { X, Loader2, ChevronDown, ChevronLeft, ChevronRight, Plus, Share2, Trash2, Check, FileText, FileEdit, Info, UserMinus } from 'lucide-react';
 import {
     candidateService,
     type Candidate,
@@ -14,6 +14,7 @@ import { DocumentOpenButton } from '@/modules/candidates/components/DocumentOpen
 import { usePatchCandidate } from '@/modules/candidates/hooks/usePatchCandidate';
 import { cn } from '@/lib/utils';
 import type { Job } from '@/modules/jobs/services/jobsService';
+import { jobsService } from '@/modules/jobs/services/jobsService';
 import {
     fetchInterviewStageChoices,
     fetchJobScreeningOverview,
@@ -23,6 +24,7 @@ import {
 import type { JobScreeningQuestion, ScreeningOverviewRow } from '@/modules/jobs/types/jobScreening';
 import { getApiError } from '@/lib/apiUtils';
 import { Button } from '@/components/ui/Button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { FormActionFooter } from '@/components/ui/FormActionFooter';
 import type { SaveStatus } from '@/components/ui/SaveStatusIndicator';
 import { CandidateStatusSelect } from '@/modules/candidates/components/CandidateStatusSelect';
@@ -33,6 +35,7 @@ import {
 import { BestMatchNotesCell } from '@/modules/jobs/components/BestMatchNotesCell';
 import { candidateKeys, invalidateCandidatePipelineCaches } from '@/modules/candidates/queryKeys';
 import { PHONE_EXAMPLE_PLACEHOLDER } from '@/modules/candidates/validation/candidateValidation';
+import { toast } from 'sonner';
 
 const PAGE_SIZE = 10;
 const INTERVIEW_ROUNDS = ['', 'HR', 'L1', 'L2', 'Manager', 'Final'] as const;
@@ -618,6 +621,8 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     const [notesFooterState, setNotesFooterState] = useState<NotesPanelFooterState | null>(null);
     const notesFooterStateRef = useRef<NotesPanelFooterState | null>(null);
     const saveScreeningRef = useRef<() => void>(() => {});
+    const [removeConfirmCandidate, setRemoveConfirmCandidate] = useState<{ id: number; name: string } | null>(null);
+    const [removingCandidateId, setRemovingCandidateId] = useState<number | null>(null);
 
     const jobIdNum = job?.id != null ? Number(job.id) : 0;
     const ordering = sort ? `${sort.direction === 'desc' ? '-' : ''}${sort.key}` : undefined;
@@ -685,6 +690,8 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
             setNotesFooterState(null);
             notesFooterStateRef.current = null;
             selectedCandidateLabelsRef.current.clear();
+            setRemoveConfirmCandidate(null);
+            setRemovingCandidateId(null);
             return;
         }
         setWindowRect(initialWindowRect());
@@ -1257,6 +1264,43 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         savingCandidateId,
     ]);
 
+    const handleConfirmRemoveFromShortlist = useCallback(async () => {
+        if (!removeConfirmCandidate || !jobIdNum) return;
+        setRemovingCandidateId(removeConfirmCandidate.id);
+        try {
+            await jobsService.removeFromShortlist(jobIdNum, removeConfirmCandidate.id);
+            toast.success('Candidate removed from shortlist.');
+            if (expandedCandidateId === removeConfirmCandidate.id) {
+                setExpandedCandidateId(null);
+            }
+            setSelectedIds((prev) => {
+                const next = new Set(prev);
+                next.delete(removeConfirmCandidate.id);
+                return next;
+            });
+            setRemoveConfirmCandidate(null);
+            await invalidateCandidatePipelineCaches(queryClient, { jobId: jobIdNum });
+            onPipelineChanged?.();
+            const refetch = await listQuery.refetch();
+            const nextCount = refetch.data?.count ?? 0;
+            if (nextCount > 0 && page > 1 && (page - 1) * PAGE_SIZE >= nextCount) {
+                setPage((p) => Math.max(1, p - 1));
+            }
+        } catch (err) {
+            toast.error(getApiError(err) || 'Failed to remove candidate from shortlist.');
+        } finally {
+            setRemovingCandidateId(null);
+        }
+    }, [
+        expandedCandidateId,
+        jobIdNum,
+        listQuery,
+        onPipelineChanged,
+        page,
+        queryClient,
+        removeConfirmCandidate,
+    ]);
+
     saveScreeningRef.current = () => {
         void saveExpandedScreening();
     };
@@ -1696,6 +1740,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                         </span>
                                     </th>
                                     <th className="w-16 py-2 px-2 text-center">Resume</th>
+                                    <th className="min-w-[9rem] py-2 px-2 text-right">Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -1851,7 +1896,11 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                 )}
                                             </td>
                                             <td className="sticky left-52 z-20 bg-white px-2 py-2 align-middle shadow-[8px_0_12px_-12px_rgba(0,0,0,0.4)] group-hover:bg-purple-50" onClick={(e) => e.stopPropagation()}>
-                                                <CandidateStatusSelect candidateId={c.id} status={c.status || 'new'} />
+                                                <CandidateStatusSelect
+                                                    candidateId={c.id}
+                                                    status={c.status || 'new'}
+                                                    shortlistJobId={jobIdNum}
+                                                />
                                             </td>
                                             <td className="truncate px-2 py-2 text-gray-600">—</td>
                                             <td
@@ -2076,10 +2125,36 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                     <FileText className="h-4 w-4" aria-hidden />
                                                 </DocumentOpenButton>
                                             </td>
+                                            <td className="px-2 py-2 text-right" onClick={(e) => e.stopPropagation()}>
+                                                {nid !== null ? (
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        className="h-7 gap-1 whitespace-nowrap border-red-200 px-2 text-[11px] text-red-700 hover:bg-red-50"
+                                                        disabled={removingCandidateId === nid}
+                                                        onClick={() =>
+                                                            setRemoveConfirmCandidate({
+                                                                id: nid,
+                                                                name: c.full_name || c.primary_email || 'Candidate',
+                                                            })
+                                                        }
+                                                    >
+                                                        {removingCandidateId === nid ? (
+                                                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                                                        ) : (
+                                                            <UserMinus className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                                                        )}
+                                                        Remove
+                                                    </Button>
+                                                ) : (
+                                                    '—'
+                                                )}
+                                            </td>
                                         </tr>
                                             {isExpanded && (
                                                 <tr key={`${String(c.id)}-screening`} className="border-b border-purple-100 bg-purple-50/20">
-                                                    <td colSpan={17} className="px-2 py-3 sm:px-4">
+                                                    <td colSpan={18} className="px-2 py-3 sm:px-4">
                                                         <div className="mb-3 inline-flex rounded-lg border border-purple-100 bg-white p-1 shadow-sm">
                                                             <button
                                                                 type="button"
@@ -2163,6 +2238,17 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                     primaryAction={footerPrimaryAction}
                 />
             </div>
+            <ConfirmDialog
+                open={removeConfirmCandidate !== null}
+                title="Remove from Shortlist?"
+                message="This candidate will no longer appear in the Shortlisted list. You can shortlist them again later."
+                confirmLabel="Remove from Shortlist"
+                confirmVariant="danger"
+                onCancel={() => {
+                    if (removingCandidateId === null) setRemoveConfirmCandidate(null);
+                }}
+                onConfirm={() => void handleConfirmRemoveFromShortlist()}
+            />
         </div>
     );
 }

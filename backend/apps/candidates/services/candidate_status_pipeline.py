@@ -112,5 +112,9 @@ def apply_candidate_status_from_interview_qna(qna: InterviewQnA) -> Candidate | 
         target_status=target,
         source="interview_qna",
     )
+    if target == CandidateStatus.SHORTLISTED and qna.job_id:
+        from apps.candidates.services.candidate_service import restore_job_shortlist_membership
+
+        restore_job_shortlist_membership(candidate=updated, job=qna.job)
     qna.candidate = updated
     return updated

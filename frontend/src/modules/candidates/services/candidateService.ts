@@ -29,6 +29,7 @@ const CANDIDATE_WRITABLE_KEYS: (keyof CreateCandidatePayload)[] = [
     'tags',
     'bulk_import_state',
     'job_description_id',
+    'shortlist_job_id',
 ];
 
 function pickCandidatePayload(data: Partial<CreateCandidatePayload>): Partial<CreateCandidatePayload> {
@@ -217,6 +218,8 @@ export interface CreateCandidatePayload {
     tags?: string[];
     /** When create/update succeeds, server creates CandidateJobCorelation (write-only API field). */
     job_description_id?: number;
+    /** When setting status to shortlisted, restore shortlist for this job (write-only). */
+    shortlist_job_id?: number;
 }
 
 export type CandidateDocumentFiles = {

@@ -101,6 +101,7 @@ class BaseEmailService:
         update_fields = [
             "subject",
             "body_text",
+            "attachments",
             "sent_at",
             "recipient",
             "cc",

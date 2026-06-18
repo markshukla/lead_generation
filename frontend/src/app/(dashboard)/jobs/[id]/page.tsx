@@ -75,8 +75,8 @@ export default function JobDetailPage() {
 
     const jobTypeLabel = job?.job_type ? (JOB_TYPE_LABELS[job.job_type] ?? job.job_type.replace(/_/g, ' ')) : '—';
     const jobStatusLabel = job?.status ? (JOB_STATUS_LABELS[job.status] ?? job.status.replace(/_/g, ' ')) : '—';
-    const hiringManager = job?.lead
-        ? `${job.lead.first_name ?? ''} ${job.lead.last_name ?? ''}`.trim() || '—'
+    const jobOwnerLabel = job?.owner
+        ? `${job.owner.first_name ?? ''} ${job.owner.last_name ?? ''}`.trim() || job.owner.email || '—'
         : '—';
 
     return (
@@ -161,10 +161,10 @@ export default function JobDetailPage() {
                             <div className="flex gap-3">
                                 <User className="h-5 w-5 text-gray-400 shrink-0 mt-0.5" />
                                 <div>
-                                    <dt className="text-xs font-medium text-gray-500 uppercase">Hiring Manager</dt>
-                                    <dd className="mt-1 text-sm font-medium text-gray-900">{hiringManager}</dd>
-                                    {job.lead?.email && (
-                                        <dd className="text-xs text-gray-500">{job.lead.email}</dd>
+                                    <dt className="text-xs font-medium text-gray-500 uppercase">Job Owner</dt>
+                                    <dd className="mt-1 text-sm font-medium text-gray-900">{jobOwnerLabel}</dd>
+                                    {job.owner?.email && (
+                                        <dd className="text-xs text-gray-500">{job.owner.email}</dd>
                                     )}
                                 </div>
                             </div>

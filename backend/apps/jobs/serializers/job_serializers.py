@@ -13,11 +13,13 @@ from django.contrib.auth import get_user_model
 
 from core import enums
 from apps.candidates.services import resume_service
+from apps.companies import selectors as company_selectors
 from apps.leads import selectors as lead_selectors
 from apps.jobs import selectors as job_selectors
 from apps.jobs.models import JobDescription
 from apps.leads.models import Lead
 from core.s3_helper import build_private_file_url, list_storage_file_basename
+from core.serializers import UserMiniSerializer
 
 User = get_user_model()
 
@@ -51,18 +53,39 @@ class JobLeadMiniSerializer(serializers.ModelSerializer):
         fields = ("id", "first_name", "last_name", "email", "company_name")
 
 
+def _validate_job_owner(*, owner: User | None, request) -> User | None:
+    """Ensure owner is assignable for the current user / company context."""
+    if owner is None:
+        return None
+    if request is None or not getattr(request, "user", None) or not request.user.is_authenticated:
+        raise serializers.ValidationError("Authentication required to assign a job owner.")
+    user = request.user
+    if user.is_superuser or user.is_staff:
+        return owner
+    company_id = request.headers.get("X-Company-Id")
+    if company_id:
+        member_ids = company_selectors.get_active_member_user_ids(company_id=company_id)
+        if owner.pk not in member_ids:
+            raise serializers.ValidationError("Owner must be an active company member.")
+        return owner
+    if owner.pk != user.pk:
+        raise serializers.ValidationError("You can only assign yourself as the job owner.")
+    return owner
+
+
 class JobDescriptionListSerializer(serializers.ModelSerializer):
     """Lightweight serializer for list views."""
 
     lead = JobLeadMiniSerializer(read_only=True)
     lead_id = serializers.IntegerField(source="lead.id", read_only=True)
+    owner = UserMiniSerializer(read_only=True)
     archived_by = ArchivedByMiniSerializer(read_only=True)
     jd_description = serializers.SerializerMethodField()
 
     class Meta:
         model = JobDescription
         fields = [
-            "id", "lead_id", "lead",
+            "id", "lead_id", "lead", "owner",
             "client_job_id", "client_job_designation", "industry_designation",
             "salary_min", "salary_max", "salary_currency",
             "experience_min", "experience_max",
@@ -72,7 +95,7 @@ class JobDescriptionListSerializer(serializers.ModelSerializer):
             "created_at", "updated_at",
         ]
         read_only_fields = [
-            "id", "lead", "lead_id", "is_archived", "archived_at", "archived_by",
+            "id", "lead", "lead_id", "owner", "is_archived", "archived_at", "archived_by",
             "created_at", "updated_at",
         ]
 
@@ -86,6 +109,7 @@ class JobDescriptionDetailSerializer(serializers.ModelSerializer):
 
     lead = JobLeadMiniSerializer(read_only=True)
     lead_id = serializers.IntegerField(source="lead.id", read_only=True)
+    owner = UserMiniSerializer(read_only=True)
     archived_by = ArchivedByMiniSerializer(read_only=True)
     jd_description = serializers.SerializerMethodField()
 
@@ -93,7 +117,7 @@ class JobDescriptionDetailSerializer(serializers.ModelSerializer):
         model = JobDescription
         fields = "__all__"
         read_only_fields = [
-            "id", "lead", "lead_id", "is_archived", "archived_at", "archived_by",
+            "id", "lead", "lead_id", "owner", "is_archived", "archived_at", "archived_by",
             "created_at", "updated_at",
         ]
 
@@ -108,6 +132,15 @@ class JobDescriptionCreateUpdateSerializer(serializers.ModelSerializer):
         queryset=lead_selectors.get_lead_write_queryset(),
         required=True,
     )
+    owner = UserMiniSerializer(read_only=True)
+    owner_id = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.filter(is_active=True),
+        source="owner",
+        required=False,
+        allow_null=True,
+        write_only=True,
+    )
+    id = serializers.IntegerField(read_only=True)
     client_job_id = ClientJobRefField(required=False, allow_null=True, default=None)
     job_type = serializers.ChoiceField(
         choices=enums.JobTypeChoice.choices,
@@ -144,13 +177,16 @@ class JobDescriptionCreateUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = JobDescription
         fields = [
-            "lead",
+            "id", "lead", "owner", "owner_id",
             "client_job_id", "client_job_designation", "industry_designation",
             "salary_min", "salary_max", "salary_currency",
             "experience_min", "experience_max",
             "job_location", "job_type", "status", "jd_description", "tags",
             "mandatory_skills", "optional_skills", "key_responsibilities",
         ]
+
+    def validate_owner_id(self, value: User | None) -> User | None:
+        return _validate_job_owner(owner=value, request=self.context.get("request"))
 
     def validate(self, attrs: dict) -> dict:
         smin, smax = attrs.get("salary_min"), attrs.get("salary_max")
@@ -203,6 +239,12 @@ class BestMatchCountsSerializer(serializers.Serializer):
         allow_empty=False,
         max_length=100,
     )
+
+
+class RemoveFromShortlistSerializer(serializers.Serializer):
+    """POST body for removing a candidate from a job shortlist pool."""
+
+    candidate_id = serializers.IntegerField(min_value=1)
 
 
 class JobDescriptionParseTextSerializer(serializers.Serializer):

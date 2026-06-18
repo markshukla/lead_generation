@@ -15,7 +15,19 @@ from apps.candidates import selectors as candidate_selectors
 from apps.candidates.best_job_match import build_match_params, match_params_nonempty
 from apps.candidates.models.candidate_job_corelation_model import CandidateJobCorelation
 from apps.candidates.models.candidate_model import Candidate
+from apps.candidates.choices import CandidateJobStage
 from apps.jobs.models import JobDescription
+
+
+def withdrawn_candidate_ids_for_job(*, job_id: int) -> set[int]:
+    """Active per-job links marked withdrawn — excluded from shortlist / best-match pools."""
+    return set(
+        CandidateJobCorelation.objects.filter(
+            job_description_id=job_id,
+            stage=CandidateJobStage.WITHDRAWN,
+            is_active=True,
+        ).values_list("candidate_id", flat=True)
+    )
 
 
 def linked_candidates_by_job(*, job_ids: list[int]) -> dict[int, set[int]]:
@@ -28,7 +40,11 @@ def linked_candidates_by_job(*, job_ids: list[int]) -> dict[int, set[int]]:
     if not job_ids:
         return {}
 
-    qs = CandidateJobCorelation.objects.filter(job_description_id__in=job_ids).values_list(
+    qs = CandidateJobCorelation.objects.filter(
+        job_description_id__in=job_ids,
+    ).exclude(
+        stage=CandidateJobStage.WITHDRAWN,
+    ).values_list(
         "job_description_id", "candidate_id"
     )
     for jid, cid in qs.iterator(chunk_size=2000):
@@ -57,6 +73,8 @@ def combined_best_match_queryset(
     if linked_candidate_ids is None:
         linked_ids_sq = CandidateJobCorelation.objects.filter(
             job_description_id=job.pk,
+        ).exclude(
+            stage=CandidateJobStage.WITHDRAWN,
         ).values_list("candidate_id", flat=True)
         linked_qs = list_qs.filter(pk__in=linked_ids_sq)
     elif linked_candidate_ids:
@@ -78,4 +96,8 @@ def combined_best_match_queryset(
     merged.pop("years_exp_max", None)
 
     match_qs = candidate_selectors.apply_candidate_filters(list_qs, merged)
-    return (match_qs | linked_qs).distinct()
+    combined = (match_qs | linked_qs).distinct()
+    withdrawn = withdrawn_candidate_ids_for_job(job_id=job.pk)
+    if withdrawn:
+        combined = combined.exclude(pk__in=withdrawn)
+    return combined

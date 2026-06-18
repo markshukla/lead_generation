@@ -87,6 +87,15 @@ class JobDescription(BaseModel):
         help_text="User who archived this job.",
     )
 
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="owned_jobs",
+        help_text="Internal recruiter responsible for managing this job.",
+    )
+
     jd_description  = models.FileField(
         upload_to="jd_descriptions/",
         null=True,
@@ -124,6 +133,7 @@ class JobDescription(BaseModel):
             models.Index(fields=["lead", "status"], name="job_lead_status_idx"),
             models.Index(fields=["is_archived", "-created_at"], name="job_archived_created_idx"),
             models.Index(fields=["lead", "is_archived"], name="job_lead_archived_idx"),
+            models.Index(fields=["owner", "-created_at"], name="job_owner_created_idx"),
         ]
 
     def __str__(self) -> str:
