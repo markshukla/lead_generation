@@ -26,6 +26,7 @@ const TEXT_CHIP_LABELS: Record<keyof CandidateTextFilters, string> = {
     notice_period: 'Notice',
 };
 import { ContactCandidatePanel, type ContactPanelTab } from '@/modules/candidates/components/ContactCandidatePanel';
+import { TextOverflowTooltip } from '@/components/ui/TextOverflowTooltip';
 import { extractValidationFieldErrors, getApiError } from '@/lib/apiUtils';
 import {
     isValidEmail,
@@ -66,6 +67,11 @@ const getInitials = (name: string) => {
     if (parts.length >= 2) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
     return (parts[0] || '?').slice(0, 2).toUpperCase();
 };
+
+function isSameCandidate(a: Candidate, b: Candidate): boolean {
+    if (a.id != null && b.id != null) return String(a.id) === String(b.id);
+    return a.primary_email === b.primary_email;
+}
 
 const SOURCE_LABELS: Record<string, string> = {
     manual: 'Manual',
@@ -258,6 +264,7 @@ function CandidatesPageInner() {
     const [filtersPanelOpen, setFiltersPanelOpen] = useState(false);
     const [isOverlayFiltersMode, setIsOverlayFiltersMode] = useState(false);
     const [statusFilter, setStatusFilter] = useState('All Status');
+    const [activeCandidate, setActiveCandidate] = useState<Candidate | null>(null);
     const [selectedCandidate, setSelectedCandidate] = useState<{ candidate: Candidate; initialTab: ContactPanelTab } | null>(null);
     const [showAddModal, setShowAddModal] = useState(false);
     const [showDeleteModal, setShowDeleteModal] = useState<Candidate | null>(null);
@@ -306,6 +313,20 @@ function CandidatesPageInner() {
 
     const candidates = listQueryData?.data ?? [];
     const totalCount = listQueryData?.total ?? 0;
+
+    useEffect(() => {
+        if (!activeCandidate) return;
+        const stillVisible = candidates.some((c) => isSameCandidate(c, activeCandidate));
+        if (!stillVisible) {
+            setActiveCandidate(null);
+            setSelectedCandidate(null);
+        }
+    }, [candidates, activeCandidate]);
+
+    const openContactPanel = useCallback((candidate: Candidate, initialTab: ContactPanelTab = 'email') => {
+        setActiveCandidate(candidate);
+        setSelectedCandidate({ candidate, initialTab });
+    }, []);
 
     useEffect(() => {
         const handle = window.setTimeout(() => {
@@ -910,7 +931,7 @@ function CandidatesPageInner() {
                                     <th className={`${TH} min-w-[56px] text-center`}>Resume</th>
                                     <th className={`${TH} min-w-[56px] text-center`}>Offer</th>
                                     <th
-                                        className={`${TH} text-right min-w-[140px] pr-3 sticky top-0 right-0 z-30 border-l border-gray-200 bg-gray-50 shadow-[-8px_0_18px_-8px_rgba(0,0,0,0.12)]`}
+                                        className={`${TH} text-right min-w-[140px] pr-3 sticky right-0 top-0 z-30 border-l border-gray-200 bg-gray-50/95 backdrop-blur-sm shadow-[-8px_0_18px_-8px_rgba(0,0,0,0.12)]`}
                                     >
                                         Actions
                                     </th>
@@ -947,11 +968,8 @@ function CandidatesPageInner() {
                                         const rowKey = candidate.id ?? `${candidate.primary_email}-${idx}`;
                                         const isAnyInlineEditing =
                                             inlineEditingCell?.id === String(candidate.id);
-                                        const isRowSelected =
-                                            !!selectedCandidate &&
-                                            (candidate.id != null && selectedCandidate.candidate.id != null
-                                                ? String(selectedCandidate.candidate.id) === String(candidate.id)
-                                                : selectedCandidate.candidate.primary_email === candidate.primary_email);
+                                        const isRowActive =
+                                            !!activeCandidate && isSameCandidate(activeCandidate, candidate);
 
                                         return (
                                             <tr
@@ -960,13 +978,13 @@ function CandidatesPageInner() {
                                                     'group cursor-pointer transition-colors',
                                                     isAnyInlineEditing
                                                         ? 'bg-purple-50/80'
-                                                        : isRowSelected
-                                                            ? 'bg-purple-50/70'
-                                                            : 'bg-white hover:bg-purple-50/40'
+                                                        : isRowActive
+                                                            ? 'bg-purple-50/80 border-l-2 border-l-purple-500'
+                                                            : 'bg-white hover:bg-purple-50/40 border-l-2 border-l-transparent'
                                                 )}
                                                 onClick={() => {
                                                     if (isAnyInlineEditing) return;
-                                                    setSelectedCandidate({ candidate, initialTab: 'email' });
+                                                    setActiveCandidate(candidate);
                                                 }}
                                             >
                                                 {/* Full Name + Avatar */}
@@ -1070,7 +1088,7 @@ function CandidatesPageInner() {
                                                 </td>
                                                 {/* Industry designation */}
                                                 <td
-                                                    className={cn(CP, EDITABLE_CELL, 'text-[12px] text-gray-600 max-w-[140px] truncate')}
+                                                    className={cn(CP, EDITABLE_CELL, 'text-[12px] text-gray-600 max-w-[140px]')}
                                                     onDoubleClick={(e) => {
                                                         e.stopPropagation();
                                                         startInlineEdit(candidate, 'industry_designation');
@@ -1091,7 +1109,7 @@ function CandidatesPageInner() {
                                                             {renderInlineEditControls(candidate, 'industry_designation')}
                                                         </div>
                                                     ) : (
-                                                        candidate.industry_designation || <span className="text-gray-300">—</span>
+                                                        <TextOverflowTooltip text={candidate.industry_designation || ''} />
                                                     )}
                                                 </td>
                                                 {/* Phone */}
@@ -1122,7 +1140,7 @@ function CandidatesPageInner() {
                                                 </td>
                                                 {/* Current Title */}
                                                 <td
-                                                    className={cn(CP, EDITABLE_CELL, 'text-[12px] text-gray-600 max-w-[140px] truncate')}
+                                                    className={cn(CP, EDITABLE_CELL, 'text-[12px] text-gray-600 max-w-[140px]')}
                                                     onDoubleClick={(e) => {
                                                         e.stopPropagation();
                                                         startInlineEdit(candidate, 'current_title');
@@ -1143,7 +1161,7 @@ function CandidatesPageInner() {
                                                             {renderInlineEditControls(candidate, 'current_title')}
                                                         </div>
                                                     ) : (
-                                                        candidate.current_title || <span className="text-gray-300">—</span>
+                                                        <TextOverflowTooltip text={candidate.current_title || ''} />
                                                     )}
                                                 </td>
                                                 {/* Current designation */}
@@ -1174,7 +1192,7 @@ function CandidatesPageInner() {
                                                 </td>
                                                 {/* Company */}
                                                 <td
-                                                    className={cn(CP, EDITABLE_CELL, 'text-[12px] text-gray-600 max-w-[140px] truncate')}
+                                                    className={cn(CP, EDITABLE_CELL, 'text-[12px] text-gray-600 max-w-[140px]')}
                                                     onDoubleClick={(e) => {
                                                         e.stopPropagation();
                                                         startInlineEdit(candidate, 'current_company');
@@ -1195,7 +1213,7 @@ function CandidatesPageInner() {
                                                             {renderInlineEditControls(candidate, 'current_company')}
                                                         </div>
                                                     ) : (
-                                                        candidate.current_company || <span className="text-gray-300">—</span>
+                                                        <TextOverflowTooltip text={candidate.current_company || ''} />
                                                     )}
                                                 </td>
                                                 {/* Location */}
@@ -1466,15 +1484,23 @@ function CandidatesPageInner() {
                                                     className={cn(
                                                         'pr-3 pl-2 py-3.5 whitespace-nowrap sticky right-0 z-20 border-l border-gray-100 shadow-[-8px_0_18px_-8px_rgba(0,0,0,0.1)]',
                                                         isAnyInlineEditing
-                                                            ? 'bg-purple-50/90'
-                                                            : isRowSelected
-                                                                ? 'bg-purple-50/85'
+                                                            ? 'bg-purple-50'
+                                                            : isRowActive
+                                                                ? 'bg-purple-50'
                                                                 : 'bg-white group-hover:bg-purple-50/50'
                                                     )}
-                                                    onClick={e => e.stopPropagation()}
+                                                    onClick={(e) => e.stopPropagation()}
                                                 >
                                                     <div className="flex items-center justify-end gap-0.5">
-                                                        <button onClick={() => setSelectedCandidate({ candidate, initialTab: 'email' })} title="Message" className="p-1.5 rounded-md text-purple-500 hover:bg-purple-50 transition-colors">
+                                                        <button
+                                                            type="button"
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                openContactPanel(candidate, 'email');
+                                                            }}
+                                                            title="Message"
+                                                            className="p-1.5 rounded-md text-purple-500 hover:bg-purple-100 transition-colors"
+                                                        >
                                                             <Mail className="w-3.5 h-3.5" />
                                                         </button>
                                                         <button onClick={(e) => { e.stopPropagation(); openCandidateEditor(candidate); }} title="Edit" className="p-1.5 rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors">
