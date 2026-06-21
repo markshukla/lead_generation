@@ -26,6 +26,7 @@ class CandidateStatus(models.TextChoices):
     SCREENING = "screening", "Screening"
     SUBMITTED = "submitted", "Submitted to Client"
     SHORTLISTED = _pair(RecruitmentPipelineStage.SHORTLISTED)
+    CODING_TEST = "coding_test", "Coding Test"
     INTERVIEWING = _pair(RecruitmentPipelineStage.INTERVIEWING)
     OFFER = _pair(RecruitmentPipelineStage.OFFER)
     HIRED = _pair(RecruitmentPipelineStage.HIRED)

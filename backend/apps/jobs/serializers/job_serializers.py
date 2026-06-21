@@ -62,7 +62,10 @@ def _validate_job_owner(*, owner: User | None, request) -> User | None:
     user = request.user
     if user.is_superuser or user.is_staff:
         return owner
-    company_id = request.headers.get("X-Company-Id")
+    company_id = company_selectors.resolve_company_id_for_user(
+        user=user,
+        company_id_header=request.headers.get("X-Company-Id"),
+    )
     if company_id:
         member_ids = company_selectors.get_active_member_user_ids(company_id=company_id)
         if owner.pk not in member_ids:

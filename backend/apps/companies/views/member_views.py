@@ -12,11 +12,28 @@ from apps.companies.serializers.member_serializers import CompanyMemberUserListS
 from core.mixins import SuccessResponseEnvelopeMixin
 
 
+def _solo_member_payload(user):
+    return [
+        {
+            "id": None,
+            "user": {
+                "id": user.pk,
+                "first_name": user.first_name,
+                "last_name": user.last_name,
+                "email": user.email,
+            },
+            "role_name": None,
+        }
+    ]
+
+
 class CompanyMemberListAPIView(SuccessResponseEnvelopeMixin, APIView):
     """
     List active members for the company in ``X-Company-Id``.
 
-  Used to populate job-owner and similar assignee dropdowns.
+    Used to populate job-owner and similar assignee dropdowns.
+    When no company header is sent, resolves the user's company membership
+    and returns all active team members (solo users still get only themselves).
     """
 
     permission_classes = [IsAuthenticated]
@@ -26,31 +43,18 @@ class CompanyMemberListAPIView(SuccessResponseEnvelopeMixin, APIView):
         summary="List active company members",
         description=(
             "Returns active members for the company identified by ``X-Company-Id``. "
-            "When no company header is sent, returns only the authenticated user."
+            "When the header is omitted, uses the user's active company membership. "
+            "Users without a company receive only themselves."
         ),
         responses={200: CompanyMemberUserListSerializer(many=True)},
     )
     def get(self, request):
-        company_id = request.headers.get("X-Company-Id")
+        company_id = company_selectors.resolve_company_id_for_user(
+            user=request.user,
+            company_id_header=request.headers.get("X-Company-Id"),
+        )
         if not company_id:
-            user = request.user
-            return Response(
-                {
-                    "success": True,
-                    "data": [
-                        {
-                            "id": None,
-                            "user": {
-                                "id": user.pk,
-                                "first_name": user.first_name,
-                                "last_name": user.last_name,
-                                "email": user.email,
-                            },
-                            "role_name": None,
-                        }
-                    ],
-                }
-            )
+            return Response({"success": True, "data": _solo_member_payload(request.user)})
 
         membership = company_selectors.get_active_membership(
             user=request.user,

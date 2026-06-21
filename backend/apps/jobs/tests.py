@@ -838,13 +838,33 @@ class JobOwnerApiTests(APITestCase):
             {
                 "lead": self.lead.pk,
                 "client_job_designation": "Solo Invalid Owner",
-                "owner_id": self.other_member.pk,
+                "owner_id": self.outsider.pk,
             },
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         fields = response.data["error"]["fields"]
         self.assertIn("owner_id", fields)
+
+    def test_assign_company_member_without_company_header(self):
+        """Members API resolves company from membership; owner need not send X-Company-Id."""
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {
+                "lead": self.lead.pk,
+                "client_job_designation": "Teammate Owner",
+                "owner_id": self.other_member.pk,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["data"]["owner"]["id"], self.other_member.pk)
+
+    def test_company_members_without_header_returns_all_members(self):
+        response = self.client.get("/companies/members/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        user_ids = {row["user"]["id"] for row in response.data["data"]}
+        self.assertEqual(user_ids, {self.user.pk, self.other_member.pk})
 
     def test_list_and_detail_include_owner(self):
         job = JobDescription.objects.create(

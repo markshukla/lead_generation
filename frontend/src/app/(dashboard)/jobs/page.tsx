@@ -36,6 +36,7 @@ import { useProfile } from '@/hooks/useProfile';
 import { buildFormErrorsFromApiError, getApiError } from '@/lib/apiUtils';
 import { cn } from '@/lib/utils';
 import { API_ROUTES } from '@/services/apiRoutes';
+import { apiClient } from '@/services/apiClient';
 import {
     buildEmbeddedDocumentPreview,
     openDocumentInNewTab,
@@ -415,6 +416,12 @@ function PostNewJobModal({
         async function loadOwners() {
             setOwnersLoading(true);
             try {
+                let companyId = localStorage.getItem('company_id');
+                if (!companyId && profile?.companies?.length) {
+                    companyId = String(profile.companies[0].id);
+                    localStorage.setItem('company_id', companyId);
+                    apiClient.defaults.headers.common['X-Company-Id'] = companyId;
+                }
                 const members = await companiesService.getMembers();
                 const users = (members ?? [])
                     .map((member) => member.user)
@@ -446,7 +453,7 @@ function PostNewJobModal({
             }
         }
         loadOwners();
-    }, [profile?.email]);
+    }, [profile?.email, profile?.companies]);
 
     const defaultOwnerAppliedRef = useRef(false);
     useEffect(() => {

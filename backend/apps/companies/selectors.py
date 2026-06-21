@@ -54,6 +54,27 @@ def get_active_members_for_company(*, company_id: str):
     )
 
 
+def resolve_company_id_for_user(*, user, company_id_header: str | None = None) -> str | None:
+    """
+    Resolve tenant company for assignee dropdowns and owner validation.
+
+    Prefers ``X-Company-Id`` when present; otherwise uses the user's sole active
+    membership, then the first active company they belong to.
+    """
+    if company_id_header and str(company_id_header).strip():
+        return str(company_id_header).strip()
+
+    membership = get_single_active_membership(user=user)
+    if membership:
+        return str(membership.company_id)
+
+    company = get_companies_for_user(user=user).order_by("id").first()
+    if company:
+        return str(company.pk)
+
+    return None
+
+
 def get_companies_for_user(*, user):
     """Return active companies visible to the user."""
     return Company.objects.filter(
