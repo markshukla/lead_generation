@@ -1093,7 +1093,6 @@ function CandidatesPageInner() {
                                                         e.stopPropagation();
                                                         startInlineEdit(candidate, 'industry_designation');
                                                     }}
-                                                    title="Double-click to edit this field"
                                                 >
                                                     {isInlineEditingCell(candidate, 'industry_designation') && inlineDraft ? (
                                                         <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
@@ -1145,7 +1144,6 @@ function CandidatesPageInner() {
                                                         e.stopPropagation();
                                                         startInlineEdit(candidate, 'current_title');
                                                     }}
-                                                    title="Double-click to edit this field"
                                                 >
                                                     {isInlineEditingCell(candidate, 'current_title') && inlineDraft ? (
                                                         <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
@@ -1197,7 +1195,6 @@ function CandidatesPageInner() {
                                                         e.stopPropagation();
                                                         startInlineEdit(candidate, 'current_company');
                                                     }}
-                                                    title="Double-click to edit this field"
                                                 >
                                                     {isInlineEditingCell(candidate, 'current_company') && inlineDraft ? (
                                                         <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
