@@ -135,8 +135,8 @@ function buildJobFormData(data: Partial<JobWritablePayload>): FormData {
     return fd;
 }
 
-/** One page is enough for bulk-import linking; avoids multi-request timeouts on slow servers. */
-const LINKING_JOBS_MAX_PAGES = 1;
+/** One page is enough for bulk-import linking; modal loads more pages for multi-company pickers. */
+const LINKING_JOBS_MAX_PAGES = 10;
 const LINKING_JOBS_PAGE_SIZE = 100;
 const LINKING_REQUEST_TIMEOUT_MS = 60_000;
 
@@ -158,7 +158,7 @@ export const jobsService = {
         const aggregated: Job[] = [];
         for (let page = 1; page <= LINKING_JOBS_MAX_PAGES; page += 1) {
             const res = await this.getJobs(
-                { page, size: LINKING_JOBS_PAGE_SIZE },
+                { page, size: LINKING_JOBS_PAGE_SIZE, status: 'open' },
                 { signal: config?.signal, timeout: LINKING_REQUEST_TIMEOUT_MS },
             );
             const batch = res.results ?? [];

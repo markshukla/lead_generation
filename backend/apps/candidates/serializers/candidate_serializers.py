@@ -13,8 +13,9 @@ from django.conf import settings
 from rest_framework import serializers
 from rest_framework.fields import empty
 from apps.candidates import candidate_validation
-from apps.candidates.choices import BulkImportState
+from apps.candidates.choices import BulkImportState, CandidateJobLinkSource, CandidateJobStage
 from apps.candidates.models import Candidate
+from apps.candidates.models.candidate_job_corelation_model import CandidateJobCorelation
 from apps.candidates import selectors as candidate_selectors
 from core.s3_helper import build_private_file_url
 from core.serializers import UserMiniSerializer
@@ -116,6 +117,7 @@ class CandidateDetailSerializer(serializers.ModelSerializer):
     tags = serializers.ListField(
         child=serializers.CharField(max_length=100), required=False, allow_empty=True
     )
+    linked_job_postings = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model            = Candidate
@@ -127,6 +129,47 @@ class CandidateDetailSerializer(serializers.ModelSerializer):
 
     def get_offer_letter(self, obj):
         return build_private_file_url(obj.offer_letter, request=self.context.get("request"))
+
+    def to_representation(self, instance):
+        rep = super().to_representation(instance)
+        rep["linked_job_postings"] = self.get_linked_job_postings(instance)
+        return rep
+
+    def get_linked_job_postings(self, obj):
+        rows = (
+            CandidateJobCorelation.objects.filter(
+                candidate_id=obj.pk,
+                is_active=True,
+                source__in=(
+                    CandidateJobLinkSource.MANUAL,
+                    CandidateJobLinkSource.IMPORT,
+                ),
+            )
+            .exclude(stage=CandidateJobStage.WITHDRAWN)
+            .select_related("job_description", "job_description__lead")
+            .order_by("job_description_id")
+        )
+        from apps.jobs import selectors as job_selectors
+
+        out = []
+        for row in rows:
+            job = row.job_description
+            lead = getattr(job, "lead", None)
+            out.append(
+                {
+                    "job_description_id": row.job_description_id,
+                    "lead_id": row.lead_id or getattr(job, "lead_id", None),
+                    "company_name": getattr(lead, "company_name", None) or "",
+                    "job_title": (
+                        (getattr(job, "client_job_designation", None) or "")
+                        or (getattr(job, "industry_designation", None) or "")
+                    ),
+                    "status": getattr(job, "status", None) or "",
+                    "is_archived": bool(getattr(job, "is_archived", False)),
+                    "is_linkable": job_selectors.job_posting_is_linkable(job),
+                }
+            )
+        return out
 
 
 # ---------------------------------------------------------------------------
@@ -187,6 +230,13 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
         write_only=True,
         help_text="Optional: link this candidate to a visible job after save (create/update).",
     )
+    job_description_ids = serializers.ListField(
+        child=serializers.IntegerField(),
+        required=False,
+        allow_empty=True,
+        write_only=True,
+        help_text="Optional: link this candidate to one or more visible jobs after save.",
+    )
     shortlist_job_id = serializers.IntegerField(
         required=False,
         allow_null=True,
@@ -216,6 +266,7 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
             "years_of_experience",
             "bulk_import_state",
             "job_description_id",
+            "job_description_ids",
             "shortlist_job_id",
         ]
         extra_kwargs = {
@@ -318,11 +369,25 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(f"Must be one of: {sorted(allowed)}")
         return value
 
-    def validate_job_description_id(self, value):
-        if value in (None, ""):
-            return None
+    def _existing_recruiter_job_ids(self) -> set[int]:
+        if not self.instance:
+            return set()
+        return set(
+            CandidateJobCorelation.objects.filter(
+                candidate_id=self.instance.pk,
+                is_active=True,
+                source__in=(
+                    CandidateJobLinkSource.MANUAL,
+                    CandidateJobLinkSource.IMPORT,
+                ),
+            )
+            .exclude(stage=CandidateJobStage.WITHDRAWN)
+            .values_list("job_description_id", flat=True)
+        )
+
+    def _validate_visible_job_id(self, jid) -> int:
         try:
-            jid = int(value)
+            parsed = int(jid)
         except (TypeError, ValueError) as exc:
             raise serializers.ValidationError("Must be a valid integer job id.") from exc
         request = self.context.get("request")
@@ -331,13 +396,59 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
         from apps.jobs import selectors as job_selectors
 
         company_id = request.headers.get("X-Company-Id")
-        visible = job_selectors.get_job_queryset_for_user(
+        if job_selectors.job_qs_linkable_for_user(
             user=request.user,
             company_id=company_id,
-        ).filter(pk=jid)
-        if not visible.exists():
-            raise serializers.ValidationError("Invalid or inaccessible job description.")
-        return jid
+        ).filter(pk=parsed).exists():
+            return parsed
+
+        if parsed in self._existing_recruiter_job_ids():
+            visible = (
+                job_selectors.get_job_queryset_for_user(
+                    user=request.user,
+                    company_id=company_id,
+                )
+                .filter(pk=parsed)
+                .exists()
+            )
+            if visible:
+                return parsed
+
+        raise serializers.ValidationError("Invalid or inaccessible job description.")
+
+    def validate_job_description_id(self, value):
+        if value in (None, ""):
+            return None
+        return self._validate_visible_job_id(value)
+
+    def validate_job_description_ids(self, value):
+        if value in (None, ""):
+            return []
+        if isinstance(value, str):
+            raw = value.strip()
+            if raw.startswith("["):
+                import json
+
+                try:
+                    value = json.loads(raw)
+                except json.JSONDecodeError as exc:
+                    raise serializers.ValidationError("Invalid job_description_ids JSON.") from exc
+            else:
+                value = [raw]
+        elif isinstance(value, int):
+            value = [value]
+        elif not isinstance(value, list):
+            value = [value]
+        if not value:
+            return []
+        seen: set[int] = set()
+        validated: list[int] = []
+        for jid in value:
+            parsed = self._validate_visible_job_id(jid)
+            if parsed not in seen:
+                seen.add(parsed)
+                validated.append(parsed)
+        return validated
 
     def validate_expected_ctc(self, value):
         try:
@@ -371,6 +482,18 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
                 )
             except ValueError as exc:
                 raise serializers.ValidationError({"secondary_emails": str(exc)}) from exc
+
+        multi_ids = attrs.get("job_description_ids")
+        single_id = attrs.get("job_description_id")
+        if multi_ids is not None:
+            attrs["job_description_ids"] = multi_ids
+            attrs.pop("job_description_id", None)
+        elif single_id is not None:
+            attrs["job_description_ids"] = [single_id]
+            attrs.pop("job_description_id", None)
+        elif self.partial is False and "job_description_ids" in getattr(self, "initial_data", {}):
+            attrs["job_description_ids"] = []
+            attrs.pop("job_description_id", None)
 
         return attrs
 

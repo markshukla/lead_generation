@@ -72,6 +72,24 @@ def job_qs_active_for_user(
     )
 
 
+def job_qs_linkable_for_user(
+    *,
+    user,
+    company_id: Optional[str] = None,
+) -> QuerySet[JobDescription]:
+    """Open, non-archived job postings eligible for manual candidate linking."""
+    return job_qs_active_for_user(
+        user=user,
+        company_id=company_id,
+        status="open",
+    )
+
+
+def job_posting_is_linkable(job: JobDescription) -> bool:
+    """True when a posting may receive new manual candidate links."""
+    return not bool(getattr(job, "is_archived", False)) and getattr(job, "status", None) == "open"
+
+
 def job_qs_same_client_company(*, lead: Lead) -> QuerySet[JobDescription]:
     """
     Jobs that share the same client-company identity as this lead.

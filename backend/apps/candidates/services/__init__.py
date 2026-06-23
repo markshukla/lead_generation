@@ -21,6 +21,7 @@ __all__ = [
     "export_candidates_csv",
     "infer_job_link_source_for_write",
     "link_candidate_to_job_description",
+    "sync_recruiter_job_links",
     "remove_candidate_from_job_shortlist",
     "restore_job_shortlist_membership",
     "parse_resume_upload",
@@ -41,6 +42,10 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "link_candidate_to_job_description": (
         "apps.candidates.services.candidate_service",
         "link_candidate_to_job_description",
+    ),
+    "sync_recruiter_job_links": (
+        "apps.candidates.services.candidate_service",
+        "sync_recruiter_job_links",
     ),
     "remove_candidate_from_job_shortlist": (
         "apps.candidates.services.candidate_service",

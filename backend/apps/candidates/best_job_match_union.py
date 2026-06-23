@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+from django.conf import settings
 from django.db.models import QuerySet
 
 from apps.candidates import selectors as candidate_selectors
@@ -83,8 +84,19 @@ def combined_best_match_queryset(
         linked_qs = list_qs.none()
 
     rule_blob = build_match_params(job)
-    if not match_params_nonempty(rule_blob):
-        return linked_qs.distinct()
+    rules_apply = (
+        getattr(settings, "ENABLE_AUTO_SHORTLIST", True)
+        and match_params_nonempty(rule_blob)
+    )
+    if not rules_apply:
+        # Auto shortlist temporarily disabled via feature flag.
+        # Only explicit candidate-job links are returned when
+        # ENABLE_AUTO_SHORTLIST=False.
+        qs = linked_qs.distinct()
+        withdrawn = withdrawn_candidate_ids_for_job(job_id=job.pk)
+        if withdrawn:
+            qs = qs.exclude(pk__in=withdrawn)
+        return qs
 
     if query_params_after_ordering is not None:
         merged = query_params_after_ordering.copy()

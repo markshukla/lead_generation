@@ -6,6 +6,7 @@ Business logic for JobDescription CRUD and retrieval.
 
 from typing import Optional
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Max
 from django.utils import timezone
@@ -148,8 +149,12 @@ def best_match_counts(
         linked_ids = link_map.get(jid) or set()
         linked_kw = frozenset(linked_ids) if linked_ids else None
         rule_blob = build_match_params(job)
+        rules_apply = (
+            getattr(settings, "ENABLE_AUTO_SHORTLIST", True)
+            and match_params_nonempty(rule_blob)
+        )
 
-        if not match_params_nonempty(rule_blob):
+        if not rules_apply:
             n = base_cand.filter(pk__in=linked_ids).count() if linked_ids else 0
         else:
             n = combined_best_match_queryset(
@@ -159,9 +164,9 @@ def best_match_counts(
                 linked_candidate_ids=linked_kw,
             ).count()
         counts_out[sid] = n
-        if not match_params_nonempty(rule_blob):
+        if not rules_apply:
             meta_out[sid] = {"applied": []}
-            if n == 0:
+            if not match_params_nonempty(rule_blob) and n == 0:
                 meta_out[sid]["note"] = "No title or experience criteria on job"
         else:
             meta_out[sid] = {"applied": describe_match(job)}

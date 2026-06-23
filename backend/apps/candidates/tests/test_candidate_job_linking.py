@@ -4,6 +4,7 @@ bulk-import attribution, and best-match list/count alignment.
 """
 
 from django.contrib.auth import get_user_model
+from django.test import override_settings
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -122,6 +123,117 @@ class CandidateJobLinkingTests(APITestCase):
             is_active=True,
         )
         self.assertEqual(rows.count(), 1)
+
+    def test_create_candidate_with_multiple_jobs_creates_all_links(self):
+        r = self.client.post(
+            "/candidates/candidates/",
+            {
+                "full_name": "Multi",
+                "primary_email": "multi@example.com",
+                "job_description_ids": [self.job_a.pk, self.job_b.pk],
+            },
+            format="json",
+        )
+        self.assertEqual(r.status_code, status.HTTP_201_CREATED, r.data)
+        cid = r.data["data"]["id"]
+        self.assertEqual(_active_manual_import_links(cid).count(), 2)
+        linked_job_ids = set(
+            _active_manual_import_links(cid).values_list("job_description_id", flat=True)
+        )
+        self.assertEqual(linked_job_ids, {self.job_a.pk, self.job_b.pk})
+
+    def test_update_removes_one_link_keeps_other(self):
+        r = self.client.post(
+            "/candidates/candidates/",
+            {
+                "full_name": "Partial",
+                "primary_email": "partial@example.com",
+                "job_description_ids": [self.job_a.pk, self.job_b.pk],
+            },
+            format="json",
+        )
+        self.assertEqual(r.status_code, status.HTTP_201_CREATED, r.data)
+        cid = r.data["data"]["id"]
+
+        r2 = self.client.patch(
+            f"/candidates/candidates/{cid}/",
+            {"job_description_ids": [self.job_b.pk]},
+            format="json",
+        )
+        self.assertEqual(r2.status_code, status.HTTP_200_OK, r2.data)
+        self.assertFalse(
+            CandidateJobCorelation.objects.filter(
+                candidate_id=cid,
+                job_description_id=self.job_a.pk,
+                is_active=True,
+            ).exists()
+        )
+        self.assertTrue(
+            CandidateJobCorelation.objects.filter(
+                candidate_id=cid,
+                job_description_id=self.job_b.pk,
+                is_active=True,
+            ).exists()
+        )
+        detail = self.client.get(f"/candidates/candidates/{cid}/", format="json")
+        postings = detail.data["data"].get("linked_job_postings") or []
+        self.assertEqual(len(postings), 1)
+        self.assertEqual(postings[0]["job_description_id"], self.job_b.pk)
+
+    def test_update_syncs_recruiter_job_links(self):
+        r = self.client.post(
+            "/candidates/candidates/",
+            {
+                "full_name": "Sync",
+                "primary_email": "sync@example.com",
+                "job_description_ids": [self.job_a.pk],
+            },
+            format="json",
+        )
+        cid = r.data["data"]["id"]
+
+        r2 = self.client.patch(
+            f"/candidates/candidates/{cid}/",
+            {"job_description_ids": [self.job_b.pk]},
+            format="json",
+        )
+        self.assertEqual(r2.status_code, status.HTTP_200_OK, r2.data)
+        self.assertFalse(
+            CandidateJobCorelation.objects.filter(
+                candidate_id=cid,
+                job_description_id=self.job_a.pk,
+                is_active=True,
+            ).exists()
+        )
+        self.assertTrue(
+            CandidateJobCorelation.objects.filter(
+                candidate_id=cid,
+                job_description_id=self.job_b.pk,
+                is_active=True,
+            ).exists()
+        )
+
+    def test_detail_includes_linked_job_postings(self):
+        r = self.client.post(
+            "/candidates/candidates/",
+            {
+                "full_name": "Detail",
+                "primary_email": "detail@example.com",
+                "job_description_ids": [self.job_a.pk, self.job_b.pk],
+            },
+            format="json",
+        )
+        cid = r.data["data"]["id"]
+        detail = self.client.get(f"/candidates/candidates/{cid}/", format="json")
+        self.assertEqual(detail.status_code, status.HTTP_200_OK, detail.data)
+        postings = detail.data["data"].get("linked_job_postings") or []
+        self.assertEqual(len(postings), 2)
+        ids = {p["job_description_id"] for p in postings}
+        self.assertEqual(ids, {self.job_a.pk, self.job_b.pk})
+        for posting in postings:
+            self.assertTrue(posting["is_linkable"])
+            self.assertFalse(posting["is_archived"])
+            self.assertEqual(posting["status"], "open")
 
     def test_switch_manual_job_soft_deletes_previous_recruiter_link(self):
         r = self.client.post(
@@ -252,6 +364,98 @@ class CandidateJobLinkingTests(APITestCase):
             is_active=True,
         )
         self.assertTrue(automated.exists())
+
+
+@override_settings(ENABLE_AUTO_SHORTLIST=False)
+class AutoShortlistDisabledTests(APITestCase):
+    """When ENABLE_AUTO_SHORTLIST=False, only explicit job links appear in Short Listed pools."""
+
+    def setUp(self):
+        User = get_user_model()
+        self.user = User.objects.create_user(email="auto-off@example.com", password="x")
+        self.client.force_authenticate(user=self.user)
+        self.lead = Lead.objects.create(
+            owner=self.user,
+            first_name="Flag",
+            last_name="Off",
+            email="flag-off@example.com",
+            company_name="Flag Co",
+        )
+        self.job = JobDescription.objects.create(
+            lead=self.lead,
+            industry_designation="Python Developer",
+            experience_min=3,
+            experience_max=10,
+        )
+        self.rule_only = Candidate.objects.create(
+            user=self.user,
+            full_name="Rule Only",
+            primary_email="rule-only@example.com",
+            years_of_experience=5,
+            industry_designation="Python Developer",
+        )
+        self.linked = Candidate.objects.create(
+            user=self.user,
+            full_name="Linked Manual",
+            primary_email="linked-manual@example.com",
+            years_of_experience=1,
+            industry_designation="Unrelated Role",
+        )
+        CandidateJobCorelation.objects.create(
+            candidate=self.linked,
+            job_description=self.job,
+            lead=self.lead,
+            stage=CandidateJobStage.MATCHED,
+            source=CandidateJobLinkSource.MANUAL,
+        )
+
+    def _list_ids(self, job):
+        r = self.client.get(
+            "/candidates/candidates/",
+            {"best_match_job": str(job.pk)},
+            format="json",
+        )
+        self.assertEqual(r.status_code, status.HTTP_200_OK, r.data)
+        results = r.data["data"].get("results", r.data["data"])
+        return {row["id"] for row in results}
+
+    def test_rule_only_candidate_excluded_when_flag_off(self):
+        ids = self._list_ids(self.job)
+        self.assertNotIn(self.rule_only.pk, ids)
+
+    def test_manually_linked_candidate_included_when_flag_off(self):
+        ids = self._list_ids(self.job)
+        self.assertIn(self.linked.pk, ids)
+
+    def test_counts_match_list_and_meta_empty_when_flag_off(self):
+        gl = self.client.get(
+            "/candidates/candidates/",
+            {"best_match_job": str(self.job.pk)},
+            format="json",
+        )
+        self.assertEqual(gl.status_code, status.HTTP_200_OK, gl.data)
+        envelope = gl.data["data"]
+        list_count = envelope.get("count", len(envelope.get("results", [])))
+
+        gc = self.client.post(
+            "/jobs/job-descriptions/best-match-counts/",
+            {"job_ids": [self.job.pk]},
+            format="json",
+        )
+        self.assertEqual(gc.status_code, status.HTTP_200_OK, gc.data)
+        n = gc.data["data"]["counts"][str(self.job.pk)]
+        self.assertEqual(n, list_count)
+        self.assertEqual(n, 1)
+        self.assertEqual(gc.data["data"]["meta"][str(self.job.pk)]["applied"], [])
+
+    def test_withdrawn_linked_candidate_excluded_when_flag_off(self):
+        CandidateJobCorelation.objects.filter(
+            candidate=self.linked,
+            job_description=self.job,
+        ).update(stage=CandidateJobStage.WITHDRAWN)
+
+        ids = self._list_ids(self.job)
+        self.assertNotIn(self.linked.pk, ids)
 
 
 class RemoveFromShortlistApiTests(APITestCase):
@@ -553,4 +757,162 @@ class ShortlistRestoreApiTests(APITestCase):
         self.assertTrue(InterviewQnA.objects.filter(pk=qna.pk).exists())
         self.link_a.refresh_from_db()
         self.assertEqual(self.link_a.stage, CandidateJobStage.SHORTLISTED)
+
+
+class ArchivedClosedJobLinkLifecycleTests(APITestCase):
+    """Archived/closed jobs remain as editable history; sync preserves unless removed."""
+
+    def setUp(self):
+        User = get_user_model()
+        self.user = User.objects.create_user(email="lifecycle@example.com", password="x")
+        self.client.force_authenticate(self.user)
+
+        self.lead = Lead.objects.create(
+            owner=self.user,
+            first_name="Life",
+            last_name="Cycle",
+            email="lifecycle.client@example.com",
+            company_name="Lifecycle Co",
+        )
+        self.job_open = JobDescription.objects.create(
+            lead=self.lead,
+            industry_designation="Open Role",
+            experience_min=None,
+            experience_max=None,
+        )
+        self.job_active = JobDescription.objects.create(
+            lead=self.lead,
+            industry_designation="Active Role",
+            experience_min=None,
+            experience_max=None,
+        )
+
+    def _create_linked_candidate(self) -> int:
+        r = self.client.post(
+            "/candidates/candidates/",
+            {
+                "full_name": "History",
+                "primary_email": "history@example.com",
+                "job_description_ids": [self.job_open.pk],
+            },
+            format="json",
+        )
+        self.assertEqual(r.status_code, status.HTTP_201_CREATED, r.data)
+        return r.data["data"]["id"]
+
+    def test_archived_job_after_linking_detail_flags_historical(self):
+        cid = self._create_linked_candidate()
+        archive = self.client.post(f"/jobs/job-descriptions/{self.job_open.pk}/archive/")
+        self.assertEqual(archive.status_code, status.HTTP_200_OK, archive.data)
+
+        detail = self.client.get(f"/candidates/candidates/{cid}/", format="json")
+        self.assertEqual(detail.status_code, status.HTTP_200_OK, detail.data)
+        postings = detail.data["data"].get("linked_job_postings") or []
+        self.assertEqual(len(postings), 1)
+        row = postings[0]
+        self.assertEqual(row["job_description_id"], self.job_open.pk)
+        self.assertTrue(row["is_archived"])
+        self.assertFalse(row["is_linkable"])
+        self.assertTrue(
+            CandidateJobCorelation.objects.filter(
+                candidate_id=cid,
+                job_description_id=self.job_open.pk,
+                is_active=True,
+            ).exists()
+        )
+
+    def test_closed_job_after_linking_detail_flags_historical(self):
+        from core.enums import JobStatusChoice
+
+        cid = self._create_linked_candidate()
+        self.job_open.status = JobStatusChoice.CLOSED
+        self.job_open.save(update_fields=["status", "updated_at"])
+
+        detail = self.client.get(f"/candidates/candidates/{cid}/", format="json")
+        postings = detail.data["data"].get("linked_job_postings") or []
+        self.assertEqual(len(postings), 1)
+        row = postings[0]
+        self.assertEqual(row["status"], JobStatusChoice.CLOSED)
+        self.assertFalse(row["is_linkable"])
+        self.assertFalse(row["is_archived"])
+
+    def test_edit_without_touching_links_preserves_archived_link(self):
+        cid = self._create_linked_candidate()
+        self.client.post(f"/jobs/job-descriptions/{self.job_open.pk}/archive/")
+
+        r = self.client.patch(
+            f"/candidates/candidates/{cid}/",
+            {"full_name": "History Updated"},
+            format="json",
+        )
+        self.assertEqual(r.status_code, status.HTTP_200_OK, r.data)
+        self.assertTrue(
+            CandidateJobCorelation.objects.filter(
+                candidate_id=cid,
+                job_description_id=self.job_open.pk,
+                is_active=True,
+            ).exists()
+        )
+
+    def test_edit_add_new_active_job_preserves_archived_historical(self):
+        cid = self._create_linked_candidate()
+        self.client.post(f"/jobs/job-descriptions/{self.job_open.pk}/archive/")
+
+        r = self.client.patch(
+            f"/candidates/candidates/{cid}/",
+            {"job_description_ids": [self.job_open.pk, self.job_active.pk]},
+            format="json",
+        )
+        self.assertEqual(r.status_code, status.HTTP_200_OK, r.data)
+        linked = set(
+            _active_manual_import_links(cid).values_list("job_description_id", flat=True)
+        )
+        self.assertEqual(linked, {self.job_open.pk, self.job_active.pk})
+
+        detail = self.client.get(f"/candidates/candidates/{cid}/", format="json")
+        postings = detail.data["data"].get("linked_job_postings") or []
+        by_id = {p["job_description_id"]: p for p in postings}
+        self.assertFalse(by_id[self.job_open.pk]["is_linkable"])
+        self.assertTrue(by_id[self.job_active.pk]["is_linkable"])
+
+    def test_explicit_removal_of_archived_link(self):
+        cid = self._create_linked_candidate()
+        self.client.post(f"/jobs/job-descriptions/{self.job_open.pk}/archive/")
+
+        r = self.client.patch(
+            f"/candidates/candidates/{cid}/",
+            {"job_description_ids": []},
+            format="json",
+        )
+        self.assertEqual(r.status_code, status.HTTP_200_OK, r.data)
+        self.assertFalse(
+            CandidateJobCorelation.objects.filter(
+                candidate_id=cid,
+                job_description_id=self.job_open.pk,
+                is_active=True,
+            ).exists()
+        )
+
+    def test_withdrawn_link_still_excluded_from_detail(self):
+        cid = self._create_linked_candidate()
+        link = CandidateJobCorelation.objects.get(
+            candidate_id=cid,
+            job_description_id=self.job_open.pk,
+        )
+        link.stage = CandidateJobStage.WITHDRAWN
+        link.save(update_fields=["stage", "updated_at"])
+
+        detail = self.client.get(f"/candidates/candidates/{cid}/", format="json")
+        postings = detail.data["data"].get("linked_job_postings") or []
+        self.assertEqual(postings, [])
+
+    def test_sync_does_not_create_duplicate_links(self):
+        cid = self._create_linked_candidate()
+        r = self.client.patch(
+            f"/candidates/candidates/{cid}/",
+            {"job_description_ids": [self.job_open.pk, self.job_open.pk]},
+            format="json",
+        )
+        self.assertEqual(r.status_code, status.HTTP_200_OK, r.data)
+        self.assertEqual(_active_manual_import_links(cid).count(), 1)
 

@@ -174,27 +174,30 @@ def link_candidate_to_job_description(
     job_description_id: int,
     company_id: Optional[str] = None,
     link_source: CandidateJobLinkSource = CandidateJobLinkSource.MANUAL,
+    replace_other_recruiter_links: bool = True,
 ) -> CandidateJobCorelation | None:
     """
     Create an active CandidateJobCorelation row when the user may see the job.
 
     Idempotent per (candidate, job) for active rows (unique constraint safe).
 
-    When attaching a recruiter-selected job from Add/Edit or bulk review, replaces any
-    *other* active MANUAL / IMPORT links so the dropdown reflects a single posting.
-    Automated links (best_match / referral / other) remain for history/reporting.
+    When ``replace_other_recruiter_links`` is True and the link is recruiter-selected
+    (MANUAL / IMPORT), soft-deletes any *other* active MANUAL / IMPORT links so a
+    single dropdown selection reflects one posting. Automated links remain untouched.
+
+    Use ``replace_other_recruiter_links=False`` when syncing multiple recruiter picks.
     """
     from apps.jobs import selectors as job_selectors
 
     job = (
-        job_selectors.get_job_queryset_for_user(user=user, company_id=company_id)
+        job_selectors.job_qs_linkable_for_user(user=user, company_id=company_id)
         .filter(pk=job_description_id)
         .first()
     )
     if not job:
         return None
 
-    if link_source in _REPLACE_RECRUITER_SELECTION_SOURCES:
+    if replace_other_recruiter_links and link_source in _REPLACE_RECRUITER_SELECTION_SOURCES:
         CandidateJobCorelation.objects.filter(
             candidate_id=candidate.pk,
             source__in=_REPLACE_RECRUITER_SELECTION_SOURCES,
@@ -229,6 +232,66 @@ def link_candidate_to_job_description(
             candidate_id=candidate.pk,
             job_description_id=job.pk,
         ).first()
+
+
+def sync_recruiter_job_links(
+    *,
+    user,
+    candidate: Candidate,
+    job_description_ids: list[int],
+    company_id: Optional[str] = None,
+    link_source: CandidateJobLinkSource = CandidateJobLinkSource.MANUAL,
+) -> None:
+    """
+    Set recruiter-selected job links to exactly ``job_description_ids``.
+
+    Removes active MANUAL / IMPORT links not in the list, then links each open/active
+    id without replacing siblings. Archived/closed historical links listed in
+    ``job_description_ids`` are preserved without re-linking. Raises ValueError when
+    any *new* job id is inaccessible.
+    """
+    from apps.jobs import selectors as job_selectors
+
+    ids = list(dict.fromkeys(job_description_ids))
+    linkable_ids = set(
+        job_selectors.job_qs_linkable_for_user(user=user, company_id=company_id)
+        .filter(pk__in=ids)
+        .values_list("pk", flat=True)
+    )
+
+    CandidateJobCorelation.objects.filter(
+        candidate_id=candidate.pk,
+        source__in=_REPLACE_RECRUITER_SELECTION_SOURCES,
+    ).exclude(job_description_id__in=ids).delete()
+
+    failed: list[int] = []
+    for jid in ids:
+        if jid in linkable_ids:
+            link = link_candidate_to_job_description(
+                user=user,
+                candidate=candidate,
+                job_description_id=jid,
+                company_id=company_id,
+                link_source=link_source,
+                replace_other_recruiter_links=False,
+            )
+            if not link:
+                failed.append(jid)
+            continue
+
+        preserved = CandidateJobCorelation.objects.filter(
+            candidate_id=candidate.pk,
+            job_description_id=jid,
+            source__in=_REPLACE_RECRUITER_SELECTION_SOURCES,
+            is_active=True,
+        ).exclude(stage=CandidateJobStage.WITHDRAWN).exists()
+        if not preserved:
+            failed.append(jid)
+
+    if failed:
+        raise ValueError(
+            f"Unable to link job(s) (not found or not accessible): {failed}"
+        )
 
 
 @transaction.atomic

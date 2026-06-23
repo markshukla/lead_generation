@@ -133,6 +133,13 @@ class InterviewsApiTests(APITestCase):
         self.assertEqual(listing.data["data"]["results"][0]["id"], qna.pk)
 
     def test_screening_overview_returns_best_match_candidates_and_qna(self):
+        CandidateJobCorelation.objects.create(
+            candidate=self.candidate,
+            job_description=self.job,
+            lead=self.lead,
+            stage=CandidateJobStage.MATCHED,
+            source=CandidateJobLinkSource.MANUAL,
+        )
         qna = InterviewQnA.objects.create(
             candidate=self.candidate,
             job=self.job,

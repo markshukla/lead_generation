@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo, type ReactNode } from 'react';
 import { X, Upload, Eye, Trash2, Plus, Loader2, FileText, FileEdit, ChevronLeft, ExternalLink } from 'lucide-react';
 import {
     candidateService,
@@ -26,11 +26,15 @@ import {
 import { cn } from '@/lib/utils';
 import { CANDIDATE_STATUS_OPTIONS } from '@/modules/candidates/candidateStatus';
 import { jobsService, type Job } from '@/modules/jobs/services/jobsService';
-import { leadsService, type LeadListItem } from '@/modules/leads/services/leadsService';
 import {
     BulkJobLinkSelectors,
-    type JobLinkLeadOption,
 } from '@/modules/candidates/bulk/BulkJobLinkSelectors';
+import {
+    MultiJobLinkSelectors,
+    createEmptyJobLinkRow,
+    type JobLinkRow,
+} from '@/modules/candidates/components/MultiJobLinkSelectors';
+import { buildLeadOptionsFromJobs, jobsForLeadId, mergeJobsByLead } from '@/modules/candidates/jobLinkUtils';
 import { useResumeUploadLimits } from '@/hooks/useResumeUploadLimits';
 import { validateResumeFileSize } from '@/modules/candidates/utils/resumeUploadValidation';
 import type { ResumeUploadLimits } from '@/services/uploadConfigService';
@@ -63,6 +67,30 @@ const DOC_ACTION_PREVIEW =
     'inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md border border-gray-200 text-gray-700 bg-white hover:bg-gray-50 transition disabled:opacity-40 disabled:pointer-events-none';
 const DOC_ACTION_REMOVE =
     'inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 text-red-600 bg-white hover:bg-red-50 transition';
+
+function collectJobLinkIds(rows: JobLinkRow[]): number[] {
+    const ids: number[] = [];
+    const seen = new Set<number>();
+    for (const row of rows) {
+        if (row.jobId === '') continue;
+        const id = Number(row.jobId);
+        if (!Number.isFinite(id) || seen.has(id)) continue;
+        seen.add(id);
+        ids.push(id);
+    }
+    return ids;
+}
+
+function buildJobLinkPayload(
+    rows: JobLinkRow[],
+    options: { isEdit: boolean; shouldSyncLinks: boolean },
+): Pick<CreateCandidatePayload, 'job_description_ids'> | Record<string, never> {
+    if (!options.shouldSyncLinks) return {};
+    const ids = collectJobLinkIds(rows);
+    if (ids.length > 0) return { job_description_ids: ids };
+    if (options.isEdit) return { job_description_ids: [] };
+    return {};
+}
 
 function isAcceptedResumeFile(file: File): boolean {
     const name = file.name.toLowerCase();
@@ -532,12 +560,22 @@ function resolveResumeAutofillBanners(result: ResumeAutofillResult): { info: str
     return { info: buildResumeAutofillInfo(result), error: null };
 }
 
-function buildResumeAutofillInfo(result: ResumeAutofillResult): string {
-    const diagnostics = result.diagnostics;
-    if (diagnostics?.user_message?.trim()) {
-        return diagnostics.user_message.trim();
+function buildResumeAutofillInfo(result: ResumeAutofillResult): string | null {
+    const fieldCount = Object.keys(result.fields || {}).length;
+    if (fieldCount > 0) {
+        return null;
     }
 
+    const diagnostics = result.diagnostics;
+    const userMessage = diagnostics?.user_message?.trim() ?? '';
+    if (userMessage && !/partial parse completed|review missing fields/i.test(userMessage)) {
+        return userMessage;
+    }
+
+    const rawWarnings = result.warnings ?? [];
+    const displayWarnings = SHOW_AI_ASSISTANCE_BANNER_LINE
+        ? rawWarnings
+        : rawWarnings.filter((w) => w !== RESUME_WARNING_AI_ASSISTANCE_USED);
     const sourceParts: string[] = [];
     if (result.source?.ai) sourceParts.push('AI-assisted');
     if (result.source?.ai_attempted && !result.source?.ai) sourceParts.push('AI attempted');
@@ -547,23 +585,6 @@ function buildResumeAutofillInfo(result: ResumeAutofillResult): string {
         typeof result.confidence === 'number'
             ? ` Confidence: ${diagnostics?.confidence_percent ?? Math.round(result.confidence * 100)}%.`
             : '';
-
-    const rawWarnings = result.warnings ?? [];
-    const displayWarnings = SHOW_AI_ASSISTANCE_BANNER_LINE
-        ? rawWarnings
-        : rawWarnings.filter((w) => w !== RESUME_WARNING_AI_ASSISTANCE_USED);
-    const actionableWarnings = displayWarnings.filter((w) => !isNonBlockingAiWarning(w, result));
-    const fieldCount = Object.keys(result.fields || {}).length;
-
-    if (fieldCount > 0) {
-        if (actionableWarnings.length > 0) {
-            return `${actionableWarnings[0]} (${sourceLabel}).${confidenceLabel}`;
-        }
-        if (diagnostics?.summary?.trim()) {
-            return `${diagnostics.summary.trim()}${confidenceLabel}`;
-        }
-        return `Resume parsed. Review the suggested details before saving.${confidenceLabel}`;
-    }
 
     if (displayWarnings.length > 0) {
         return `${displayWarnings[0]} (${sourceLabel}).${confidenceLabel}`;
@@ -663,15 +684,20 @@ export function AddCandidateModal({
     const [bulkLinkLeadId, setBulkLinkLeadId] = useState<number | ''>('');
     const [bulkLinkJobId, setBulkLinkJobId] = useState<number | ''>('');
 
-    /** Manual add/edit: optional link to a job posting */
-    const [manualLinkLeads, setManualLinkLeads] = useState<JobLinkLeadOption[]>([]);
-    const [manualLinkLeadsLoading, setManualLinkLeadsLoading] = useState(false);
-    const [manualLinkLeadsError, setManualLinkLeadsError] = useState<string | null>(null);
-    const [manualJobs, setManualJobs] = useState<Job[]>([]);
-    const [manualJobsLoading, setManualJobsLoading] = useState(false);
-    const [manualJobsError, setManualJobsError] = useState<string | null>(null);
-    const [manualLeadId, setManualLeadId] = useState<number | ''>('');
-    const [manualJobId, setManualJobId] = useState<number | ''>('');
+    /** Manual add/edit: job postings available for linking (jobs-first, not all CRM leads). */
+    const [linkableJobs, setLinkableJobs] = useState<Job[]>([]);
+    const [linkableJobsLoading, setLinkableJobsLoading] = useState(false);
+    const [linkableJobsError, setLinkableJobsError] = useState<string | null>(null);
+    const [jobLinkRows, setJobLinkRows] = useState<JobLinkRow[]>(() => [createEmptyJobLinkRow()]);
+    const [detailLinksLoadState, setDetailLinksLoadState] = useState<'idle' | 'loading' | 'loaded' | 'error'>('idle');
+    const jobLinksTouchedRef = useRef(false);
+    const pendingLeadJobFetchRef = useRef<Set<number>>(new Set());
+    const linkableLeadOptions = useMemo(() => buildLeadOptionsFromJobs(linkableJobs), [linkableJobs]);
+
+    const handleJobLinkRowsChange = useCallback((rows: JobLinkRow[]) => {
+        jobLinksTouchedRef.current = true;
+        setJobLinkRows(rows);
+    }, []);
 
     const dismissResumePreview = useCallback(() => {
         resumePreviewGenerationRef.current += 1;
@@ -810,12 +836,14 @@ export function AddCandidateModal({
             resumeAutofilledFieldsRef.current = {};
             resumeUserEditedFieldsRef.current = new Set();
             setErrors({});
-            setManualLeadId('');
-            setManualJobId('');
+            setJobLinkRows([createEmptyJobLinkRow()]);
+            setDetailLinksLoadState('idle');
+            jobLinksTouchedRef.current = false;
         }
 
         if (!initialData?.id) {
             setLoadingDetail(false);
+            setDetailLinksLoadState('idle');
             return;
         }
 
@@ -826,6 +854,7 @@ export function AddCandidateModal({
 
         let cancelled = false;
         setLoadingDetail(true);
+        setDetailLinksLoadState('loading');
 
         (async () => {
             try {
@@ -834,11 +863,32 @@ export function AddCandidateModal({
                     const baseline = buildCandidateForm(c);
                     setForm(baseline);
                     setResumeAutofillBaseForm(baseline);
+                    const postings = c.linked_job_postings ?? [];
+                    if (postings.length > 0) {
+                        setJobLinkRows(
+                            postings.map((posting) => ({
+                                id: crypto.randomUUID(),
+                                leadId: posting.lead_id,
+                                jobId: posting.job_description_id,
+                                readOnly: posting.is_linkable === false,
+                                companyLabel: posting.company_name,
+                                jobTitleLabel: posting.job_title,
+                                status: posting.status,
+                                isArchived: posting.is_archived,
+                            })),
+                        );
+                    } else {
+                        setJobLinkRows([createEmptyJobLinkRow()]);
+                    }
+                    jobLinksTouchedRef.current = false;
+                    setDetailLinksLoadState('loaded');
                     detailFetchCompletedRef.current = sessionKey;
                 }
             } catch {
-                /* Keep lightweight row data if detail fetch fails */
-                if (!cancelled) detailFetchCompletedRef.current = sessionKey;
+                if (!cancelled) {
+                    setDetailLinksLoadState('error');
+                    detailFetchCompletedRef.current = null;
+                }
             } finally {
                 if (!cancelled) setLoadingDetail(false);
             }
@@ -854,36 +904,20 @@ export function AddCandidateModal({
     useEffect(() => {
         if (isBulkImport) return;
         const controller = new AbortController();
-        setManualLinkLeadsLoading(true);
-        setManualLinkLeadsError(null);
+        setLinkableJobsLoading(true);
+        setLinkableJobsError(null);
         void (async () => {
             try {
-                const response = await leadsService.getLeads();
-                let rows: LeadListItem[] = [];
-                if (Array.isArray(response)) {
-                    rows = response;
-                } else if (response && typeof response === 'object' && Array.isArray(response.results)) {
-                    rows = response.results;
-                }
-                const options: JobLinkLeadOption[] = rows
-                    .filter((row) => row.id != null)
-                    .map((row) => ({
-                        id: row.id,
-                        label:
-                            row.company_name?.trim() ||
-                            `${row.first_name || ''} ${row.last_name || ''}`.trim() ||
-                            `Client #${row.id}`,
-                    }))
-                    .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }));
+                const jobs = await jobsService.listForLinking({ signal: controller.signal });
                 if (controller.signal.aborted) return;
-                setManualLinkLeads(options);
-                setManualLinkLeadsError(null);
+                setLinkableJobs(jobs);
+                setLinkableJobsError(null);
             } catch (e) {
                 if (controller.signal.aborted || isAbortError(e)) return;
-                setManualLinkLeads([]);
-                setManualLinkLeadsError(getApiError(e));
+                setLinkableJobs([]);
+                setLinkableJobsError(getApiError(e) || 'Failed to load job postings.');
             } finally {
-                if (!controller.signal.aborted) setManualLinkLeadsLoading(false);
+                if (!controller.signal.aborted) setLinkableJobsLoading(false);
             }
         })();
         return () => {
@@ -891,42 +925,41 @@ export function AddCandidateModal({
         };
     }, [isBulkImport]);
 
+    /** If a selected client is missing from the cached job list, fetch that client's postings. */
     useEffect(() => {
-        if (isBulkImport || manualLeadId === '') {
-            setManualJobs([]);
-            setManualJobsError(null);
-            setManualJobsLoading(false);
-            return;
+        if (isBulkImport) return;
+        const leadIds = [
+            ...new Set(
+                jobLinkRows
+                    .filter((row) => !row.readOnly)
+                    .map((row) => row.leadId)
+                    .filter((id): id is number => id !== ''),
+            ),
+        ];
+        for (const leadId of leadIds) {
+            if (jobsForLeadId(linkableJobs, leadId).length > 0) continue;
+            if (pendingLeadJobFetchRef.current.has(leadId)) continue;
+            pendingLeadJobFetchRef.current.add(leadId);
+            const controller = new AbortController();
+            void (async () => {
+                try {
+                    const res = await jobsService.getJobs(
+                        { lead_id: leadId, size: 100, status: 'open' },
+                        { signal: controller.signal, timeout: 60_000 },
+                    );
+                    if (controller.signal.aborted) return;
+                    const batch = res.results ?? [];
+                    if (batch.length > 0) {
+                        setLinkableJobs((prev) => mergeJobsByLead(prev, batch));
+                    }
+                } catch (e) {
+                    if (controller.signal.aborted || isAbortError(e)) return;
+                } finally {
+                    pendingLeadJobFetchRef.current.delete(leadId);
+                }
+            })();
         }
-        const controller = new AbortController();
-        setManualJobs([]);
-        setManualJobsLoading(true);
-        setManualJobsError(null);
-        void (async () => {
-            try {
-                const res = await jobsService.getJobs(
-                    { lead_id: manualLeadId, size: 100 },
-                    { signal: controller.signal, timeout: 60_000 },
-                );
-                const batch = res.results ?? [];
-                if (controller.signal.aborted) return;
-                setManualJobs(batch);
-                setManualJobsError(null);
-                setManualJobId((prev) =>
-                    prev !== '' && batch.some((j) => j.id === prev) ? prev : '',
-                );
-            } catch (e) {
-                if (controller.signal.aborted || isAbortError(e)) return;
-                setManualJobs([]);
-                setManualJobsError(getApiError(e));
-            } finally {
-                if (!controller.signal.aborted) setManualJobsLoading(false);
-            }
-        })();
-        return () => {
-            controller.abort();
-        };
-    }, [isBulkImport, manualLeadId]);
+    }, [isBulkImport, jobLinkRows, linkableJobs]);
 
     useEffect(() => {
         if (!bulkContext) return;
@@ -1243,6 +1276,15 @@ export function AddCandidateModal({
             setErrors(errs as Record<string, string>);
             return;
         }
+        if (!bulkContext) {
+            const incompleteJobRow = jobLinkRows.some((row) => row.leadId !== '' && row.jobId === '');
+            if (incompleteJobRow) {
+                setErrors({
+                    job_description_ids: 'Select a job title for each company, or clear the company field.',
+                });
+                return;
+            }
+        }
         if (bulkContext) {
             const em = form.primary_email.trim().toLowerCase();
             if (em && bulkContext.priorVerifiedLowerEmails.includes(em)) {
@@ -1276,7 +1318,20 @@ export function AddCandidateModal({
             return;
         }
         if (parsingResume) return;
+        const isEdit = Boolean(initialData?.id);
+        if (isEdit && detailLinksLoadState === 'error') {
+            setErrors({
+                job_description_ids: 'Could not load existing job links. Close and reopen this candidate, then try again.',
+            });
+            return;
+        }
         setSubmitting(true);
+        const shouldSyncJobLinks =
+            !isEdit || (detailLinksLoadState === 'loaded' && jobLinksTouchedRef.current);
+        const manualJobLink = buildJobLinkPayload(jobLinkRows, {
+            isEdit,
+            shouldSyncLinks: shouldSyncJobLinks,
+        });
         const uploadStarted = Date.now();
         flowDiagnosticsRef.current = {
             ...flowDiagnosticsRef.current,
@@ -1297,10 +1352,6 @@ export function AddCandidateModal({
                           clearOfferLetter: stripExistingOfferLetter && !offerLetterFile,
                       }
                     : undefined;
-            const manualJobLink =
-                manualJobId !== '' && !Number.isNaN(Number(manualJobId))
-                    ? { job_description_id: Number(manualJobId) }
-                    : {};
             if (initialData && initialData.id) {
                 const updated = await candidateService.updateCandidate(
                     initialData.id,
@@ -1327,11 +1378,6 @@ export function AddCandidateModal({
             const createdId = (err as CandidateCreateUploadError)?.createdCandidateId;
             if (createdId) {
                 setCreatedCandidateRetryId(createdId);
-                if (SHOW_RESUME_FLOW_DIAGNOSTICS) {
-                    console.warn('Candidate was created but document upload failed; retry will update existing candidate.', {
-                        candidateId: createdId,
-                    });
-                }
             }
             flowDiagnosticsRef.current = {
                 ...flowDiagnosticsRef.current,
@@ -1341,8 +1387,14 @@ export function AddCandidateModal({
             const apiErrs: Record<string, string> = extractValidationFieldErrors(data);
             if (Object.keys(apiErrs).length === 0) {
                 apiErrs.general = createdId
-                    ? 'Candidate was created, but document upload failed. Fix the issue and retry to update the same candidate.'
+                    ? manualJobLink.job_description_ids?.length
+                        ? 'Candidate was saved, but linking to the selected job(s) failed. Fix the issue and save again.'
+                        : 'Candidate was created, but document upload failed. Fix the issue and retry to update the same candidate.'
                     : getApiError(err) || 'Failed to save candidate.';
+            }
+            if (manualJobLink.job_description_ids?.length && createdId && !apiErrs.job_description_ids) {
+                apiErrs.job_description_ids =
+                    apiErrs.general || 'Could not link to the selected job(s). Save again to retry.';
             }
             setErrors(apiErrs);
         } finally {
@@ -1439,48 +1491,23 @@ export function AddCandidateModal({
                                 <div className="mt-3 space-y-1 border-t border-gray-100 pt-3">
                                     <p className="text-[11px] font-semibold text-gray-800">Company and job (optional)</p>
                                     <p className="text-[11px] text-gray-500">
-                                        Link this candidate to a job posting when you save.
+                                        Link this candidate to one or more job postings when you save.
                                     </p>
-                                    <BulkJobLinkSelectors
-                                        compact
-                                        leads={manualLinkLeads}
-                                        jobs={manualJobs}
-                                        leadId={manualLeadId}
-                                        jobDescriptionId={manualJobId}
-                                        onLeadChange={setManualLeadId}
-                                        onJobChange={setManualJobId}
-                                        disabled={
-                                            submitting ||
-                                            parsingResume ||
-                                            manualLinkLeadsLoading ||
-                                            manualJobsLoading
-                                        }
+                                    <MultiJobLinkSelectors
+                                        rows={jobLinkRows}
+                                        onChange={handleJobLinkRowsChange}
+                                        jobs={linkableJobs}
+                                        leads={linkableLeadOptions}
+                                        jobsLoading={linkableJobsLoading}
+                                        jobsError={linkableJobsError}
+                                        disabled={submitting || parsingResume}
+                                        error={errors.job_description_ids || errors.general}
                                     />
-                                    {manualLinkLeadsLoading && (
-                                        <p className="text-xs text-gray-500">Loading companies…</p>
-                                    )}
-                                    {manualLinkLeadsError && (
-                                        <p className="text-xs text-red-600">{manualLinkLeadsError}</p>
-                                    )}
-                                    {!manualLinkLeadsLoading &&
-                                        manualLinkLeads.length === 0 &&
-                                        !manualLinkLeadsError && (
+                                    {!linkableJobsLoading &&
+                                        linkableLeadOptions.length === 0 &&
+                                        !linkableJobsError && (
                                         <p className="text-xs text-amber-700">
-                                            No clients found — add a client under Clients first, or save without linking.
-                                        </p>
-                                    )}
-                                    {manualJobsLoading && manualLeadId !== '' && (
-                                        <p className="text-xs text-gray-500">Loading job postings…</p>
-                                    )}
-                                    {manualJobsError && (
-                                        <p className="text-xs text-red-600">{manualJobsError}</p>
-                                    )}
-                                    {manualLeadId !== '' &&
-                                        !manualJobsLoading &&
-                                        manualJobs.length === 0 &&
-                                        !manualJobsError && (
-                                        <p className="text-xs text-amber-700">
-                                            No job postings for this client — you can still save without a link.
+                                            No job postings yet — create a job under Jobs, then link it here.
                                         </p>
                                     )}
                                 </div>

@@ -140,7 +140,8 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
     def perform_create(self, serializer):
         with transaction.atomic():
             payload = dict(serializer.validated_data)
-            jd_id = payload.pop("job_description_id", None)
+            job_ids = payload.pop("job_description_ids", None)
+            payload.pop("job_description_id", None)
             link_src = candidate_service.infer_job_link_source_for_write(
                 bulk_import_state=payload.get("bulk_import_state"),
             )
@@ -148,23 +149,25 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
                 validated_data=payload,
                 owner=self.request.user,
             )
-            if jd_id is not None:
-                link = candidate_service.link_candidate_to_job_description(
-                    user=self.request.user,
-                    candidate=serializer.instance,
-                    job_description_id=jd_id,
-                    company_id=self.request.headers.get("X-Company-Id"),
-                    link_source=link_src,
-                )
-                if not link:
-                    raise DRFValidationError(
-                        {"job_description_id": "Unable to link job (not found or not accessible)."}
+            if job_ids is not None:
+                try:
+                    candidate_service.sync_recruiter_job_links(
+                        user=self.request.user,
+                        candidate=serializer.instance,
+                        job_description_ids=job_ids,
+                        company_id=self.request.headers.get("X-Company-Id"),
+                        link_source=link_src,
                     )
+                except ValueError as exc:
+                    raise DRFValidationError(
+                        {"job_description_ids": str(exc)}
+                    ) from exc
 
     def perform_update(self, serializer):
         with transaction.atomic():
             payload = dict(serializer.validated_data)
-            jd_id = payload.pop("job_description_id", None)
+            job_ids = payload.pop("job_description_ids", None)
+            payload.pop("job_description_id", None)
             inst = serializer.instance
             bulk_state = payload.get("bulk_import_state")
             if bulk_state is None:
@@ -176,18 +179,19 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
                 user=self.request.user,
                 company_id=self.request.headers.get("X-Company-Id"),
             )
-            if jd_id is not None:
-                link = candidate_service.link_candidate_to_job_description(
-                    user=self.request.user,
-                    candidate=serializer.instance,
-                    job_description_id=jd_id,
-                    company_id=self.request.headers.get("X-Company-Id"),
-                    link_source=link_src,
-                )
-                if not link:
-                    raise DRFValidationError(
-                        {"job_description_id": "Unable to link job (not found or not accessible)."}
+            if job_ids is not None:
+                try:
+                    candidate_service.sync_recruiter_job_links(
+                        user=self.request.user,
+                        candidate=serializer.instance,
+                        job_description_ids=job_ids,
+                        company_id=self.request.headers.get("X-Company-Id"),
+                        link_source=link_src,
                     )
+                except ValueError as exc:
+                    raise DRFValidationError(
+                        {"job_description_ids": str(exc)}
+                    ) from exc
 
     # ------------------------------------------------------------------
     # Extra actions

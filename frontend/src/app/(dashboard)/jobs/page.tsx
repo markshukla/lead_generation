@@ -30,6 +30,8 @@ import { jobCompanyKey, isJobArchived, areAllJobsArchived } from '@/modules/jobs
 import { useJobsArchiveActions } from '@/modules/jobs/hooks/useJobsArchive';
 import { jobsService, Job, CreateJobPayload, type JobOwner, type JobWritablePayload } from '@/modules/jobs/services/jobsService';
 import { JobBestMatchesModal } from '@/modules/jobs/components/JobBestMatchesModal';
+import { RelatedJobOpeningsModal } from '@/modules/jobs/components/RelatedJobOpeningsModal';
+import { getRelatedJobOpenings } from '@/modules/jobs/jobOpeningsUtils';
 import { companiesService } from '@/modules/companies/services/companiesService';
 import { leadsService } from '@/modules/leads/services/leadsService';
 import { useProfile } from '@/hooks/useProfile';
@@ -1449,6 +1451,10 @@ function JobsPageInner() {
     const [bestMatchCounts, setBestMatchCounts] = useState<Record<number, number>>({});
     const [bestMatchCountsLoading, setBestMatchCountsLoading] = useState(false);
     const [bestMatchesModalJob, setBestMatchesModalJob] = useState<Job | null>(null);
+    const [relatedOpeningsModal, setRelatedOpeningsModal] = useState<{
+        anchor: Job;
+        openings: Job[];
+    } | null>(null);
     const [tableGroupBy, setTableGroupBy] = useState<JobsTableGroupBy>('company');
     const [showArchived, setShowArchived] = useState(false);
     const [archiveConfirm, setArchiveConfirm] = useState<JobsArchiveConfirmState | null>(null);
@@ -1585,6 +1591,23 @@ function JobsPageInner() {
             .catch(() => setBestMatchCounts({}))
             .finally(() => setBestMatchCountsLoading(false));
     }, [jobs]);
+
+    const handleShortListCountClick = useCallback(
+        (job: Job) => {
+            const related = getRelatedJobOpenings(job, visibleJobs);
+            if (related.length <= 1) {
+                setBestMatchesModalJob(job);
+                return;
+            }
+            setRelatedOpeningsModal({ anchor: job, openings: related });
+        },
+        [visibleJobs],
+    );
+
+    const openBestMatchesFromRelated = useCallback((job: Job) => {
+        setRelatedOpeningsModal(null);
+        setBestMatchesModalJob(job);
+    }, []);
 
     const toggleCompany = (company: string) => {
         setExpandedCompanies((prev) => {
@@ -2133,26 +2156,30 @@ function JobsPageInner() {
         );
     };
 
+    const renderShortListCountCell = (job: Job, className = 'px-4 py-2') => (
+        <td className={className}>
+            {bestMatchCountsLoading ? (
+                <Loader2
+                    className="h-4 w-4 animate-spin text-purple-600"
+                    aria-label="Loading short listed count"
+                />
+            ) : (
+                <button
+                    type="button"
+                    onClick={() => handleShortListCountClick(job)}
+                    className="rounded-md px-1.5 py-0.5 text-base font-bold tabular-nums text-purple-700 hover:bg-purple-50 hover:underline focus:outline-none focus:ring-2 focus:ring-purple-400"
+                    title="View related openings and short listed candidates"
+                >
+                    {bestMatchCounts[job.id] ?? 0}
+                </button>
+            )}
+        </td>
+    );
+
     const renderJobDataRow = (job: Job, titleCellClassName: string, showCompanyNameInTitleColumn: boolean) => (
         <tr key={job.id} className="group border-b border-gray-100 bg-gray-50/30 hover:bg-gray-50/50">
             <td className="px-4 py-2" />
-            <td className="px-4 py-2">
-                {bestMatchCountsLoading ? (
-                    <Loader2
-                        className="h-4 w-4 animate-spin text-purple-600"
-                        aria-label="Loading short listed count"
-                    />
-                ) : (
-                    <button
-                        type="button"
-                        onClick={() => setBestMatchesModalJob(job)}
-                        className="rounded-md px-1.5 py-0.5 text-sm font-semibold tabular-nums text-purple-700 hover:bg-purple-50 hover:underline focus:outline-none focus:ring-2 focus:ring-purple-400"
-                        title="Candidates in your pool matching this job (short listed)"
-                    >
-                        {bestMatchCounts[job.id] ?? 0}
-                    </button>
-                )}
-            </td>
+            {renderShortListCountCell(job)}
             <td
                 className={titleCellClassName}
                 onDoubleClick={(e) => {
@@ -2499,9 +2526,6 @@ function JobsPageInner() {
                                     const firstJob = companyJobs[0];
                                     const isCompanyExpanded = expandedCompanies.has(companyName);
                                     const openingsCount = companyJobs.length;
-                                    const titleEntries = Object.entries(
-                                        groupedByCompanyAndTitle[companyName] ?? {},
-                                    ).sort(([a], [b]) => a.localeCompare(b));
 
                                     return (
                                         <React.Fragment key={`company-${companyName}`}>
@@ -2564,72 +2588,21 @@ function JobsPageInner() {
                                                 )}
                                             </tr>
                                             {isCompanyExpanded &&
-                                                titleEntries.map(([title, titleJobs]) => {
-                                                    const ctKey = jobTitleCompositeKey(companyName, title);
-                                                    const isTitleExpanded = expandedJobTitles.has(ctKey);
-                                                    const tf = titleJobs[0];
-                                                    const tc = titleJobs.length;
-                                                    return (
-                                                        <React.Fragment key={ctKey}>
-                                                            <tr className="group border-b border-gray-100 bg-gray-50/40 hover:bg-gray-50/60 transition-colors">
-                                                                <td className="px-4 py-2.5 pl-6">
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => toggleJobTitleGroup(companyName, title)}
-                                                                        className="p-1 rounded text-gray-400 hover:text-gray-600 hover:bg-gray-100"
-                                                                        aria-label={isTitleExpanded ? 'Collapse' : 'Expand'}
-                                                                    >
-                                                                        {isTitleExpanded ? (
-                                                                            <ChevronDown className="h-4 w-4" />
-                                                                        ) : (
-                                                                            <ChevronRight className="h-4 w-4" />
-                                                                        )}
-                                                                    </button>
-                                                                </td>
-                                                                <td className="px-4 py-2.5 text-sm text-gray-400">—</td>
-                                                                <td className="px-4 py-2.5 pl-6">
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => toggleJobTitleGroup(companyName, title)}
-                                                                        className="text-left w-full hover:opacity-80 transition-opacity"
-                                                                    >
-                                                                        <span className="text-sm font-medium text-gray-800">
-                                                                            {title}{' '}
-                                                                            <span className="font-normal text-gray-500">
-                                                                                ({tc} opening{tc !== 1 ? 's' : ''})
-                                                                            </span>
-                                                                        </span>
-                                                                    </button>
-                                                                </td>
-                                                                <td className="px-4 py-2.5 text-sm text-gray-500">—</td>
-                                                                <td className="px-4 py-2.5 text-sm text-gray-500">{tf.job_location ?? '—'}</td>
-                                                                <td className="px-4 py-2.5 text-sm whitespace-nowrap text-gray-700 tabular-nums">
-                                                                    {formatSalaryAmount(tf.salary_min, tf.salary_currency)}
-                                                                </td>
-                                                                <td className="px-4 py-2.5 text-sm whitespace-nowrap text-gray-700 tabular-nums">
-                                                                    {formatSalaryAmount(tf.salary_max, tf.salary_currency)}
-                                                                </td>
-                                                                <td className="px-4 py-2.5 text-sm whitespace-nowrap text-gray-700 tabular-nums">
-                                                                    {formatJobExperienceYears(tf)}
-                                                                </td>
-                                                                <td className="px-4 py-2.5 text-sm text-gray-500">{formatJobType(tf.job_type)}</td>
-                                                                <td className="px-4 py-2.5 text-sm text-gray-500">{formatJobStatus(tf.status)}</td>
-                                                                <td className="px-4 py-2.5 text-sm text-gray-500">{formatDate(tf.created_at)}</td>
-                                                                <td className="px-4 py-2.5 text-sm text-gray-500">{formatJobOwner(tf)}</td>
-                                                                <td className="px-4 py-2.5 text-sm text-gray-400">—</td>
-                                                                {renderTitleGroupActionCell(
-                                                                    titleJobs,
-                                                                    tf,
-                                                                    'bg-gray-50/40 group-hover:bg-gray-50/60',
-                                                                )}
-                                                            </tr>
-                                                            {isTitleExpanded &&
-                                                                titleJobs.map((job) =>
-                                                                    renderJobDataRow(job, 'px-4 py-2 pl-10', false),
-                                                                )}
-                                                        </React.Fragment>
-                                                    );
-                                                })}
+                                                [...companyJobs]
+                                                    .sort((a, b) =>
+                                                        (
+                                                            a.client_job_designation ??
+                                                            a.industry_designation ??
+                                                            ''
+                                                        ).localeCompare(
+                                                            b.client_job_designation ??
+                                                                b.industry_designation ??
+                                                                '',
+                                                        ),
+                                                    )
+                                                    .map((job) =>
+                                                        renderJobDataRow(job, 'px-4 py-2 pl-8', false),
+                                                    )}
                                         </React.Fragment>
                                     );
                                 })
@@ -2820,6 +2793,25 @@ function JobsPageInner() {
                     }}
                 />
             ) : null}
+
+            <RelatedJobOpeningsModal
+                open={relatedOpeningsModal !== null}
+                onClose={() => setRelatedOpeningsModal(null)}
+                companyName={
+                    relatedOpeningsModal?.anchor.lead?.company_name ??
+                    jobCompanyKey(relatedOpeningsModal?.anchor ?? ({} as Job)) ??
+                    '—'
+                }
+                jobTitle={
+                    relatedOpeningsModal?.anchor.client_job_designation ??
+                    relatedOpeningsModal?.anchor.industry_designation ??
+                    '—'
+                }
+                openings={relatedOpeningsModal?.openings ?? []}
+                bestMatchCounts={bestMatchCounts}
+                countsLoading={bestMatchCountsLoading}
+                onOpenShortListed={openBestMatchesFromRelated}
+            />
 
             <JobBestMatchesModal
                 key={bestMatchesModalJob?.id ?? 'closed'}
