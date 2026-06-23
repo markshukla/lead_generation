@@ -31,6 +31,7 @@ import {
 } from '@/modules/candidates/bulk/BulkJobLinkSelectors';
 import {
     MultiJobLinkSelectors,
+    createJobLinkRowId,
     createEmptyJobLinkRow,
     type JobLinkRow,
 } from '@/modules/candidates/components/MultiJobLinkSelectors';
@@ -867,7 +868,7 @@ export function AddCandidateModal({
                     if (postings.length > 0) {
                         setJobLinkRows(
                             postings.map((posting) => ({
-                                id: crypto.randomUUID(),
+                                id: createJobLinkRowId(),
                                 leadId: posting.lead_id,
                                 jobId: posting.job_description_id,
                                 readOnly: posting.is_linkable === false,

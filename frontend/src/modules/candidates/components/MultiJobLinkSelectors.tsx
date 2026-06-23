@@ -23,7 +23,14 @@ export type JobLinkRow = {
     isArchived?: boolean;
 };
 
-export function createEmptyJobLinkRow(id = crypto.randomUUID()): JobLinkRow {
+export function createJobLinkRowId(): string {
+    if (typeof globalThis !== 'undefined' && globalThis.crypto?.randomUUID) {
+        return globalThis.crypto.randomUUID();
+    }
+    return `job-link-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function createEmptyJobLinkRow(id = createJobLinkRowId()): JobLinkRow {
     return { id, leadId: '', jobId: '' };
 }
 
