@@ -124,7 +124,7 @@ class InterviewsApiTests(APITestCase):
         self.assertEqual(update.data["data"]["candidate_answer"][0]["answer"], "30 days.")
 
         self.candidate.refresh_from_db()
-        self.assertEqual(self.candidate.status, CandidateStatus.INTERVIEWING)
+        self.assertEqual(self.candidate.status, CandidateStatus.INTERVIEW_L1)
 
         listing = self.client.get(f"/interviews/qna/?job={self.job.pk}")
         self.assertEqual(listing.status_code, status.HTTP_200_OK)

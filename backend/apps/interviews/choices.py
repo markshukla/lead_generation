@@ -19,7 +19,8 @@ class InterviewStatus(models.TextChoices):
 class InterviewStage(models.TextChoices):
     MATCHED = "matched", "Matched"
     SHORTLISTED = "shortlisted", "Shortlisted"
-    INTERVIEWING = "interviewing", "Interviewing"
+    INTERVIEW_L1 = "interview_l1", "Interview L1"
+    INTERVIEW_L2 = "interview_l2", "Interview L2"
     OFFER = "offer", "Offer"
     HIRED = "hired", "Hired"
     REJECTED = "rejected", "Rejected"

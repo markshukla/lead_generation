@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { X, Loader2, ChevronDown, ChevronLeft, ChevronRight, Plus, Share2, Trash2, Check, FileText, FileEdit, Info, UserMinus } from 'lucide-react';
+import { X, Loader2, ChevronDown, ChevronLeft, ChevronRight, Plus, Share2, Trash2, Check, FileText, FileEdit, Info, UserMinus, Mail, Send } from 'lucide-react';
 import {
     candidateService,
     type Candidate,
@@ -35,6 +35,7 @@ import {
 import { BestMatchNotesCell } from '@/modules/jobs/components/BestMatchNotesCell';
 import { candidateKeys, invalidateCandidatePipelineCaches } from '@/modules/candidates/queryKeys';
 import { PHONE_EXAMPLE_PLACEHOLDER } from '@/modules/candidates/validation/candidateValidation';
+import { WhatsAppBrandIcon } from '@/brand';
 import { toast } from 'sonner';
 
 const PAGE_SIZE = 10;
@@ -586,6 +587,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
     const [selectingAllMatches, setSelectingAllMatches] = useState(false);
     const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+    const [sendMenuOpen, setSendMenuOpen] = useState(false);
     const [expandedCandidateId, setExpandedCandidateId] = useState<number | null>(null);
     const [expandedDetailTab, setExpandedDetailTab] = useState<ExpandedDetailTab>('screening');
     const [draftsByCandidate, setDraftsByCandidate] = useState<Record<number, ScreeningOverviewRow>>({});
@@ -610,6 +612,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     } | null>(null);
     const headerCheckboxRef = useRef<HTMLInputElement>(null);
     const selectedCandidateLabelsRef = useRef<Map<number, string>>(new Map());
+    const sendMenuRef = useRef<HTMLDivElement>(null);
     const queryClient = useQueryClient();
     const patchCandidate = usePatchCandidate();
     const [inlineEditingCell, setInlineEditingCell] = useState<{
@@ -676,6 +679,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
             setPage(1);
             setSelectingAllMatches(false);
             setShareFeedback(null);
+            setSendMenuOpen(false);
             setSelectAllError('');
             setExpandedCandidateId(null);
             setExpandedDetailTab('screening');
@@ -988,7 +992,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         event.preventDefault();
         const dx = event.clientX - active.startPointer.x;
         const dy = event.clientY - active.startPointer.y;
-        let next = { ...active.startRect };
+        const next = { ...active.startRect };
 
         if (active.handle.includes('right')) {
             next.width = active.startRect.width + dx;
@@ -1346,6 +1350,32 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         return () => window.clearTimeout(t);
     }, [shareFeedback]);
 
+    useEffect(() => {
+        if (!sendMenuOpen) return;
+        const onPointerDown = (event: MouseEvent) => {
+            if (!sendMenuRef.current?.contains(event.target as Node)) {
+                setSendMenuOpen(false);
+            }
+        };
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                setSendMenuOpen(false);
+            }
+        };
+        document.addEventListener('mousedown', onPointerDown);
+        window.addEventListener('keydown', onKeyDown);
+        return () => {
+            document.removeEventListener('mousedown', onPointerDown);
+            window.removeEventListener('keydown', onKeyDown);
+        };
+    }, [sendMenuOpen]);
+
+    useEffect(() => {
+        if (selectedIds.size === 0 && sendMenuOpen) {
+            setSendMenuOpen(false);
+        }
+    }, [selectedIds, sendMenuOpen]);
+
     const shareSelected = useCallback(async () => {
         if (!job || selectedIds.size === 0) return;
         const roleTitle = job.client_job_designation ?? job.industry_designation ?? 'Role';
@@ -1375,6 +1405,11 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
             setShareFeedback('Could not copy — try again or share manually.');
         }
     }, [job, selectedIds]);
+
+    const openSendPlaceholder = useCallback((channel: 'Email' | 'WhatsApp') => {
+        setSendMenuOpen(false);
+        toast(`${channel} send functionality will be implemented in a future release.`);
+    }, []);
 
     if (!open || !job) return null;
 
@@ -1635,18 +1670,62 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                 </span>
                                 <div className="flex flex-wrap items-center gap-2">
                                     {selectedIds.size > 0 && (
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            size="sm"
-                                            disabled={loading || selectingAllMatches}
-                                            onClick={() => void shareSelected()}
-                                            className="h-7 gap-1 text-xs text-blue-600 border-blue-200 hover:bg-blue-50"
-                                            aria-label="Share selected candidates"
-                                        >
-                                            <Share2 className="h-3.5 w-3.5 shrink-0 text-blue-600" />
-                                            Share
-                                        </Button>
+                                        <>
+                                            <div className="relative" ref={sendMenuRef}>
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    disabled={loading || selectingAllMatches}
+                                                    onClick={() => setSendMenuOpen((openState) => !openState)}
+                                                    className="h-7 gap-1 text-xs text-blue-600 border-blue-200 hover:bg-blue-50"
+                                                    aria-label="Send selected candidates"
+                                                    aria-expanded={sendMenuOpen}
+                                                    aria-haspopup="menu"
+                                                >
+                                                    <Send className="h-3.5 w-3.5 shrink-0 text-blue-600" />
+                                                    Send
+                                                </Button>
+                                                {sendMenuOpen && (
+                                                    <div
+                                                        role="menu"
+                                                        aria-label="Send options"
+                                                        className="absolute right-0 top-full z-50 mt-1 min-w-[11rem] rounded-lg border border-gray-200 bg-white p-1.5 shadow-lg"
+                                                    >
+                                                        <button
+                                                            type="button"
+                                                            role="menuitem"
+                                                            onClick={() => openSendPlaceholder('Email')}
+                                                            className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs font-medium text-gray-700 transition hover:bg-gray-50"
+                                                        >
+                                                            <Mail className="h-4 w-4 text-slate-500" />
+                                                            Email
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            role="menuitem"
+                                                            onClick={() => openSendPlaceholder('WhatsApp')}
+                                                            className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs font-medium text-gray-700 transition hover:bg-gray-50"
+                                                        >
+                                                            <WhatsAppBrandIcon className="h-4 w-4" />
+                                                            WhatsApp
+                                                        </button>
+                                                    </div>
+                                                )}
+                                            </div>
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                disabled={loading || selectingAllMatches}
+                                                onClick={() => void shareSelected()}
+                                                className="h-7 gap-1 text-xs text-blue-600 border-blue-200 hover:bg-blue-50"
+                                                aria-label="Share selected candidates"
+                                            >
+                                                <Share2 className="h-3.5 w-3.5 shrink-0 text-blue-600" />
+                                                Share
+                                            </Button>
+                                        </>
                                     )}
                                     <Button
                                         type="button"

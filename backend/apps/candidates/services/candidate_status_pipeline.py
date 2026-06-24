@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from django.db import transaction
 
 from apps.candidates.choices import CandidateStatus
-from apps.interviews.choices import InterviewStage, InterviewStatus
+from apps.interviews.choices import InterviewRound, InterviewStage, InterviewStatus
 
 if TYPE_CHECKING:
     from apps.candidates.models import Candidate
@@ -86,9 +86,14 @@ def resolve_candidate_status_from_interview_qna(qna: InterviewQnA) -> str | None
         return CandidateStatus.SHORTLISTED
 
     if ist == InterviewStatus.COMPLETED.value:
-        return CandidateStatus.INTERVIEWING
-    if InterviewStage.INTERVIEWING.value in st_set:
-        return CandidateStatus.INTERVIEWING
+        rnd = (qna.interview_round or "").strip().upper()
+        if rnd == InterviewRound.L2.value:
+            return CandidateStatus.INTERVIEW_L2
+        return CandidateStatus.INTERVIEW_L1
+    if InterviewStage.INTERVIEW_L2.value in st_set:
+        return CandidateStatus.INTERVIEW_L2
+    if InterviewStage.INTERVIEW_L1.value in st_set:
+        return CandidateStatus.INTERVIEW_L1
 
     return None
 

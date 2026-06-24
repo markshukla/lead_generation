@@ -33,7 +33,8 @@ _STATUS_NOT_IN_PAYLOAD = object()
 # Per-job stages that imply the candidate is still in an active hiring pipeline elsewhere.
 _ACTIVE_PIPELINE_STAGES_ELSEWHERE = frozenset({
     CandidateJobStage.SHORTLISTED,
-    CandidateJobStage.INTERVIEWING,
+    CandidateJobStage.INTERVIEW_L1,
+    CandidateJobStage.INTERVIEW_L2,
     CandidateJobStage.OFFER,
     CandidateJobStage.HIRED,
 })

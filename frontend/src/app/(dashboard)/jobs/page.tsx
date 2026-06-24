@@ -1998,7 +1998,6 @@ function JobsPageInner() {
     const renderCompanyActionCell = (
         companyKey: string,
         companyJobs: Job[],
-        representativeJob: Job,
         bgClassName: string,
     ) => {
         const jobIds = companyJobs.map((j) => j.id);
@@ -2006,49 +2005,35 @@ function JobsPageInner() {
 
         return (
             <td
-                className={cn(ACTION_CELL_BASE, 'min-w-[148px]', bgClassName)}
+                className={cn(ACTION_CELL_BASE, 'min-w-[72px]', bgClassName)}
                 onClick={(e) => e.stopPropagation()}
             >
                 <div className="inline-flex items-center justify-end gap-0.5 rounded-lg border border-gray-200 bg-white p-0.5 shadow-sm">
                     {showArchived && companyArchived ? (
-                        <>
-                            <button
-                                type="button"
-                                onClick={() => router.push(`/jobs/${representativeJob.id}`)}
-                                title="View"
-                                aria-label="View job"
-                                className={cn(ACTION_BTN, 'text-gray-500 hover:bg-gray-100 hover:text-gray-800')}
-                            >
-                                <Eye className="h-3.5 w-3.5" aria-hidden />
-                            </button>
-                            {renderArchiveButton(
-                                () =>
-                                    setArchiveConfirm({
-                                        kind: 'restore-company',
-                                        companyKey,
-                                        jobIds,
-                                    }),
-                                { mode: 'restore', label: 'Restore Company' },
-                            )}
-                        </>
+                        renderArchiveButton(
+                            () =>
+                                setArchiveConfirm({
+                                    kind: 'restore-company',
+                                    companyKey,
+                                    jobIds,
+                                }),
+                            { mode: 'restore', label: 'Restore Company' },
+                        )
                     ) : (
-                        <>
-                            {renderShortListViewEditButtons(representativeJob)}
-                            {!showArchived
-                                ? renderArchiveButton(
-                                      () =>
-                                          setArchiveConfirm({
-                                              kind: 'archive-company',
-                                              companyKey,
-                                              jobIds,
-                                          }),
-                                      {
-                                          mode: 'archive',
-                                          label: 'Archive Company & All Jobs',
-                                      },
-                                  )
-                                : null}
-                        </>
+                        !showArchived
+                            ? renderArchiveButton(
+                                  () =>
+                                      setArchiveConfirm({
+                                          kind: 'archive-company',
+                                          companyKey,
+                                          jobIds,
+                                      }),
+                                  {
+                                      mode: 'archive',
+                                      label: 'Archive Company & All Jobs',
+                                  },
+                              )
+                            : null
                     )}
                 </div>
             </td>
@@ -2583,7 +2568,6 @@ function JobsPageInner() {
                                                 {renderCompanyActionCell(
                                                     companyName,
                                                     companyJobs,
-                                                    firstJob,
                                                     'bg-white group-hover:bg-gray-50/50',
                                                 )}
                                             </tr>

@@ -13,7 +13,8 @@ class RecruitmentPipelineStage(models.TextChoices):
     """
 
     SHORTLISTED = "shortlisted", "Shortlisted"
-    INTERVIEWING = "interviewing", "Interviewing"
+    INTERVIEW_L1 = "interview_l1", "Interview L1"
+    INTERVIEW_L2 = "interview_l2", "Interview L2"
     OFFER = "offer", "Offer"
     HIRED = "hired", "Hired"
     REJECTED = "rejected", "Rejected"
@@ -27,7 +28,8 @@ class CandidateStatus(models.TextChoices):
     SUBMITTED = "submitted", "Submitted to Client"
     SHORTLISTED = _pair(RecruitmentPipelineStage.SHORTLISTED)
     CODING_TEST = "coding_test", "Coding Test"
-    INTERVIEWING = _pair(RecruitmentPipelineStage.INTERVIEWING)
+    INTERVIEW_L1 = _pair(RecruitmentPipelineStage.INTERVIEW_L1)
+    INTERVIEW_L2 = _pair(RecruitmentPipelineStage.INTERVIEW_L2)
     OFFER = _pair(RecruitmentPipelineStage.OFFER)
     HIRED = _pair(RecruitmentPipelineStage.HIRED)
     REJECTED = _pair(RecruitmentPipelineStage.REJECTED)
@@ -60,7 +62,8 @@ class CandidateJobStage(models.TextChoices):
 
     MATCHED = "matched", "Matched"
     SHORTLISTED = _pair(RecruitmentPipelineStage.SHORTLISTED)
-    INTERVIEWING = _pair(RecruitmentPipelineStage.INTERVIEWING)
+    INTERVIEW_L1 = _pair(RecruitmentPipelineStage.INTERVIEW_L1)
+    INTERVIEW_L2 = _pair(RecruitmentPipelineStage.INTERVIEW_L2)
     OFFER = _pair(RecruitmentPipelineStage.OFFER)
     HIRED = _pair(RecruitmentPipelineStage.HIRED)
     REJECTED = _pair(RecruitmentPipelineStage.REJECTED)
