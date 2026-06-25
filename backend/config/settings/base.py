@@ -526,6 +526,9 @@ RESUME_LLM_TIMEOUT_SECONDS = env.int("RESUME_LLM_TIMEOUT_SECONDS", default=12)
 RESUME_LLM_MAX_INPUT_CHARS = env.int("RESUME_LLM_MAX_INPUT_CHARS", default=12000)
 RESUME_PARSE_CACHE_TTL_SECONDS = env.int("RESUME_PARSE_CACHE_TTL_SECONDS", default=3600)
 RESUME_PARSE_CACHE_VERSION = env.str("RESUME_PARSE_CACHE_VERSION", default="v1")
+# When True, resume + JD autofill always calls the LLM after rules (when provider configured).
+# When False, LLM runs only when rule output is weak or JD sections are missing.
+ENABLE_PARSE_LLM_ALWAYS = env.bool("ENABLE_PARSE_LLM_ALWAYS", default=False)
 MAX_RESUME_FILE_SIZE_MB = env.float("MAX_RESUME_FILE_SIZE_MB", default=10.0)
 MAX_RESUME_PAGES = env.int("MAX_RESUME_PAGES", default=20)
 MAX_EXTRACTION_TIME_SECONDS = env.float("MAX_EXTRACTION_TIME_SECONDS", default=8.0)
@@ -548,6 +551,10 @@ RESUME_OCR_ENABLED = env.bool("RESUME_OCR_ENABLED", default=True)
 RESUME_OCR_LANGUAGES = env.str("RESUME_OCR_LANGUAGES", default="eng")
 # Bulk POST /candidates/candidates/bulk-parse-resume/ (multipart, field: resumes)
 RESUME_BULK_MAX_FILES = env.int("RESUME_BULK_MAX_FILES", default=20)
+
+# When False, Short Listed / best-match pools include only explicit CandidateJobCorelation
+# links — no title/experience rule matching from MATCH_RULES.
+ENABLE_AUTO_SHORTLIST = env.bool("ENABLE_AUTO_SHORTLIST", default=True)
 
 # Best-match designation: PostgreSQL pg_trgm similarity (list/export manual filters unchanged).
 # Set threshold to 0 to disable trigram; typical 0.3–0.5.

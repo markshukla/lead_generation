@@ -14,6 +14,9 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 env = environ.Env()
 environ.Env.read_env(os.environ.get("DJANGO_ENV_FILE", os.path.join(BASE_DIR, ".env.prod")))
 
+# Short Listed / best-match: when False, only explicit CandidateJobCorelation links count.
+ENABLE_AUTO_SHORTLIST = env.bool("ENABLE_AUTO_SHORTLIST", default=True)
+
 # ------------------------------------------------------------------------------
 # Production overrides
 # ------------------------------------------------------------------------------
