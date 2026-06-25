@@ -33,9 +33,11 @@ import { JobBestMatchesModal } from '@/modules/jobs/components/JobBestMatchesMod
 import { RelatedJobOpeningsModal } from '@/modules/jobs/components/RelatedJobOpeningsModal';
 import { getRelatedJobOpenings } from '@/modules/jobs/jobOpeningsUtils';
 import { companiesService } from '@/modules/companies/services/companiesService';
+import { syncActiveCompanyId } from '@/lib/companyContext';
 import { leadsService } from '@/modules/leads/services/leadsService';
 import { useProfile } from '@/hooks/useProfile';
 import { buildFormErrorsFromApiError, getApiError } from '@/lib/apiUtils';
+import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { API_ROUTES } from '@/services/apiRoutes';
 import { apiClient } from '@/services/apiClient';
@@ -350,7 +352,7 @@ function PostNewJobModal({
     preselectedLeadId?: number;
 }) {
     const router = useRouter();
-    const { profile } = useProfile();
+    const { profile, loading: profileLoading } = useProfile();
     const [leads, setLeads] = useState<LeadOption[]>([]);
     const [leadsLoading, setLeadsLoading] = useState(true);
     const [ownerOptions, setOwnerOptions] = useState<JobOwner[]>([]);
@@ -415,67 +417,45 @@ function PostNewJobModal({
     }, []);
 
     useEffect(() => {
+        if (profileLoading) return;
+
         async function loadOwners() {
             setOwnersLoading(true);
             try {
-                let companyId = localStorage.getItem('company_id');
-                if (!companyId && profile?.companies?.length) {
-                    companyId = String(profile.companies[0].id);
-                    localStorage.setItem('company_id', companyId);
-                    apiClient.defaults.headers.common['X-Company-Id'] = companyId;
-                }
+                syncActiveCompanyId(profile?.companies);
                 const members = await companiesService.getMembers();
                 const users = (members ?? [])
                     .map((member) => member.user)
                     .filter((user): user is JobOwner => Boolean(user?.id));
                 setOwnerOptions(users);
-            } catch {
-                if (profile?.email) {
-                    const cached = localStorage.getItem('user');
-                    try {
-                        const parsed = cached ? JSON.parse(cached) : null;
-                        if (parsed?.email) {
-                            setOwnerOptions([
-                                {
-                                    id: parsed.id ?? 0,
-                                    email: parsed.email,
-                                    first_name: parsed.first_name ?? undefined,
-                                    last_name: parsed.last_name ?? undefined,
-                                },
-                            ]);
-                        }
-                    } catch {
-                        setOwnerOptions([]);
-                    }
-                } else {
-                    setOwnerOptions([]);
-                }
+            } catch (error) {
+                console.error('Failed to load Job Owners', error);
+                toast.error('Unable to load Job Owners. Please refresh and try again.');
+                setOwnerOptions([]);
             } finally {
                 setOwnersLoading(false);
             }
         }
         loadOwners();
-    }, [profile?.email, profile?.companies]);
+    }, [profileLoading, profile?.companies]);
 
     const defaultOwnerAppliedRef = useRef(false);
     useEffect(() => {
         if (ownersLoading || defaultOwnerAppliedRef.current || initialData?.owner?.id) return;
         if (ownerOptions.length === 0) return;
         defaultOwnerAppliedRef.current = true;
-        let profileId: number | undefined;
-        try {
-            const cached = localStorage.getItem('user');
-            profileId = cached ? JSON.parse(cached)?.id : undefined;
-        } catch {
-            profileId = undefined;
-        }
+        const profileId =
+            profile?.id != null && profile.id !== ''
+                ? Number(profile.id)
+                : undefined;
         const preferred =
-            (profileId ? ownerOptions.find((user) => user.id === profileId) : undefined) ??
-            ownerOptions[0];
+            (profileId && !Number.isNaN(profileId)
+                ? ownerOptions.find((user) => user.id === profileId)
+                : undefined) ?? ownerOptions[0];
         if (preferred) {
             setForm((prev) => (prev.owner_id ? prev : { ...prev, owner_id: preferred.id }));
         }
-    }, [ownersLoading, ownerOptions, initialData?.owner?.id]);
+    }, [ownersLoading, ownerOptions, initialData?.owner?.id, profile?.id]);
 
     const preselectedAppliedRef = useRef(false);
     useEffect(() => {

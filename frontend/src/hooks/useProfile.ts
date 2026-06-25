@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
 import { authService } from '@/modules/auth/services/authService';
+import { syncActiveCompanyId } from '@/lib/companyContext';
 
 export interface UserProfile {
+    id?: string | number;
     first_name?: string | null;
     last_name?: string | null;
     designation?: string | null;
@@ -21,7 +23,9 @@ export function useProfile() {
         const cachedUser = localStorage.getItem('user');
         if (cachedUser) {
             try {
-                setProfile(JSON.parse(cachedUser));
+                const parsed = JSON.parse(cachedUser);
+                setProfile(parsed);
+                syncActiveCompanyId(parsed?.companies);
             } catch (e) {
                 // Ignore parse error
             }
@@ -32,9 +36,7 @@ export function useProfile() {
                 const data = await authService.getProfile();
                 setProfile(data);
                 localStorage.setItem('user', JSON.stringify(data));
-                if (data?.companies?.length && !localStorage.getItem('company_id')) {
-                    localStorage.setItem('company_id', String(data.companies[0].id));
-                }
+                syncActiveCompanyId(data?.companies);
             } catch (err) {
                 console.error("Failed to fetch profile:", err);
                 setError(err as Error);
