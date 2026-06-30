@@ -14,6 +14,8 @@ from apps.candidates.ats.constants import MATCH_RATIO_DECIMALS
 
 _FALLBACK_SPLIT_RE = re.compile(r"[,;/|\n]+")
 _FALLBACK_WORD_RE = re.compile(r"[a-zA-Z#+.\d]+")
+_PHRASE_WORD_RE = re.compile(r"[a-zA-Z#+.\d]+")
+_PAREN_VALUE_RE = re.compile(r"\(([^)]+)\)")
 
 
 def normalize_text(text: str) -> str:
@@ -166,6 +168,68 @@ def _extract_fallback_tokens(text: str, rules: SkillsScoringRules) -> List[str]:
     return tokens
 
 
+def _dedupe_variants(values: List[str], matching_rules: SkillMatchingRules) -> List[str]:
+    deduped: List[str] = []
+    seen: set[str] = set()
+    for value in values:
+        value = (value or "").strip()
+        if not value:
+            continue
+        normalized = normalize_skill_token(value, matching_rules)
+        if not normalized or normalized in seen:
+            continue
+        seen.add(normalized)
+        deduped.append(value)
+    return deduped
+
+
+@lru_cache(maxsize=4)
+def _phrase_alias_lookup(rules: SkillsScoringRules) -> dict[str, Tuple[str, ...]]:
+    lookup: dict[str, Tuple[str, ...]] = {}
+    matching_rules = rules.matching
+    for group in rules.phrase_expansion.alias_groups:
+        expanded = _dedupe_variants(list(group), matching_rules)
+        if not expanded:
+            continue
+        for variant in expanded:
+            lookup[normalize_skill_token(variant, matching_rules)] = tuple(expanded)
+    return lookup
+
+
+def _expand_required_skill_variants(required: str, rules: SkillsScoringRules) -> List[str]:
+    matching_rules = rules.matching
+    phrase_rules = rules.phrase_expansion
+    variants: List[str] = [required]
+
+    for paren_value in _PAREN_VALUE_RE.findall(required):
+        variants.extend(_PHRASE_WORD_RE.findall(paren_value))
+
+    stripped_required = _PAREN_VALUE_RE.sub(" ", required)
+    phrase_tokens = _PHRASE_WORD_RE.findall(stripped_required)
+    ignored = {
+        normalize_skill_token(word, matching_rules)
+        for word in phrase_rules.ignored_words
+    }
+    meaningful_tokens = [
+        token
+        for token in phrase_tokens
+        if len(normalize_skill_token(token, matching_rules)) >= phrase_rules.min_token_length
+        and normalize_skill_token(token, matching_rules) not in ignored
+    ]
+    if meaningful_tokens:
+        variants.append(" ".join(meaningful_tokens))
+        if len(meaningful_tokens) == 1:
+            variants.append(meaningful_tokens[0])
+
+    alias_lookup = _phrase_alias_lookup(rules)
+    expanded_variants = _dedupe_variants(variants, matching_rules)
+    for variant in list(expanded_variants):
+        expanded_variants.extend(
+            alias_lookup.get(normalize_skill_token(variant, matching_rules), ())
+        )
+    return _dedupe_variants(expanded_variants, matching_rules)
+
+
 def _count_required_matches(
     required_skills: List[str],
     candidate_skills: List[str],
@@ -175,8 +239,12 @@ def _count_required_matches(
     matching_rules = rules.matching
     matches = 0
     for required in required_skills:
+        required_variants = _expand_required_skill_variants(required, rules)
         if any(
-            skills_match(required, candidate, rules=matching_rules)
+            any(
+                skills_match(variant, candidate, rules=matching_rules)
+                for variant in required_variants
+            )
             for candidate in candidate_skills
         ):
             matches += 1
@@ -222,3 +290,25 @@ def calculate_skills_score(
 
 def contains_any_keyword(text: str, keywords: Tuple[str, ...]) -> bool:
     return any(keyword in text for keyword in keywords)
+
+
+_NUMERIC_KEYWORD_RE = re.compile(r"^\d+$")
+
+
+def matches_notice_period_keyword(text: str, keywords: Tuple[str, ...]) -> bool:
+    """
+    Match notice period keywords with word-boundary awareness for numeric values.
+
+    Prevents "15" from matching "150 days" — uses word boundaries for numeric keywords
+    while allowing substring matching for text keywords like "immediate".
+    """
+    if not text:
+        return False
+    for keyword in keywords:
+        if _NUMERIC_KEYWORD_RE.match(keyword):
+            pattern = rf"\b{re.escape(keyword)}\b"
+            if re.search(pattern, text):
+                return True
+        elif keyword in text:
+            return True
+    return False

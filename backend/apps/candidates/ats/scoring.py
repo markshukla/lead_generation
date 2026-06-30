@@ -28,6 +28,7 @@ from apps.candidates.ats.helpers import (
     calculate_skills_score,
     contains_any_keyword,
     feedback_line,
+    matches_notice_period_keyword,
     normalize_text,
     round_ratio,
 )
@@ -180,7 +181,7 @@ def _score_notice_period(
 
     np = normalize_text(candidate.notice_period)
     for rule in rules.keyword_rules:
-        if contains_any_keyword(np, rule.keywords):
+        if matches_notice_period_keyword(np, rule.keywords):
             return int(max_score * rule.score_ratio)
     return int(max_score * rules.no_match_score_ratio)
 

@@ -151,6 +151,86 @@ class ATSScoringUnitTests(SimpleTestCase):
         self.assertEqual(feedback["mandatory_skills"], "0/30")
         self.assertEqual(feedback["optional_skills"], "0/10")
 
+    def test_job_match_phrase_based_mandatory_skills_score_nonzero(self):
+        devops_job = JobDescription(
+            client_job_id=2,
+            client_job_designation="Infra / DevOps Engineer position",
+            mandatory_skills=[
+                "DevOps Engineering",
+                "Infrastructure Engineering",
+                "Site Reliability Engineering (SRE)",
+                "Cloud Platform Engineering",
+            ],
+            optional_skills=["Python, Go, or Bash scripting"],
+            job_location="Bangalore",
+            experience_min=2,
+            experience_max=6,
+            salary_max=2500000,
+            job_type="FULL_TIME",
+        )
+        devops_candidate = Candidate(
+            primary_email="devops@example.com",
+            full_name="DevOps Candidate",
+            skills=["AWS", "Terraform", "Prometheus"],
+            current_location="Bangalore",
+            years_of_experience=Decimal("4.0"),
+            expected_ctc=Decimal("1800000"),
+            notice_period="30 Days",
+        )
+
+        score, feedback = calculate_job_match_ats_score(devops_candidate, devops_job)
+        self.assertEqual(feedback["mandatory_skills"], "22/30")
+        self.assertFalse(feedback["mandatory_gate_triggered"])
+        self.assertGreater(score, 25)
+
+    def test_notice_period_15_days_gets_full_score(self):
+        candidate = Candidate(
+            primary_email="np15@example.com",
+            skills=["Python", "Django", "React"],
+            current_location="Bangalore",
+            years_of_experience=Decimal("3.0"),
+            expected_ctc=Decimal("1500000"),
+            notice_period="15 days",
+        )
+        _, feedback = calculate_job_match_ats_score(candidate, self.job)
+        self.assertEqual(feedback["notice_period"], "5/5")
+
+    def test_notice_period_150_days_does_not_match_15(self):
+        candidate = Candidate(
+            primary_email="np150@example.com",
+            skills=["Python", "Django", "React"],
+            current_location="Bangalore",
+            years_of_experience=Decimal("3.0"),
+            expected_ctc=Decimal("1500000"),
+            notice_period="150 days",
+        )
+        _, feedback = calculate_job_match_ats_score(candidate, self.job)
+        self.assertEqual(feedback["notice_period"], "0/5")
+
+    def test_notice_period_300_days_does_not_match_30(self):
+        candidate = Candidate(
+            primary_email="np300@example.com",
+            skills=["Python", "Django", "React"],
+            current_location="Bangalore",
+            years_of_experience=Decimal("3.0"),
+            expected_ctc=Decimal("1500000"),
+            notice_period="300 days",
+        )
+        _, feedback = calculate_job_match_ats_score(candidate, self.job)
+        self.assertEqual(feedback["notice_period"], "0/5")
+
+    def test_notice_period_60_days_partial_score(self):
+        candidate = Candidate(
+            primary_email="np60@example.com",
+            skills=["Python", "Django", "React"],
+            current_location="Bangalore",
+            years_of_experience=Decimal("3.0"),
+            expected_ctc=Decimal("1500000"),
+            notice_period="60 days",
+        )
+        _, feedback = calculate_job_match_ats_score(candidate, self.job)
+        self.assertEqual(feedback["notice_period"], "2/5")
+
 
 class ATSScoringApiTests(APITestCase):
     def setUp(self):

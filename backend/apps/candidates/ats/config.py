@@ -103,10 +103,66 @@ class SkillMatchingRules:
 
 
 @dataclass(frozen=True)
+class SkillPhraseExpansionRules:
+    """ATS-only expansion for role-style JD phrases before skill matching."""
+
+    ignored_words: Tuple[str, ...] = (
+        "engineering",
+        "engineer",
+        "development",
+        "developer",
+        "experience",
+        "preferred",
+        "additional",
+        "skill",
+        "skills",
+        "certification",
+        "certifications",
+    )
+    min_token_length: int = 3
+    alias_groups: Tuple[Tuple[str, ...], ...] = (
+        (
+            "devops engineering",
+            "devops",
+            "ci/cd",
+            "jenkins",
+            "github actions",
+            "gitops",
+            "argocd",
+        ),
+        (
+            "infrastructure engineering",
+            "infrastructure",
+            "terraform",
+            "ansible",
+            "linux",
+            "nginx",
+        ),
+        (
+            "site reliability engineering",
+            "sre",
+            "prometheus",
+            "grafana",
+            "observability",
+            "alerting",
+        ),
+        (
+            "cloud platform engineering",
+            "cloud platform",
+            "aws",
+            "azure",
+            "gcp",
+            "amazon web services",
+        ),
+    )
+
+
+@dataclass(frozen=True)
 class SkillsScoringRules:
     """Scoring behaviour when comparing candidate skills to JD skills."""
 
     matching: SkillMatchingRules = SkillMatchingRules()
+    phrase_expansion: SkillPhraseExpansionRules = SkillPhraseExpansionRules()
     fallback_match_divisor: float = 3.0
     fallback_min_token_length: int = 3
 
