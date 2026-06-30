@@ -33,6 +33,8 @@ from apps.candidates.api_descriptions import (
     CandidateAPIView_BULK_PARSE_RESUME,
     CandidateAPIView_RESUME_BULK_UPLOAD,
     CandidateAPIView_BEST_MATCH,
+    CandidateAPIView_SCORE,
+    CandidateAPIView_SCORE_JD,
 )
 from apps.candidates.choices import CandidateStatus
 from apps.candidates.models import Candidate
@@ -43,6 +45,8 @@ from apps.candidates.serializers import (
     CandidateListSerializer,
     ResumeBulkUploadSerializer,
     ResumeParseUploadSerializer,
+    ATSScoreSerializer,
+    ATSScoreJDSerializer,
 )
 from apps.email_sync import selectors as email_selectors
 from apps.email_sync.serializers import (
@@ -112,11 +116,12 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
                 return queryset.none()
 
             merged_qp = qp.copy()
-            return combined_best_match_queryset(
+            qs = combined_best_match_queryset(
                 qs,
                 job,
                 query_params_after_ordering=merged_qp,
             )
+            return selectors.annotate_job_ats_for_queryset(qs, job_id=jid)
 
         qp_list = qp.copy()
         qp_list.pop("designation_fuzzy", None)
@@ -129,6 +134,10 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
             return ResumeParseUploadSerializer
         if self.action == "bulk_parse_resumes":
             return BulkResumeParseUploadSerializer
+        if self.action == "score":
+            return ATSScoreSerializer
+        if self.action == "score_jd":
+            return ATSScoreJDSerializer
         if self.action in ("create", "update", "partial_update"):
             return CandidateCreateUpdateSerializer
         return CandidateDetailSerializer
@@ -399,3 +408,105 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
             candidate_ids=ids,
         )
         return Response({"updated": n}, status=status.HTTP_200_OK)
+
+    @extend_schema(**CandidateAPIView_SCORE)
+    @action(detail=False, methods=["post"], url_path="score")
+    def score(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        resume_file = serializer.validated_data["resume"]
+        try:
+            resume_payload = resume_service.parse_resume_upload(resume_file)
+        except resume_service.ResumeParseError as exc:
+            raise DRFValidationError({"resume": str(exc)}) from exc
+        except Exception as exc:
+            logger.exception(
+                "score_resume_unexpected_error request_id=%s",
+                getattr(request, "request_id", "-"),
+            )
+            raise DRFValidationError({
+                "resume": (
+                    "We could not parse this resume. Try another file or fill the form manually."
+                ),
+            }) from exc
+
+        from apps.candidates.models import Candidate
+        from apps.candidates.ats.scoring import (
+            build_candidate_ats_profile,
+            calculate_candidate_profile_ats_score,
+        )
+
+        cand = Candidate(**resume_payload.get("fields", {}))
+        profile_score, feedback = calculate_candidate_profile_ats_score(cand)
+        ats_profile = build_candidate_ats_profile(profile_score, feedback)
+        return Response(
+            {
+                "candidate_parsed_fields": resume_payload.get("fields", {}),
+                "ats_profile": ats_profile,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @extend_schema(**CandidateAPIView_SCORE_JD)
+    @action(detail=False, methods=["post"], url_path="score-jd")
+    def score_jd(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        resume_file = serializer.validated_data["resume"]
+        jd_file = serializer.validated_data.get("jd")
+        jd_text = serializer.validated_data.get("jd_text")
+
+        try:
+            resume_payload = resume_service.parse_resume_upload(resume_file)
+        except resume_service.ResumeParseError as exc:
+            raise DRFValidationError({"resume": str(exc)}) from exc
+        except Exception as exc:
+            logger.exception(
+                "score_jd_resume_unexpected_error request_id=%s",
+                getattr(request, "request_id", "-"),
+            )
+            raise DRFValidationError({
+                "resume": (
+                    "We could not parse this resume. Try another file or fill the form manually."
+                ),
+            }) from exc
+
+        from apps.jobs.services import jd_parser
+        from apps.candidates.models import Candidate
+        from apps.jobs.models import JobDescription
+        from apps.candidates.ats.scoring import calculate_job_match_ats_score_normalized
+
+        try:
+            if jd_file:
+                jd_payload = jd_parser.parse_job_description_upload(jd_file)
+            else:
+                jd_payload = jd_parser.parse_job_description_text(jd_text)
+        except Exception as exc:
+            logger.exception(
+                "score_jd_parse_unexpected_error request_id=%s",
+                getattr(request, "request_id", "-"),
+            )
+            raise DRFValidationError({
+                "jd": "We could not parse this job description. Try another file or plain text.",
+            }) from exc
+
+        cand = Candidate(**resume_payload.get("fields", {}))
+        jd_fields = jd_payload.get("fields", {})
+        job = JobDescription(**jd_fields)
+        job.mandatory_skills = jd_fields.get("mandatory_skills", [])
+        job.optional_skills = jd_fields.get("optional_skills", [])
+
+        normalized, feedback, raw_score = calculate_job_match_ats_score_normalized(cand, job)
+        return Response(
+            {
+                "candidate_parsed_fields": resume_payload.get("fields", {}),
+                "jd_parsed_fields": jd_fields,
+                "ats_score": normalized,
+                "ats_feedback": {
+                    **feedback,
+                    "raw_score": raw_score,
+                    "normalized_score": float(normalized),
+                },
+            },
+            status=status.HTTP_200_OK,
+        )

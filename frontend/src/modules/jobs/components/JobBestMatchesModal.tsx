@@ -36,7 +36,7 @@ import { BestMatchNotesCell } from '@/modules/jobs/components/BestMatchNotesCell
 import { candidateKeys, invalidateCandidatePipelineCaches } from '@/modules/candidates/queryKeys';
 import { PHONE_EXAMPLE_PLACEHOLDER } from '@/modules/candidates/validation/candidateValidation';
 import { WhatsAppBrandIcon } from '@/brand';
-import { toast } from 'sonner';
+import { InstantHoverTooltip } from '@/components/ui/InstantHoverTooltip';
 
 const PAGE_SIZE = 10;
 const INTERVIEW_ROUNDS = ['', 'HR', 'L1', 'L2', 'Manager', 'Final'] as const;
@@ -88,6 +88,44 @@ function formatDate(value: unknown): string {
     const date = new Date(String(value));
     if (Number.isNaN(date.getTime())) return String(value);
     return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function formatJobAtsScore(value: unknown): string {
+    if (value === null || value === undefined || value === '') return '—';
+    const n = typeof value === 'number' ? value : Number(String(value));
+    if (!Number.isFinite(n)) return '—';
+    return Number.isInteger(n) ? String(n) : n.toFixed(1);
+}
+
+function jobAtsFeedbackTooltip(feedback: Candidate['job_ats_feedback']): string | undefined {
+    if (!feedback || typeof feedback !== 'object') return undefined;
+    const skip = new Set([
+        'raw_score',
+        'normalized_score',
+        'scoring_version',
+        'mandatory_gate_triggered',
+        'score_before_cap',
+        'mandatory_match_ratio',
+        'mandatory_skills_meta',
+        'optional_skills_meta',
+        'total_score',
+    ]);
+    const lines: string[] = [];
+    for (const [key, val] of Object.entries(feedback)) {
+        if (skip.has(key) || key.endsWith('_meta')) continue;
+        if (val === null || val === undefined || val === '') continue;
+        if (typeof val === 'object') continue;
+        lines.push(`${key.replace(/_/g, ' ')}: ${val}`);
+    }
+    return lines.length > 0 ? lines.join('\n') : undefined;
+}
+
+function jobAtsScoreClass(score: unknown): string {
+    const n = typeof score === 'number' ? score : Number(String(score));
+    if (!Number.isFinite(n)) return 'text-gray-400';
+    if (n >= 75) return 'font-medium text-emerald-700';
+    if (n >= 50) return 'font-medium text-amber-700';
+    return 'font-medium text-rose-700';
 }
 
 type BestMatchInlineEditableField =
@@ -1797,7 +1835,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                     <th className="w-44 py-2 px-2">Email</th>
                                     <th className="w-32 py-2 px-2">Phone</th>
                                     <th className="sticky left-52 z-40 w-36 bg-white py-2 px-2 shadow-[8px_0_12px_-12px_rgba(0,0,0,0.4)]">Status</th>
-                                    <th className="w-24 py-2 px-2">ATS</th>
+                                    <th className="w-24 py-2 px-2 text-right">ATS</th>
                                     <th className="w-40 py-2 px-2">Current title</th>
                                     <th className="w-28 py-2 px-2 text-right">
                                         <SortHeader label="Expected Salary" sortKey="expected_ctc" sort={sort} onSort={toggleSort} align="right" />
@@ -1981,7 +2019,28 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                     shortlistJobId={jobIdNum}
                                                 />
                                             </td>
-                                            <td className="truncate px-2 py-2 text-gray-600">—</td>
+                                            <td
+                                                className="truncate px-2 py-2 text-right text-gray-600"
+                                                onClick={(e) => e.stopPropagation()}
+                                            >
+                                                <InstantHoverTooltip
+                                                    content={
+                                                        jobAtsFeedbackTooltip(c.job_ats_feedback) ??
+                                                        (c.job_ats_score != null && c.job_ats_score !== ''
+                                                            ? `ATS match score: ${formatJobAtsScore(c.job_ats_score)}`
+                                                            : 'No ATS score for this job yet')
+                                                    }
+                                                    className="w-full text-right"
+                                                >
+                                                    {formatJobAtsScore(c.job_ats_score) === '—' ? (
+                                                        <span className="text-gray-400">—</span>
+                                                    ) : (
+                                                        <span className={jobAtsScoreClass(c.job_ats_score)}>
+                                                            {formatJobAtsScore(c.job_ats_score)}
+                                                        </span>
+                                                    )}
+                                                </InstantHoverTooltip>
+                                            </td>
                                             <td
                                                 className={cn('truncate px-2 py-2 text-gray-600', BEST_MATCH_EDITABLE_CELL)}
                                                 title={c.current_title || ''}

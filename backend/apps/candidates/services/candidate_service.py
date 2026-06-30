@@ -24,6 +24,11 @@ from apps.candidates.choices import (
 )
 from apps.candidates.models import Candidate
 from apps.candidates.models.candidate_job_corelation_model import CandidateJobCorelation
+from apps.candidates.ats.manager import (
+    persist_job_link_ats_score,
+    refresh_active_job_link_scores_for_candidate,
+    score_and_persist_new_job_link,
+)
 from core.utils import update_instance
 
 logger = logging.getLogger(__name__)
@@ -73,14 +78,19 @@ def restore_job_shortlist_membership(
             link.source = link_source
             update_fields.append("source")
         link.save(update_fields=update_fields)
+        persist_job_link_ats_score(
+            link,
+            candidate=candidate,
+            job=job,
+            trigger="restore_shortlist_existing",
+        )
         return link
 
     source = link_source or CandidateJobLinkSource.MANUAL
     try:
-        return CandidateJobCorelation.objects.create(
+        return score_and_persist_new_job_link(
             candidate=candidate,
-            job_description=job,
-            lead_id=job.lead_id,
+            job=job,
             stage=stage,
             source=source,
         )
@@ -96,6 +106,12 @@ def restore_job_shortlist_membership(
         if link_source is not None:
             link.source = link_source
         link.save(update_fields=["stage", "source", "updated_at"])
+        persist_job_link_ats_score(
+            link,
+            candidate=candidate,
+            job=job,
+            trigger="restore_shortlist_integrity_recovery",
+        )
         return link
 
 
@@ -130,6 +146,7 @@ def update_candidate(
     shortlist_job_id = validated_data.pop("shortlist_job_id", None)
     new_status = validated_data.pop("status", _STATUS_NOT_IN_PAYLOAD)
     instance = update_instance(instance, validated_data)
+    refresh_active_job_link_scores_for_candidate(instance, trigger="update_candidate")
     if new_status is not _STATUS_NOT_IN_PAYLOAD:
         from apps.candidates.services.candidate_status_pipeline import sync_candidate_pipeline_status
 
@@ -213,13 +230,18 @@ def link_candidate_to_job_description(
         if existing.stage == CandidateJobStage.WITHDRAWN:
             existing.stage = CandidateJobStage.MATCHED
             existing.save(update_fields=["stage", "updated_at"])
+        persist_job_link_ats_score(
+            existing,
+            candidate=candidate,
+            job=job,
+            trigger="link_existing",
+        )
         return existing
 
     try:
-        return CandidateJobCorelation.objects.create(
+        return score_and_persist_new_job_link(
             candidate=candidate,
-            job_description=job,
-            lead_id=job.lead_id,
+            job=job,
             stage=CandidateJobStage.MATCHED,
             source=link_source,
         )
@@ -229,10 +251,19 @@ def link_candidate_to_job_description(
             candidate.pk,
             job.pk,
         )
-        return CandidateJobCorelation.objects.filter(
+        link = CandidateJobCorelation.objects.filter(
             candidate_id=candidate.pk,
             job_description_id=job.pk,
+            is_active=True,
         ).first()
+        if link:
+            persist_job_link_ats_score(
+                link,
+                candidate=candidate,
+                job=job,
+                trigger="link_integrity_recovery",
+            )
+        return link
 
 
 def sync_recruiter_job_links(

@@ -24,11 +24,11 @@ import { AppLogo, OutlookBrandIcon, WhatsAppBrandIcon } from '@/brand';
 const mainNavigation = [
     { name: 'Candidates', href: '/candidates', icon: Users },
     { name: 'Jobs', href: '/jobs', icon: Briefcase },
-    { name: 'Interviews', href: '/interviews', icon: Calendar },
     { name: 'Clients', href: '/leads', icon: Target },
-    { name: 'Freelancers', href: '/freelancers', icon: UserCircle2 },
     { name: 'Benchpool', href: '/benchpool', icon: UsersRound },
+    { name: 'Interviews', href: '/interviews', icon: Calendar },
     { name: 'Calendar', href: '/calendar', icon: CalendarDays },
+    { name: 'Freelancers', href: '/freelancers', icon: UserCircle2 },
     { name: 'Integration', href: '/integration', icon: Plug },
 ] as const;
 

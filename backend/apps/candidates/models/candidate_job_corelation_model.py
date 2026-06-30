@@ -55,6 +55,18 @@ class CandidateJobCorelation(BaseModel):
         db_index=True,
         help_text="How this link was created (manual, best_match, import, etc.).",
     )
+    ats_score = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Normalized ATS match score (0-100) for this candidate on this job.",
+    )
+    ats_feedback = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Breakdown of ATS score calculation for this candidate on this job.",
+    )
 
     class Meta:
         db_table = "candidate_job_corelation"

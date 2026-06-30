@@ -5,6 +5,8 @@ from apps.candidates.serializers.candidate_serializers import (
     CandidateListSerializer,
     ResumeBulkUploadSerializer,
     ResumeParseUploadSerializer,
+    ATSScoreSerializer,
+    ATSScoreJDSerializer,
 )
 
 __all__ = [
@@ -14,4 +16,6 @@ __all__ = [
     "CandidateListSerializer",
     "ResumeBulkUploadSerializer",
     "ResumeParseUploadSerializer",
+    "ATSScoreSerializer",
+    "ATSScoreJDSerializer",
 ]

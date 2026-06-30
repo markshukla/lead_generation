@@ -165,7 +165,20 @@ export interface Candidate {
     resume?: string | null;
     offer_letter?: string | null;
     linked_job_postings?: LinkedJobPosting[];
+    /** Job-specific ATS score when listing with `best_match_job`. */
+    job_ats_score?: number | string | null;
+    /** Job-specific ATS breakdown when listing with `best_match_job`. */
+    job_ats_feedback?: CandidateJobAtsFeedback | null;
 }
+
+export type CandidateAtsProfile = {
+    score?: number;
+    feedback?: Record<string, string>;
+    version?: string;
+    calculated_at?: string;
+};
+
+export type CandidateJobAtsFeedback = Record<string, string | number>;
 
 export type LinkedJobPosting = {
     job_description_id: number;

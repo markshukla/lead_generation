@@ -21,7 +21,10 @@ from django.db import connection
 from django.db.models import Count, OuterRef, Q, QuerySet, Subquery
 from django.utils.dateparse import parse_date
 
+from apps.candidates.choices import CandidateJobStage
 from apps.candidates.models import Candidate
+from apps.candidates.models.candidate_job_corelation_model import CandidateJobCorelation
+from apps.candidates.ats.selectors import annotate_job_ats_for_queryset
 from apps.event_calendar.models import CalendarEvent
 
 

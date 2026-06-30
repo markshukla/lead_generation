@@ -206,3 +206,54 @@ CandidateAPIView_BEST_MATCH = {
         ),
     ],
 }
+
+CandidateAPIView_SCORE = {
+    "description": (
+        "Upload a resume to get an instant general ATS profile score. "
+        "Does not save to database."
+    ),
+    "request": {
+        "multipart/form-data": {
+            "type": "object",
+            "properties": {
+                "resume": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Resume file to parse and score.",
+                },
+            },
+            "required": ["resume"],
+        }
+    },
+    "tags": ["Candidates"],
+}
+
+CandidateAPIView_SCORE_JD = {
+    "description": (
+        "Upload a resume and job description to get an instant match-based ATS score. "
+        "Does not save to database."
+    ),
+    "request": {
+        "multipart/form-data": {
+            "type": "object",
+            "properties": {
+                "resume": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Resume file to parse and score.",
+                },
+                "jd": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Job Description file (optional if jd_text provided).",
+                },
+                "jd_text": {
+                    "type": "string",
+                    "description": "Job Description plain text (optional alternative to jd file).",
+                },
+            },
+            "required": ["resume"],
+        }
+    },
+    "tags": ["Candidates"],
+}

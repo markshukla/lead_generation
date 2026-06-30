@@ -42,6 +42,8 @@ class CandidateListSerializer(serializers.ModelSerializer):
     interview_schedule = serializers.SerializerMethodField()
     expected_salary = serializers.DecimalField(source="expected_ctc", max_digits=12, decimal_places=2, read_only=True)
     expected_joining_date = serializers.DateField(source="expected_joining", read_only=True)
+    job_ats_score = serializers.SerializerMethodField()
+    job_ats_feedback = serializers.SerializerMethodField()
 
     class Meta:
         model  = Candidate
@@ -76,6 +78,8 @@ class CandidateListSerializer(serializers.ModelSerializer):
             "interviews_count",
             "interview_schedule",
             "bulk_import_state",
+            "job_ats_score",
+            "job_ats_feedback",
             "created_at",
             "updated_at",
         ]
@@ -83,6 +87,12 @@ class CandidateListSerializer(serializers.ModelSerializer):
 
     def get_interviews_count(self, obj):
         return getattr(obj, "calendar_events_count", 0)
+
+    def get_job_ats_score(self, obj):
+        return getattr(obj, "job_ats_score", None)
+
+    def get_job_ats_feedback(self, obj):
+        return getattr(obj, "job_ats_feedback", None)
 
     def get_interview_schedule(self, obj):
         start_at = getattr(obj, "next_interview_start_at", None)
@@ -592,3 +602,59 @@ class BulkResumeParseUploadSerializer(serializers.Serializer):
             except resume_service.ResumeParseError as exc:
                 raise serializers.ValidationError({"resumes": str(exc)}) from exc
         return {"resumes": list(files)}
+
+
+class ATSScoreSerializer(serializers.Serializer):
+    """Input for calculating general ATS profile score from a resume."""
+
+    resume = LenientUploadedFileField(required=True, allow_null=False)
+
+    def validate_resume(self, value):
+        from apps.candidates.services import resume_service
+
+        name = getattr(value, "name", "") or ""
+        try:
+            resume_service.validate_supported_extension(name)
+            resume_service.validate_resume_upload_security(value)
+        except resume_service.ResumeParseError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+        return value
+
+
+class ATSScoreJDSerializer(serializers.Serializer):
+    """Input for calculating ATS score against a Job Description."""
+
+    resume = LenientUploadedFileField(required=True, allow_null=False)
+    jd = LenientUploadedFileField(required=False, allow_null=True)
+    jd_text = serializers.CharField(required=False, allow_blank=True)
+
+    def validate_resume(self, value):
+        from apps.candidates.services import resume_service
+
+        name = getattr(value, "name", "") or ""
+        try:
+            resume_service.validate_supported_extension(name)
+            resume_service.validate_resume_upload_security(value)
+        except resume_service.ResumeParseError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+        return value
+
+    def validate_jd(self, value):
+        if not value:
+            return value
+        import os
+
+        name = getattr(value, "name", "") or ""
+        ext = os.path.splitext(name)[1].lower()
+        if ext not in {".pdf", ".docx", ".txt"}:
+            raise serializers.ValidationError(
+                "Unsupported job description format. Please use PDF, DOCX, or TXT."
+            )
+        return value
+
+    def validate(self, attrs):
+        if not attrs.get("jd") and not attrs.get("jd_text"):
+            raise serializers.ValidationError(
+                "Either a Job Description file (jd) or text (jd_text) is required."
+            )
+        return attrs

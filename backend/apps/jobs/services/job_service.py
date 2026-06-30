@@ -12,6 +12,10 @@ from django.db.models import Max
 from django.utils import timezone
 
 from apps.candidates import selectors as candidate_selectors
+from apps.candidates.ats.refresh import (
+    job_update_affects_ats_scoring,
+    refresh_active_job_link_scores_for_job,
+)
 from apps.candidates.best_job_match import (
     build_match_params,
     describe_match,
@@ -80,7 +84,11 @@ def create_job(*, validated_data: dict, default_owner=None) -> JobDescription:
 
 @transaction.atomic
 def update_job(instance: JobDescription, validated_data: dict) -> JobDescription:
-    return update_instance(instance, validated_data)
+    should_refresh_ats = job_update_affects_ats_scoring(instance, validated_data)
+    updated = update_instance(instance, validated_data)
+    if should_refresh_ats:
+        refresh_active_job_link_scores_for_job(job=updated, trigger="job_update")
+    return updated
 
 
 @transaction.atomic
