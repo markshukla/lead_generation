@@ -149,6 +149,7 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
     def perform_create(self, serializer):
         with transaction.atomic():
             payload = dict(serializer.validated_data)
+            job_links = payload.pop("candidate_job_links", None)
             job_ids = payload.pop("job_description_ids", None)
             payload.pop("job_description_id", None)
             link_src = candidate_service.infer_job_link_source_for_write(
@@ -158,8 +159,16 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
                 validated_data=payload,
                 owner=self.request.user,
             )
-            if job_ids is not None:
-                try:
+            try:
+                if job_links is not None:
+                    candidate_service.sync_recruiter_job_links(
+                        user=self.request.user,
+                        candidate=serializer.instance,
+                        job_links=job_links,
+                        company_id=self.request.headers.get("X-Company-Id"),
+                        link_source=link_src,
+                    )
+                elif job_ids is not None:
                     candidate_service.sync_recruiter_job_links(
                         user=self.request.user,
                         candidate=serializer.instance,
@@ -167,14 +176,14 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
                         company_id=self.request.headers.get("X-Company-Id"),
                         link_source=link_src,
                     )
-                except ValueError as exc:
-                    raise DRFValidationError(
-                        {"job_description_ids": str(exc)}
-                    ) from exc
+            except ValueError as exc:
+                field = "candidate_job_links" if job_links is not None else "job_description_ids"
+                raise DRFValidationError({field: str(exc)}) from exc
 
     def perform_update(self, serializer):
         with transaction.atomic():
             payload = dict(serializer.validated_data)
+            job_links = payload.pop("candidate_job_links", None)
             job_ids = payload.pop("job_description_ids", None)
             payload.pop("job_description_id", None)
             inst = serializer.instance
@@ -188,8 +197,16 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
                 user=self.request.user,
                 company_id=self.request.headers.get("X-Company-Id"),
             )
-            if job_ids is not None:
-                try:
+            try:
+                if job_links is not None:
+                    candidate_service.sync_recruiter_job_links(
+                        user=self.request.user,
+                        candidate=serializer.instance,
+                        job_links=job_links,
+                        company_id=self.request.headers.get("X-Company-Id"),
+                        link_source=link_src,
+                    )
+                elif job_ids is not None:
                     candidate_service.sync_recruiter_job_links(
                         user=self.request.user,
                         candidate=serializer.instance,
@@ -197,10 +214,9 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
                         company_id=self.request.headers.get("X-Company-Id"),
                         link_source=link_src,
                     )
-                except ValueError as exc:
-                    raise DRFValidationError(
-                        {"job_description_ids": str(exc)}
-                    ) from exc
+            except ValueError as exc:
+                field = "candidate_job_links" if job_links is not None else "job_description_ids"
+                raise DRFValidationError({field: str(exc)}) from exc
 
     # ------------------------------------------------------------------
     # Extra actions

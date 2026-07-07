@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { X, Loader2, ChevronDown, ChevronLeft, ChevronRight, Plus, Share2, Trash2, Check, FileText, FileEdit, Info, UserMinus, Mail, Send } from 'lucide-react';
+import { X, Loader2, ChevronDown, ChevronLeft, ChevronRight, Plus, Share2, Check, FileText, FileEdit, Info, UserMinus, Mail, Send, BarChart2, Save, Trash2 } from 'lucide-react';
 import {
     candidateService,
     type Candidate,
@@ -14,6 +14,7 @@ import { DocumentOpenButton } from '@/modules/candidates/components/DocumentOpen
 import { usePatchCandidate } from '@/modules/candidates/hooks/usePatchCandidate';
 import { cn } from '@/lib/utils';
 import type { Job } from '@/modules/jobs/services/jobsService';
+import { getJobOwnerDisplay, getJobOwnerDisplayFromJob } from '@/modules/jobs/jobOwnerDisplay';
 import { jobsService } from '@/modules/jobs/services/jobsService';
 import {
     fetchInterviewStageChoices,
@@ -21,7 +22,13 @@ import {
     saveInterviewQna,
     type InterviewStageChoice,
 } from '@/modules/jobs/services/screeningService';
-import type { JobScreeningQuestion, ScreeningOverviewRow } from '@/modules/jobs/types/jobScreening';
+import type { ScreeningOverviewRow } from '@/modules/jobs/types/jobScreening';
+import {
+    rowToScreeningWorksheet,
+    screeningWorksheetHasContent,
+    screeningWorksheetToQuestions,
+    type ScreeningWorksheet,
+} from '@/modules/jobs/screeningWorksheetUtils';
 import { getApiError } from '@/lib/apiUtils';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -49,13 +56,13 @@ type DragPosition = { x: number; y: number };
 type WindowRect = { x: number; y: number; width: number; height: number };
 type ResizeHandle = 'left' | 'right' | 'bottom' | 'bottom-left' | 'bottom-right' | 'top-left' | 'top-right';
 
-const WINDOW_MIN_WIDTH = 900;
-const WINDOW_MIN_HEIGHT = 500;
-const WINDOW_MAX_WIDTH_RATIO = 0.95;
-const WINDOW_MAX_HEIGHT_RATIO = 0.92;
-const WINDOW_DEFAULT_WIDTH_RATIO = 0.85;
-const WINDOW_DEFAULT_HEIGHT_RATIO = 0.75;
-const WINDOW_VIEWPORT_PADDING = 16;
+const WINDOW_MIN_WIDTH = 960;
+const WINDOW_MIN_HEIGHT = 520;
+const WINDOW_MAX_WIDTH_RATIO = 0.98;
+const WINDOW_MAX_HEIGHT_RATIO = 0.96;
+const WINDOW_DEFAULT_WIDTH_RATIO = 0.97;
+const WINDOW_DEFAULT_HEIGHT_RATIO = 0.95;
+const WINDOW_VIEWPORT_PADDING = 20;
 const DASHBOARD_SIDEBAR_OFFSET_PX = 168;
 const DESKTOP_BREAKPOINT_PX = 1024;
 
@@ -157,8 +164,61 @@ type BestMatchInlineDraft = {
 };
 
 const BEST_MATCH_INLINE_INPUT =
-    'h-7 w-full min-w-0 max-w-full rounded-lg border border-purple-200 bg-white px-2 text-[11px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400';
-const BEST_MATCH_EDITABLE_CELL = 'cursor-text';
+    'h-9 w-full min-w-0 max-w-full rounded-lg border border-purple-200 bg-white px-3 text-[13px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400';
+const BEST_MATCH_EDITABLE_CELL = 'cursor-text min-w-0';
+const COL_FROM_LAPTOP = 'hidden min-[1440px]:table-cell';
+const COL_FROM_DESKTOP = 'hidden min-[1680px]:table-cell';
+const COL_FROM_WIDE_MODAL = 'hidden min-[1280px]:table-cell';
+const TABLE_COL_FROM_LAPTOP = 'hidden min-[1440px]:[display:table-column]';
+const TABLE_COL_FROM_DESKTOP = 'hidden min-[1680px]:[display:table-column]';
+const TABLE_COL_FROM_WIDE_MODAL = 'hidden min-[1280px]:[display:table-column]';
+const BEST_MATCH_COLUMNS = [
+    { width: 26 }, // expand
+    { width: 28 }, // checkbox
+    { width: 96 }, // name
+    { width: 104 }, // email
+    { width: 84 }, // phone
+    { width: 84 }, // status
+    { width: 148 }, // candidate coordinator
+    { width: 40 }, // ATS
+    { width: 62, className: TABLE_COL_FROM_WIDE_MODAL }, // title
+    { width: 66, className: TABLE_COL_FROM_WIDE_MODAL }, // exp. salary
+    { width: 92 }, // joining
+    { width: 66, className: TABLE_COL_FROM_DESKTOP }, // current CTC
+    { width: 54 }, // notice
+    { width: 74 }, // designation
+    { width: 72, className: TABLE_COL_FROM_DESKTOP }, // location
+    { width: 36, className: TABLE_COL_FROM_WIDE_MODAL }, // yrs exp
+    { width: 58 }, // notes
+    { width: 46 }, // resume
+    { width: 72 }, // actions
+] as const;
+const BEST_MATCH_TABLE = 'w-full table-fixed border-collapse text-[13px] leading-normal';
+const BEST_MATCH_TH =
+    'px-1 py-2 text-center text-[10px] font-semibold uppercase tracking-wider text-blue-700 align-middle whitespace-nowrap';
+const BEST_MATCH_TD =
+    'h-[60px] max-h-[64px] px-1.5 py-3 align-middle text-[13px] text-gray-600 overflow-hidden';
+const BEST_MATCH_TD_NAME = cn(BEST_MATCH_TD, 'whitespace-nowrap text-[14px] font-semibold text-gray-900');
+const BEST_MATCH_TD_EMAIL = cn(BEST_MATCH_TD, 'break-all text-[12px] leading-5 text-gray-600');
+const BEST_MATCH_TD_PHONE = cn(BEST_MATCH_TD, 'whitespace-nowrap text-[13px] font-normal text-gray-700');
+const BEST_MATCH_TD_NUMERIC = cn(BEST_MATCH_TD, 'px-2 text-center text-[13px] tabular-nums whitespace-nowrap');
+const BEST_MATCH_TD_TRUNC = cn(BEST_MATCH_TD, 'truncate whitespace-nowrap');
+const BEST_MATCH_TD_STATUS = cn(BEST_MATCH_TD, 'px-1.5');
+const BEST_MATCH_TD_ACTIONS = cn(BEST_MATCH_TD, 'px-2 text-center whitespace-nowrap');
+
+function BestMatchColGroup() {
+    return (
+        <colgroup>
+            {BEST_MATCH_COLUMNS.map((col, index) => (
+                <col
+                    key={index}
+                    className={'className' in col ? col.className : undefined}
+                    style={{ width: col.width }}
+                />
+            ))}
+        </colgroup>
+    );
+}
 
 function buildBestMatchInlineDraft(candidate: Candidate): BestMatchInlineDraft {
     return {
@@ -191,7 +251,7 @@ function SortHeader({
     sortKey: SortKey;
     sort: SortState;
     onSort: (key: SortKey) => void;
-    align?: 'left' | 'right';
+    align?: 'left' | 'right' | 'center';
 }) {
     const active = sort?.key === sortKey;
     const indicator = active ? (sort.direction === 'asc' ? ' ↑' : ' ↓') : '';
@@ -199,7 +259,11 @@ function SortHeader({
         <button
             type="button"
             onClick={() => onSort(sortKey)}
-            className={`inline-flex items-center gap-1 hover:text-blue-800 ${align === 'right' ? 'justify-end text-right' : ''}`}
+            className={cn(
+                'inline-flex w-full items-center gap-0.5 hover:text-blue-800',
+                align === 'right' && 'justify-end text-right',
+                align === 'center' && 'justify-center text-center',
+            )}
             aria-label={`Sort by ${label}`}
         >
             {label}
@@ -262,19 +326,13 @@ function initialWindowRect(): WindowRect {
     const limits = windowLimits();
     const availableWidth = limits.rightBound - limits.leftBound;
     const availableHeight = limits.bottomBound - limits.topBound;
-    const width = Math.min(
-        Math.max(window.innerWidth * WINDOW_DEFAULT_WIDTH_RATIO, limits.minWidth),
-        limits.maxWidth,
-    );
-    const height = Math.min(
-        Math.max(window.innerHeight * WINDOW_DEFAULT_HEIGHT_RATIO, limits.minHeight),
-        limits.maxHeight,
-    );
+    const width = limits.maxWidth;
+    const height = limits.maxHeight;
     return clampWindowRect({
         width,
         height,
-        x: limits.leftBound + Math.max(0, (availableWidth - width) / 2),
-        y: limits.topBound + Math.max(0, (availableHeight - height) / 2),
+        x: limits.leftBound,
+        y: limits.topBound,
     });
 }
 
@@ -309,15 +367,392 @@ function emptyInterviewDetail() {
     };
 }
 
-function newClientQuestion(): JobScreeningQuestion {
-    return {
-        id: `new-${typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Date.now()}`,
-        question: '',
-        answer: '',
-        rating: null,
-        remarks: '',
-        stage: '',
+const SCREENING_FIELD_LABEL = 'mb-1.5 block text-[11px] font-medium text-gray-600';
+const SCREENING_INPUT =
+    'h-9 w-full rounded-lg border border-gray-200 bg-white px-3 text-[13px] text-gray-900 focus:outline-none focus:ring-2 focus:ring-purple-400/40';
+const SCREENING_TEXTAREA =
+    'w-full resize-y rounded-[10px] border-0 bg-transparent px-3.5 py-3 text-[13px] leading-[1.55] text-gray-900 placeholder:text-gray-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500/30 min-h-[120px]';
+const EMBEDDED_SECONDARY_BTN =
+    'inline-flex h-8 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-45';
+const EMBEDDED_DELETE_BTN =
+    'inline-flex h-8 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-xs font-semibold text-red-600 shadow-sm transition hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-45';
+const EMBEDDED_SAVE_BTN =
+    'inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#7C3AED] px-3.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#6D28D9] focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-45';
+
+export type ScreeningPanelFooterState = {
+    status: SaveStatus;
+    canSave: boolean;
+    canEdit: boolean;
+    canDelete: boolean;
+    save: () => void;
+    startEdit: () => void;
+    clearWorksheet: () => void;
+};
+
+type CandidateScreeningPanelProps = {
+    row: ScreeningOverviewRow | null;
+    loading: boolean;
+    error: string;
+    stageChoices: InterviewStageChoice[];
+    saving: boolean;
+    saveError: string;
+    dirty: boolean;
+    onDetailChange: (patch: Partial<NonNullable<ScreeningOverviewRow['interview_detail']>>) => void;
+    onWorksheetChange: (patch: Partial<ScreeningWorksheet>) => void;
+    onSave: () => void;
+    onFooterStateChange?: (state: ScreeningPanelFooterState | null) => void;
+};
+
+function screeningHistoryPreview(
+    detail: NonNullable<ScreeningOverviewRow['interview_detail']>,
+    worksheet: ScreeningWorksheet,
+): string {
+    const parts: string[] = [];
+    if (detail.interview_round) parts.push(detail.interview_round);
+    if (detail.interview_status) parts.push(detail.interview_status);
+    const header = parts.length > 0 ? parts.join(' · ') : 'Interview worksheet';
+    const body = worksheet.questionsDocument.trim() || worksheet.candidateAnswer.trim() || worksheet.remarks.trim();
+    return body ? `${header} — ${body}` : header;
+}
+
+function CandidateScreeningPanel({
+    row,
+    loading,
+    error,
+    stageChoices,
+    saving,
+    saveError,
+    dirty,
+    onDetailChange,
+    onWorksheetChange,
+    onSave,
+    onFooterStateChange,
+}: CandidateScreeningPanelProps) {
+    const [screeningMode, setScreeningMode] = useState<'view' | 'edit'>('view');
+    const questionsTextareaRef = useRef<HTMLTextAreaElement>(null);
+
+    const detail = row?.interview_detail ?? emptyInterviewDetail();
+    const worksheet = useMemo(
+        () => (row ? rowToScreeningWorksheet(row.questions) : rowToScreeningWorksheet([])),
+        [row],
+    );
+    const hasContent = row ? hasScreeningContent(row) : false;
+
+    useEffect(() => {
+        setScreeningMode('view');
+    }, [row?.candidate_id]);
+
+    const wasSavingRef = useRef(false);
+    useEffect(() => {
+        if (wasSavingRef.current && !saving && !dirty) {
+            setScreeningMode('view');
+        }
+        wasSavingRef.current = saving;
+    }, [dirty, saving]);
+
+    const startEdit = useCallback(() => {
+        setScreeningMode('edit');
+        requestAnimationFrame(() => questionsTextareaRef.current?.focus());
+    }, []);
+
+    const clearWorksheet = useCallback(() => {
+        if (!window.confirm('Clear this screening worksheet? Unsaved changes will be lost.')) return;
+        onWorksheetChange({
+            questionsDocument: '',
+            candidateAnswer: '',
+            rating: null,
+            stage: '',
+            remarks: '',
+        });
+        onDetailChange({ interview_round: '', interview_status: '' });
+        setScreeningMode('view');
+    }, [onDetailChange, onWorksheetChange]);
+
+    const saveStatus: SaveStatus = saving ? 'saving' : dirty ? 'unsaved' : 'saved';
+    const canSave = screeningMode === 'edit' && dirty && hasContent;
+    const canEdit = hasContent && screeningMode === 'view';
+    const canDelete = hasContent && screeningMode === 'view';
+
+    const onSaveRef = useRef(onSave);
+    const onFooterStateChangeRef = useRef(onFooterStateChange);
+    onSaveRef.current = onSave;
+    onFooterStateChangeRef.current = onFooterStateChange;
+
+    useEffect(() => {
+        onFooterStateChangeRef.current?.({
+            status: saveStatus,
+            canSave,
+            canEdit,
+            canDelete,
+            save: () => onSaveRef.current(),
+            startEdit,
+            clearWorksheet,
+        });
+    }, [canDelete, canEdit, canSave, clearWorksheet, saveStatus, startEdit]);
+
+    const renderEmbeddedActions = () => (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+                type="button"
+                disabled={!canEdit || saving}
+                onClick={startEdit}
+                className={EMBEDDED_SECONDARY_BTN}
+                aria-label="Edit screening worksheet"
+            >
+                <FileEdit className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                Edit
+            </button>
+            <button
+                type="button"
+                disabled={!canDelete || saving}
+                onClick={clearWorksheet}
+                className={EMBEDDED_DELETE_BTN}
+                aria-label="Clear screening worksheet"
+            >
+                <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                Delete
+            </button>
+            <button
+                type="button"
+                disabled={!canSave || saving}
+                onClick={onSave}
+                className={EMBEDDED_SAVE_BTN}
+                aria-label="Save screening"
+                aria-busy={saving || undefined}
+            >
+                {saving ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                ) : (
+                    <Save className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                )}
+                Save screening
+            </button>
+        </div>
+    );
+
+    const renderWorksheetEditor = () => (
+        <div className="space-y-3 rounded-xl border border-purple-200 bg-white shadow-sm">
+            <div className="space-y-4 px-3.5 pt-3.5">
+                <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block min-w-0">
+                        <span className={SCREENING_FIELD_LABEL}>Interview Round</span>
+                        <select
+                            className={SCREENING_INPUT}
+                            value={detail.interview_round}
+                            onChange={(e) => onDetailChange({ interview_round: e.target.value })}
+                        >
+                            {INTERVIEW_ROUNDS.map((v) => (
+                                <option key={v || 'none'} value={v}>
+                                    {v || '— Select —'}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                    <label className="block min-w-0">
+                        <span className={SCREENING_FIELD_LABEL}>Interview Status</span>
+                        <select
+                            className={SCREENING_INPUT}
+                            value={detail.interview_status}
+                            onChange={(e) => onDetailChange({ interview_status: e.target.value })}
+                        >
+                            {INTERVIEW_STATUSES.map((v) => (
+                                <option key={v || 'none'} value={v}>
+                                    {v || '— Select —'}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                </div>
+
+                <label className="block">
+                    <span className={SCREENING_FIELD_LABEL}>Screening Questions</span>
+                    <div className="rounded-xl border border-gray-100 bg-white shadow-[inset_0_0_0_1px_rgba(15,23,42,0.06)]">
+                        <textarea
+                            ref={questionsTextareaRef}
+                            id={row ? `screening-questions-${row.candidate_id}` : undefined}
+                            value={worksheet.questionsDocument}
+                            onChange={(e) => onWorksheetChange({ questionsDocument: e.target.value })}
+                            rows={6}
+                            spellCheck
+                            className={cn(SCREENING_TEXTAREA, 'min-h-[140px]')}
+                        />
+                    </div>
+                </label>
+
+                <label className="block">
+                    <span className={SCREENING_FIELD_LABEL}>Candidate Answer</span>
+                    <div className="rounded-xl border border-gray-100 bg-white shadow-[inset_0_0_0_1px_rgba(15,23,42,0.06)]">
+                        <textarea
+                            value={worksheet.candidateAnswer}
+                            onChange={(e) => onWorksheetChange({ candidateAnswer: e.target.value })}
+                            placeholder="Record the candidate's responses during the interview…"
+                            rows={5}
+                            spellCheck
+                            className={cn(SCREENING_TEXTAREA, 'min-h-[120px]')}
+                        />
+                    </div>
+                </label>
+
+                <div className="grid gap-3 sm:grid-cols-[6rem_minmax(0,1fr)]">
+                    <label className="block min-w-0">
+                        <span className={SCREENING_FIELD_LABEL}>Overall Rating</span>
+                        <input
+                            type="number"
+                            min={1}
+                            max={10}
+                            value={worksheet.rating ?? ''}
+                            placeholder="—"
+                            onChange={(e) => {
+                                const raw = e.target.value;
+                                const n = raw === '' ? null : Number(raw);
+                                onWorksheetChange({
+                                    rating: n !== null && Number.isFinite(n) ? n : null,
+                                });
+                            }}
+                            className={SCREENING_INPUT}
+                        />
+                    </label>
+                    <label className="block min-w-0">
+                        <span className={SCREENING_FIELD_LABEL}>Interview Stage</span>
+                        <select
+                            value={worksheet.stage}
+                            onChange={(e) => onWorksheetChange({ stage: e.target.value })}
+                            className={SCREENING_INPUT}
+                        >
+                            <option value="">— Select —</option>
+                            {stageChoices.map((choice) => (
+                                <option key={choice.value} value={choice.value}>
+                                    {choice.label}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                </div>
+
+                <label className="block">
+                    <span className={SCREENING_FIELD_LABEL}>Overall Remarks</span>
+                    <div className="rounded-xl border border-gray-100 bg-white shadow-[inset_0_0_0_1px_rgba(15,23,42,0.06)]">
+                        <textarea
+                            value={worksheet.remarks}
+                            onChange={(e) => onWorksheetChange({ remarks: e.target.value })}
+                            placeholder="Internal notes, follow-ups, or interviewer remarks for this interview…"
+                            rows={3}
+                            spellCheck
+                            className={cn(SCREENING_TEXTAREA, 'min-h-[88px]')}
+                        />
+                    </div>
+                </label>
+            </div>
+
+            <div className="px-3.5">{renderEmbeddedActions()}</div>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 pb-3">
+                <span className="text-[11px] text-gray-500">Interview worksheet</span>
+                <span className="text-[11px] text-gray-400">
+                    {dirty ? 'Unsaved changes' : 'Ready to save'}
+                </span>
+            </div>
+            {saveError ? (
+                <p
+                    className="mx-3.5 mb-3 rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-[12px] font-medium text-red-700"
+                    role="alert"
+                >
+                    {saveError}
+                </p>
+            ) : null}
+        </div>
+    );
+
+    const renderEmbeddedComposer = () => {
+        if (screeningMode === 'edit') {
+            return renderWorksheetEditor();
+        }
+
+        if (loading) return null;
+
+        if (!hasContent) {
+            return (
+                <button
+                    type="button"
+                    onClick={startEdit}
+                    className="w-full rounded-xl border border-dashed border-gray-200 bg-gray-50/50 px-4 py-3 text-left text-[12px] text-gray-500 transition hover:border-purple-200 hover:bg-purple-50/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-1"
+                >
+                    No screening worksheet yet.{' '}
+                    <span className="font-semibold text-[#7C3AED]">Click here to create the first screening.</span>
+                </button>
+            );
+        }
+
+        return (
+            <button
+                type="button"
+                onClick={startEdit}
+                className="w-full rounded-xl border border-dashed border-gray-200 bg-gray-50/50 px-4 py-2.5 text-left text-[12px] text-gray-500 transition hover:border-purple-200 hover:bg-purple-50/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-1"
+            >
+                <span className="font-semibold text-[#7C3AED]">Edit screening worksheet</span>
+            </button>
+        );
     };
+
+    if (error) {
+        return (
+            <div className="rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-[12px] font-medium text-red-700" role="alert">
+                {error}
+            </div>
+        );
+    }
+
+    if (!row && !loading) {
+        return (
+            <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50/50 px-4 py-3 text-[12px] text-gray-500">
+                No screening data found for this candidate.
+            </div>
+        );
+    }
+
+    const historyPreview = screeningHistoryPreview(detail, worksheet);
+
+    return (
+        <div className="flex min-h-0 flex-col gap-3">
+            <div>
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                    <h5 className="text-[12px] font-semibold uppercase tracking-wide text-gray-500">
+                        Screening History
+                    </h5>
+                    {loading ? <span className="text-[11px] text-gray-400">Loading…</span> : null}
+                </div>
+                {hasContent && screeningMode === 'view' ? (
+                    <div className="mb-3 grid gap-2">
+                        <div
+                            role="button"
+                            tabIndex={0}
+                            onClick={startEdit}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    startEdit();
+                                }
+                            }}
+                            className="cursor-pointer rounded-lg border border-purple-300 bg-purple-50/70 px-3.5 py-2.5 text-left transition hover:border-purple-300 hover:bg-purple-50/70"
+                        >
+                            <p className="line-clamp-2 text-[13px] font-medium leading-6 text-gray-800">
+                                {historyPreview}
+                            </p>
+                        </div>
+                    </div>
+                ) : null}
+                {renderEmbeddedComposer()}
+            </div>
+            {screeningMode === 'view' ? renderEmbeddedActions() : null}
+            {screeningMode === 'view' && saveError ? (
+                <p
+                    className="rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-[12px] font-medium text-red-700"
+                    role="alert"
+                >
+                    {saveError}
+                </p>
+            ) : null}
+        </div>
+    );
 }
 
 function cloneRow(row: ScreeningOverviewRow): ScreeningOverviewRow {
@@ -358,7 +793,17 @@ function hasScreeningContent(row: ScreeningOverviewRow | null): boolean {
         detail?.id ||
             detail?.interview_round ||
             detail?.interview_status ||
-            row.questions.some((q) => q.question.trim() || q.answer.trim() || q.remarks.trim() || q.stage.trim() || q.rating != null),
+            screeningWorksheetHasContent(rowToScreeningWorksheet(row.questions)),
+    );
+}
+
+function screeningWorksheetsEqual(a: ScreeningWorksheet, b: ScreeningWorksheet): boolean {
+    return (
+        a.questionsDocument === b.questionsDocument &&
+        a.candidateAnswer === b.candidateAnswer &&
+        a.remarks === b.remarks &&
+        a.stage === b.stage &&
+        a.rating === b.rating
     );
 }
 
@@ -376,248 +821,9 @@ function isScreeningRowDirty(
     ) {
         return true;
     }
-    if (draft.questions.length !== saved.questions.length) return true;
-    return draft.questions.some((q, index) => {
-        const baseline = saved.questions[index];
-        if (!baseline) return true;
-        return (
-            q.question !== baseline.question ||
-            q.answer !== baseline.answer ||
-            q.remarks !== baseline.remarks ||
-            q.stage !== baseline.stage ||
-            q.rating !== baseline.rating
-        );
-    });
-}
-
-type CandidateScreeningPanelProps = {
-    row: ScreeningOverviewRow | null;
-    loading: boolean;
-    error: string;
-    stageChoices: InterviewStageChoice[];
-    saving: boolean;
-    saveError: string;
-    saveMessage: string;
-    onDetailChange: (patch: Partial<NonNullable<ScreeningOverviewRow['interview_detail']>>) => void;
-    onQuestionChange: (qid: number | string, patch: Partial<JobScreeningQuestion>) => void;
-    onAddQuestion: () => void;
-    onRemoveQuestion: (qid: number | string) => void;
-    onSave: () => void;
-    hideFooter?: boolean;
-};
-
-function CandidateScreeningPanel({
-    row,
-    loading,
-    error,
-    stageChoices,
-    saving,
-    saveError,
-    saveMessage,
-    onDetailChange,
-    onQuestionChange,
-    onAddQuestion,
-    onRemoveQuestion,
-    onSave,
-    hideFooter = false,
-}: CandidateScreeningPanelProps) {
-    const detail = row?.interview_detail ?? emptyInterviewDetail();
-
-    if (loading) {
-        return (
-            <div className="flex items-center justify-center gap-2 rounded-xl border border-purple-100 bg-purple-50/30 py-8 text-sm text-gray-600">
-                <Loader2 className="h-4 w-4 animate-spin text-purple-600" />
-                Loading screening QnA…
-            </div>
-        );
-    }
-
-    if (error) {
-        return (
-            <div className="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-800">
-                {error}
-            </div>
-        );
-    }
-
-    if (!row) {
-        return (
-            <div className="rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm text-gray-600">
-                No screening data found for this candidate.
-            </div>
-        );
-    }
-
-    return (
-        <div className="overflow-hidden rounded-xl border border-purple-100 bg-white shadow-sm transition-all duration-200">
-            <div className="space-y-4 p-4 sm:p-5">
-                {saveError && (
-                    <div className="rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-800">
-                        {saveError}
-                    </div>
-                )}
-                {saveMessage && (
-                    <div className="rounded-lg border border-green-100 bg-green-50 px-3 py-2 text-sm text-green-800" role="status">
-                        {saveMessage}
-                    </div>
-                )}
-
-                <section>
-                    <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
-                        Interview Summary
-                    </h3>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                        <label className="block">
-                            <span className="mb-1 block text-xs font-medium text-gray-600">Interview Round</span>
-                            <select
-                                className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-purple-400"
-                                value={detail.interview_round}
-                                onChange={(e) => onDetailChange({ interview_round: e.target.value })}
-                            >
-                                {INTERVIEW_ROUNDS.map((v) => (
-                                    <option key={v || 'none'} value={v}>
-                                        {v || '— Select —'}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
-                        <label className="block">
-                            <span className="mb-1 block text-xs font-medium text-gray-600">Interview Status</span>
-                            <select
-                                className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-purple-400"
-                                value={detail.interview_status}
-                                onChange={(e) => onDetailChange({ interview_status: e.target.value })}
-                            >
-                                {INTERVIEW_STATUSES.map((v) => (
-                                    <option key={v || 'none'} value={v}>
-                                        {v || '— Select —'}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
-                    </div>
-                </section>
-
-                <section>
-                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                            Screening Questions
-                        </h3>
-                        {!hideFooter ? (
-                            <Button type="button" variant="secondary" size="sm" className="gap-1" onClick={onAddQuestion}>
-                                <Plus className="h-4 w-4" />
-                                Add Question
-                            </Button>
-                        ) : null}
-                    </div>
-
-                    {row.questions.length === 0 ? (
-                        <p className="rounded-lg bg-gray-50 py-6 text-center text-sm text-gray-500">
-                            No questions yet.
-                        </p>
-                    ) : (
-                        <div className="space-y-3">
-                            {row.questions.map((q, index) => (
-                                <div key={String(q.id)} className="rounded-lg border border-gray-100 bg-gray-50/50 p-3">
-                                    <div className="mb-2 flex items-center justify-between gap-2">
-                                        <span className="text-xs font-semibold uppercase tracking-wide text-purple-700">
-                                            Q{index + 1}
-                                        </span>
-                                        <button
-                                            type="button"
-                                            className="rounded p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-600"
-                                            title="Remove question"
-                                            onClick={() => onRemoveQuestion(q.id)}
-                                        >
-                                            <Trash2 className="h-4 w-4" />
-                                        </button>
-                                    </div>
-                                    <div className="grid gap-3 lg:grid-cols-2">
-                                        <label className="block">
-                                            <span className="mb-1 block text-xs font-medium text-gray-600">
-                                                Question <span className="text-red-500">*</span>
-                                            </span>
-                                            <textarea
-                                                className="min-h-[72px] w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-purple-400"
-                                                value={q.question}
-                                                onChange={(e) => onQuestionChange(q.id, { question: e.target.value })}
-                                            />
-                                        </label>
-                                        <label className="block">
-                                            <span className="mb-1 block text-xs font-medium text-gray-600">Candidate Answer</span>
-                                            <textarea
-                                                className="min-h-[72px] w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-purple-400"
-                                                value={q.answer}
-                                                onChange={(e) => onQuestionChange(q.id, { answer: e.target.value })}
-                                            />
-                                        </label>
-                                    </div>
-                                    <div className="mt-3 grid gap-3 sm:grid-cols-[7rem_minmax(0,1fr)_minmax(0,1fr)]">
-                                        <label className="block">
-                                            <span className="mb-1 block text-xs font-medium text-gray-600">Rating</span>
-                                            <input
-                                                type="number"
-                                                min={1}
-                                                max={10}
-                                                className="h-9 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-purple-400"
-                                                value={q.rating ?? ''}
-                                                placeholder="—"
-                                                onChange={(e) => {
-                                                    const raw = e.target.value;
-                                                    const n = raw === '' ? null : Number(raw);
-                                                    onQuestionChange(q.id, {
-                                                        rating: n !== null && Number.isFinite(n) ? n : null,
-                                                    });
-                                                }}
-                                            />
-                                        </label>
-                                        <label className="block">
-                                            <span className="mb-1 block text-xs font-medium text-gray-600">Stage</span>
-                                            <select
-                                                className="h-9 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-purple-400"
-                                                value={q.stage}
-                                                onChange={(e) => onQuestionChange(q.id, { stage: e.target.value })}
-                                            >
-                                                <option value="">— Select —</option>
-                                                {stageChoices.map((choice) => (
-                                                    <option key={choice.value} value={choice.value}>
-                                                        {choice.label}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        </label>
-                                        <label className="block">
-                                            <span className="mb-1 block text-xs font-medium text-gray-600">Remarks</span>
-                                            <input
-                                                className="h-9 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-purple-400"
-                                                value={q.remarks}
-                                                onChange={(e) => onQuestionChange(q.id, { remarks: e.target.value })}
-                                            />
-                                        </label>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    )}
-                </section>
-            </div>
-
-            {!hideFooter ? (
-                <div className="flex items-center justify-end gap-2 border-t border-purple-50 bg-purple-50/40 px-4 py-3 sm:px-5">
-                    <Button type="button" variant="primary" disabled={saving || !hasScreeningContent(row)} onClick={onSave}>
-                        {saving ? (
-                            <span className="inline-flex items-center gap-2">
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                                Saving…
-                            </span>
-                        ) : (
-                            'Save'
-                        )}
-                    </Button>
-                </div>
-            ) : null}
-        </div>
-    );
+    const draftWorksheet = rowToScreeningWorksheet(draft.questions);
+    const savedWorksheet = rowToScreeningWorksheet(saved.questions);
+    return !screeningWorksheetsEqual(draftWorksheet, savedWorksheet);
 }
 
 export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: Props) {
@@ -662,11 +868,20 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     const [inlineSavingCellKey, setInlineSavingCellKey] = useState<string | null>(null);
     const [notesFooterState, setNotesFooterState] = useState<NotesPanelFooterState | null>(null);
     const notesFooterStateRef = useRef<NotesPanelFooterState | null>(null);
+    const [screeningFooterState, setScreeningFooterState] = useState<ScreeningPanelFooterState | null>(null);
+    const screeningFooterStateRef = useRef<ScreeningPanelFooterState | null>(null);
     const saveScreeningRef = useRef<() => void>(() => {});
     const [removeConfirmCandidate, setRemoveConfirmCandidate] = useState<{ id: number; name: string } | null>(null);
     const [removingCandidateId, setRemovingCandidateId] = useState<number | null>(null);
 
     const jobIdNum = job?.id != null ? Number(job.id) : 0;
+    const jobDetailQuery = useQuery({
+        queryKey: ['jobs', 'detail', jobIdNum],
+        enabled: open && Number.isFinite(jobIdNum) && jobIdNum > 0,
+        queryFn: () => jobsService.getJob(jobIdNum),
+        staleTime: 30_000,
+    });
+    const displayJob = jobDetailQuery.data ?? job;
     const ordering = sort ? `${sort.direction === 'desc' ? '-' : ''}${sort.key}` : undefined;
     const listQuery = useQuery({
         queryKey: candidateKeys.bestMatch(jobIdNum, page, PAGE_SIZE, ordering),
@@ -764,6 +979,23 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     const handleNotesFooterStateChange = useCallback((state: NotesPanelFooterState | null) => {
         notesFooterStateRef.current = state;
         setNotesFooterState(state);
+    }, []);
+
+    const handleScreeningFooterStateChange = useCallback((state: ScreeningPanelFooterState | null) => {
+        screeningFooterStateRef.current = state;
+        setScreeningFooterState((prev) => {
+            if (!state) return null;
+            if (
+                prev &&
+                prev.status === state.status &&
+                prev.canSave === state.canSave &&
+                prev.canEdit === state.canEdit &&
+                prev.canDelete === state.canDelete
+            ) {
+                return prev;
+            }
+            return state;
+        });
     }, []);
 
     const startInlineEdit = useCallback((candidate: Candidate, field: BestMatchInlineEditableField) => {
@@ -933,7 +1165,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                     return;
                 }
                 if (expandedDetailTab === 'screening' && expandedCandidateId !== null) {
-                    saveScreeningRef.current();
+                    screeningFooterStateRef.current?.save();
                 }
             }
         };
@@ -949,12 +1181,18 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         setPanelSaveMessage('');
         setNotesFooterState(null);
         notesFooterStateRef.current = null;
+        setScreeningFooterState(null);
+        screeningFooterStateRef.current = null;
     }, [page, ordering]);
 
     useEffect(() => {
         if (expandedDetailTab !== 'notes') {
             setNotesFooterState(null);
             notesFooterStateRef.current = null;
+        }
+        if (expandedDetailTab !== 'screening') {
+            setScreeningFooterState(null);
+            screeningFooterStateRef.current = null;
         }
     }, [expandedDetailTab, expandedCandidateId]);
 
@@ -1176,68 +1414,20 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         [expandedCandidateId],
     );
 
-    const updateExpandedQuestion = useCallback(
-        (qid: number | string, patch: Partial<JobScreeningQuestion>) => {
+    const updateExpandedWorksheet = useCallback(
+        (patch: Partial<ScreeningWorksheet>) => {
             if (expandedCandidateId === null) return;
             setDraftsByCandidate((prev) => {
                 const row = prev[expandedCandidateId];
                 if (!row) return prev;
+                const current = rowToScreeningWorksheet(row.questions);
+                const nextWorksheet = { ...current, ...patch };
+                const questions = screeningWorksheetToQuestions(nextWorksheet, row.questions);
                 return {
                     ...prev,
                     [expandedCandidateId]: {
                         ...row,
-                        questions: row.questions.map((q) => (q.id === qid ? { ...q, ...patch } : q)),
-                    },
-                };
-            });
-        },
-        [expandedCandidateId],
-    );
-
-    const addExpandedQuestion = useCallback(() => {
-        if (expandedCandidateId === null) return;
-        setDraftsByCandidate((prev) => {
-            const row = prev[expandedCandidateId];
-            if (!row) return prev;
-            return {
-                ...prev,
-                [expandedCandidateId]: {
-                    ...row,
-                    questions: [...row.questions, newClientQuestion()],
-                },
-            };
-        });
-    }, [expandedCandidateId]);
-
-    const handleFooterAddQuestion = useCallback(() => {
-        if (expandedCandidateId === null) return;
-        setDraftsByCandidate((prev) => {
-            const existing = prev[expandedCandidateId];
-            const row =
-                existing ??
-                (screeningQuery.data ? cloneRow(screeningQuery.data) : null);
-            if (!row) return prev;
-            return {
-                ...prev,
-                [expandedCandidateId]: {
-                    ...row,
-                    questions: [...row.questions, newClientQuestion()],
-                },
-            };
-        });
-    }, [expandedCandidateId, screeningQuery.data]);
-
-    const removeExpandedQuestion = useCallback(
-        (qid: number | string) => {
-            if (expandedCandidateId === null) return;
-            setDraftsByCandidate((prev) => {
-                const row = prev[expandedCandidateId];
-                if (!row) return prev;
-                return {
-                    ...prev,
-                    [expandedCandidateId]: {
-                        ...row,
-                        questions: row.questions.filter((q) => q.id !== qid),
+                        questions,
                     },
                 };
             });
@@ -1251,15 +1441,15 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         if (!row) return;
 
         const detail = row.interview_detail ?? emptyInterviewDetail();
-        const questions = row.questions
-            .map((q) => ({
-                ...q,
-                question: q.question.trim(),
-                answer: q.answer.trim(),
-                remarks: q.remarks.trim(),
-                stage: q.stage.trim(),
-            }))
-            .filter((q) => q.question || q.answer || q.remarks || q.stage || q.rating != null);
+        const worksheet = rowToScreeningWorksheet(row.questions);
+        const normalizedWorksheet: ScreeningWorksheet = {
+            ...worksheet,
+            questionsDocument: worksheet.questionsDocument.trim(),
+            candidateAnswer: worksheet.candidateAnswer.trim(),
+            remarks: worksheet.remarks.trim(),
+            stage: worksheet.stage.trim(),
+        };
+        const questions = screeningWorksheetToQuestions(normalizedWorksheet, row.questions);
 
         const shouldSave = Boolean(detail.id || detail.interview_round || detail.interview_status || questions.length > 0);
         if (!shouldSave) {
@@ -1345,7 +1535,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     ]);
 
     saveScreeningRef.current = () => {
-        void saveExpandedScreening();
+        screeningFooterStateRef.current?.save();
     };
 
     const selectAllMatchingCandidates = useCallback(async () => {
@@ -1452,7 +1642,10 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
 
     if (!open || !job) return null;
 
-    const title = job.client_job_designation ?? job.industry_designation ?? 'Job';
+    const title = (displayJob.client_job_designation ?? displayJob.industry_designation ?? 'Job')
+        .replace(/,\s*$/, '')
+        .trim();
+    const jobOwnerDisplay = getJobOwnerDisplayFromJob(displayJob);
     const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
     const showingFrom = totalCount === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
     const showingTo = Math.min(page * PAGE_SIZE, totalCount);
@@ -1471,6 +1664,8 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     let footerSaveStatus: SaveStatus = 'saved';
     if (notesFooterActive && notesFooterState) {
         footerSaveStatus = notesFooterState.status;
+    } else if (screeningFooterActive && screeningFooterState) {
+        footerSaveStatus = screeningFooterState.status;
     } else if (screeningFooterActive) {
         footerSaveStatus = screeningSaving ? 'saving' : screeningDirty ? 'unsaved' : 'saved';
     }
@@ -1513,92 +1708,22 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
             </div>
         ) : null;
 
-    const screeningFooterSecondaryButtonClass =
-        'inline-flex h-10 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-[#7C3AED] shadow-sm transition hover:border-purple-200 hover:bg-purple-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-45';
+    const footerSecondaryActions = undefined;
 
-    const footerSecondaryActions =
-        notesFooterActive && notesFooterState ? (
-            <>
-                <button
-                    type="button"
-                    onClick={notesFooterState.startNew}
-                    className={screeningFooterSecondaryButtonClass}
-                >
-                    <Plus className="h-4 w-4 shrink-0" aria-hidden />
-                    New note
-                </button>
-                <button
-                    type="button"
-                    disabled={!notesFooterState.canEdit}
-                    onClick={notesFooterState.startEdit}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-45"
-                    aria-label="Edit selected note"
-                >
-                    <FileEdit className="h-4 w-4 shrink-0" aria-hidden />
-                    Edit
-                </button>
-                {notesFooterState.canDelete ? (
-                    <button
-                        type="button"
-                        disabled={notesFooterState.isDeleting}
-                        onClick={notesFooterState.deleteSelected}
-                        className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-sm font-semibold text-red-600 shadow-sm transition hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:ring-offset-2 disabled:opacity-50"
-                        aria-label="Delete selected note"
-                    >
-                        {notesFooterState.isDeleting ? (
-                            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                        ) : (
-                            <Trash2 className="h-4 w-4" aria-hidden />
-                        )}
-                        Delete
-                    </button>
-                ) : null}
-            </>
-        ) : screeningFooterActive ? (
-            <button
-                type="button"
-                disabled={screeningSaving || !expandedScreeningDraft}
-                onClick={handleFooterAddQuestion}
-                className={screeningFooterSecondaryButtonClass}
-                aria-label="Add screening question"
-            >
-                <Plus className="h-4 w-4 shrink-0" aria-hidden />
-                Add question
-            </button>
-        ) : undefined;
+    const footerPrimaryAction = undefined;
 
-    const footerPrimaryAction =
-        notesFooterActive && notesFooterState
-            ? {
-                  label: 'Save note',
-                  onClick: notesFooterState.save,
-                  disabled: !notesFooterState.canSave,
-                  loading: notesFooterState.status === 'saving',
-                  ariaLabel: 'Save note changes',
-              }
-            : screeningFooterActive
-              ? {
-                    label: 'Save screening',
-                    onClick: () => saveScreeningRef.current(),
-                    disabled:
-                        screeningSaving ||
-                        !hasScreeningContent(expandedScreeningDraft) ||
-                        !screeningDirty,
-                    loading: screeningSaving,
-                    ariaLabel: 'Save screening Q and A',
-                }
-              : undefined;
-
-    const showFooterStatus = Boolean((notesFooterActive && notesFooterState) || screeningFooterActive);
+    const showFooterStatus = Boolean(
+        (notesFooterActive && notesFooterState) || (screeningFooterActive && screeningFooterState),
+    );
 
     return (
         <div
-            className="fixed inset-y-0 left-0 right-0 z-[70] flex items-center justify-center overflow-hidden bg-black/35 p-2 sm:p-3 lg:left-[10.5rem] lg:bg-transparent lg:p-4"
+            className="fixed inset-y-0 left-0 right-0 z-[70] flex items-stretch justify-stretch overflow-hidden bg-black/35 p-0 lg:left-[10.5rem] lg:bg-transparent"
             onClick={onClose}
         >
             <div
                 ref={modalRef}
-                className={`fixed flex flex-col overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-2xl shadow-black/20 ${
+                className={`fixed flex flex-col overflow-hidden rounded-xl border border-gray-100 bg-white shadow-2xl shadow-black/20 ${
                     isDragging || isResizing
                         ? 'select-none shadow-black/30 transition-none'
                         : 'transition-[box-shadow,opacity,transform] duration-150'
@@ -1615,7 +1740,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                 aria-labelledby="best-matches-title"
             >
                 <div
-                    className={`flex touch-none select-none items-start justify-between gap-4 border-b border-gray-100 px-4 py-3 sm:px-5 sm:py-4 ${
+                    className={`flex shrink-0 touch-none select-none items-center justify-between gap-3 border-b border-gray-100 px-3 py-2 sm:px-4 ${
                         isDragging ? 'cursor-grabbing' : 'cursor-grab'
                     }`}
                     onPointerDown={handleHeaderPointerDown}
@@ -1623,25 +1748,57 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                     onPointerUp={stopDragging}
                     onPointerCancel={stopDragging}
                 >
-                    <div className="min-w-0">
-                        <h2 id="best-matches-title" className="text-lg font-semibold text-gray-900">
+                    <div className="min-w-0 flex-1">
+                        <h2 id="best-matches-title" className="text-base font-semibold text-gray-900">
                             Short Listed
                         </h2>
-                        <p className="mt-0.5 truncate text-sm text-gray-500" title={`${job.lead?.company_name ?? ''} — ${title}`}>
-                            <span className="font-medium text-gray-700">{job.lead?.company_name ?? 'Company'}</span>
-                            {' · '}
-                            {title}
-                        </p>
+                        <div className="mt-0.5 space-y-0.5 text-xs text-gray-600">
+                            <p className="font-medium text-gray-800">
+                                {displayJob.lead?.company_name?.trim() || 'Company'} - {title}
+                            </p>
+                            <p>
+                                Job owner -{' '}
+                                <span className="font-medium text-gray-800">
+                                    {jobOwnerDisplay.isUnassigned
+                                        ? 'Unassigned'
+                                        : jobOwnerDisplay.nameLabel}
+                                </span>
+                            </p>
+                            <p>
+                                Email -{' '}
+                                <span className="font-medium text-gray-800">
+                                    {jobOwnerDisplay.email ?? '—'}
+                                </span>
+                            </p>
+                        </div>
                     </div>
-                    <button
-                        type="button"
-                        data-no-drag="true"
-                        onClick={onClose}
-                        className="shrink-0 rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
-                        aria-label="Close"
-                    >
-                        <X className="h-5 w-5" />
-                    </button>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                        <InstantHoverTooltip content="Coming soon">
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                data-no-drag="true"
+                                className="h-8 gap-1.5 text-xs font-semibold text-gray-900 hover:text-gray-900"
+                                aria-label="Report (coming soon)"
+                                onClick={() => {
+                                    // TODO: Implement candidate/job report generation.
+                                }}
+                            >
+                                <BarChart2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                Report
+                            </Button>
+                        </InstantHoverTooltip>
+                        <button
+                            type="button"
+                            data-no-drag="true"
+                            onClick={onClose}
+                            className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+                            aria-label="Close"
+                        >
+                            <X className="h-5 w-5" />
+                        </button>
+                    </div>
                 </div>
 
                 <div
@@ -1685,15 +1842,15 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                     />
                 ))}
 
-                <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-3 py-2 sm:px-5 sm:py-3">
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                     {error && (
-                        <div className="mb-3 rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-700">
+                        <div className="mx-3 mb-2 shrink-0 rounded-lg border border-red-100 bg-red-50 px-3 py-1.5 text-xs text-red-700 sm:mx-4">
                             {error}
                         </div>
                     )}
                     {totalCount > 0 && (
-                        <div className="mb-2 shrink-0 space-y-2">
-                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-100 bg-gray-50/80 px-3 py-2 text-xs text-gray-600">
+                        <div className="mx-3 mb-2 shrink-0 sm:mx-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-100 bg-gray-50/80 px-2 py-1.5 text-[11px] text-gray-600">
                                 <span>
                                     {selectedIds.size === 0 ? (
                                         'No candidates selected.'
@@ -1801,64 +1958,68 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                 </div>
                             </div>
                             {shareFeedback && (
-                                <p className="text-xs text-emerald-700" role="status">
+                                <p className="mt-1 text-[11px] text-emerald-700" role="status">
                                     {shareFeedback}
                                 </p>
                             )}
                         </div>
                     )}
                     {listQuery.isLoading && candidates.length === 0 ? (
-                        <div className="flex justify-center py-12 text-gray-500">
+                        <div className="flex flex-1 items-center justify-center text-gray-500">
                             <Loader2 className="h-8 w-8 animate-spin" />
                         </div>
                     ) : !listQuery.isError && candidates.length === 0 ? (
-                        <p className="py-8 text-center text-sm text-gray-500">No matching candidates in your pool.</p>
+                        <p className="flex flex-1 items-center justify-center text-sm text-gray-500">No matching candidates in your pool.</p>
                     ) : (
-                        <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-gray-100">
-                        <table className="min-w-[1360px] table-fixed text-left text-xs sm:text-sm">
-                            <thead className="sticky top-0 z-30 bg-white text-[10px] font-semibold uppercase tracking-wider text-blue-600">
-                                <tr className="border-b border-gray-100">
-                                    <th className="sticky left-0 z-40 w-8 bg-white py-2 pl-2 pr-1 shadow-[6px_0_10px_-10px_rgba(0,0,0,0.35)]">
+                        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-0 pb-2 sm:px-1">
+                        <table className={BEST_MATCH_TABLE}>
+                            <BestMatchColGroup />
+                            <thead className="sticky top-0 z-20 bg-white shadow-[0_1px_0_0_rgb(243,244,246)]">
+                                <tr className="h-12 border-b border-gray-100">
+                                    <th className={cn(BEST_MATCH_TH, 'text-center')}>
                                         <span className="sr-only">Expand</span>
                                     </th>
-                                    <th className="sticky left-8 z-40 w-8 bg-white py-2 px-1">
+                                    <th className={cn(BEST_MATCH_TH, 'text-center')}>
                                         <input
                                             ref={headerCheckboxRef}
                                             type="checkbox"
                                             checked={allOnPageSelected}
                                             onChange={togglePageSelection}
                                             disabled={loading || pageIds.length === 0}
-                                            className="h-4 w-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
+                                            className="h-3.5 w-3.5 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
                                             aria-label="Select all on this page"
                                         />
                                     </th>
-                                    <th className="sticky left-16 z-40 w-36 bg-white py-2 px-2">Name</th>
-                                    <th className="w-44 py-2 px-2">Email</th>
-                                    <th className="w-32 py-2 px-2">Phone</th>
-                                    <th className="sticky left-52 z-40 w-36 bg-white py-2 px-2 shadow-[8px_0_12px_-12px_rgba(0,0,0,0.4)]">Status</th>
-                                    <th className="w-24 py-2 px-2 text-right">ATS</th>
-                                    <th className="w-40 py-2 px-2">Current title</th>
-                                    <th className="w-28 py-2 px-2 text-right">
-                                        <SortHeader label="Expected Salary" sortKey="expected_ctc" sort={sort} onSort={toggleSort} align="right" />
+                                    <th className={BEST_MATCH_TH}>Name</th>
+                                    <th className={BEST_MATCH_TH}>Email</th>
+                                    <th className={BEST_MATCH_TH}>Phone</th>
+                                    <th className={BEST_MATCH_TH}>Status</th>
+                                    <th className={cn(BEST_MATCH_TH, 'normal-case')}>
+                                        Candidate coordinator
                                     </th>
-                                    <th className="w-28 py-2 px-2">Expected Joining</th>
-                                    <th className="w-24 py-2 px-2 text-right">Current CTC</th>
-                                    <th className="w-24 py-2 px-2">Notice</th>
-                                    <th className="w-40 py-2 px-2">Current Designation</th>
-                                    <th className="w-32 py-2 px-2">Location</th>
-                                    <th className="w-20 py-2 px-2 text-right">
-                                        <SortHeader label="Yrs exp" sortKey="years_of_experience" sort={sort} onSort={toggleSort} align="right" />
+                                    <th className={BEST_MATCH_TH}>ATS</th>
+                                    <th className={cn(BEST_MATCH_TH, COL_FROM_WIDE_MODAL, 'normal-case')}>Title</th>
+                                    <th className={cn(BEST_MATCH_TH, COL_FROM_WIDE_MODAL, 'normal-case')}>
+                                        <SortHeader label="Exp. salary" sortKey="expected_ctc" sort={sort} onSort={toggleSort} align="center" />
                                     </th>
-                                    <th className="min-w-[11rem] max-w-[14rem] py-2 px-2 text-left">
-                                        <span className="inline-flex items-center gap-1">
+                                    <th className={cn(BEST_MATCH_TH, 'normal-case')}>Expected Joining</th>
+                                    <th className={cn(BEST_MATCH_TH, COL_FROM_DESKTOP, 'normal-case')}>Cur. CTC</th>
+                                    <th className={BEST_MATCH_TH}>Notice</th>
+                                    <th className={cn(BEST_MATCH_TH, 'normal-case')}>Designation</th>
+                                    <th className={cn(BEST_MATCH_TH, COL_FROM_DESKTOP, 'normal-case')}>Location</th>
+                                    <th className={cn(BEST_MATCH_TH, COL_FROM_WIDE_MODAL)}>
+                                        <SortHeader label="Yrs" sortKey="years_of_experience" sort={sort} onSort={toggleSort} align="center" />
+                                    </th>
+                                    <th className={BEST_MATCH_TH}>
+                                        <span className="inline-flex items-center justify-center gap-0.5">
                                             Notes
                                             <span title="Latest candidate note preview">
-                                                <Info className="h-3.5 w-3.5 text-slate-400" aria-hidden />
+                                                <Info className="h-3 w-3 shrink-0 text-slate-400" aria-hidden />
                                             </span>
                                         </span>
                                     </th>
-                                    <th className="w-16 py-2 px-2 text-center">Resume</th>
-                                    <th className="min-w-[9rem] py-2 px-2 text-right">Actions</th>
+                                    <th className={BEST_MATCH_TH}>Resume</th>
+                                    <th className={BEST_MATCH_TH}>Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -1890,11 +2051,11 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                     }
                                                 }}
                                             >
-                                                <td className="sticky left-0 z-20 bg-white py-2 pl-2 pr-1 align-middle shadow-[6px_0_10px_-10px_rgba(0,0,0,0.35)] group-hover:bg-purple-50">
+                                                <td className={cn(BEST_MATCH_TD, 'px-1 text-center bg-white group-hover:bg-purple-50')}>
                                                     {nid !== null ? (
                                                         <button
                                                             type="button"
-                                                            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-gray-400 hover:bg-purple-50 hover:text-purple-700 focus:outline-none focus:ring-2 focus:ring-purple-400"
+                                                            className="inline-flex h-5 w-5 items-center justify-center rounded text-gray-400 hover:bg-purple-50 hover:text-purple-700 focus:outline-none focus:ring-2 focus:ring-purple-400"
                                                             aria-expanded={isExpanded}
                                                             aria-label={`${isExpanded ? 'Collapse' : 'Expand'} screening QnA for ${c.full_name || 'candidate'}`}
                                                             onClick={(e) => {
@@ -1915,14 +2076,14 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                         <span className="text-gray-300">—</span>
                                                     )}
                                                 </td>
-                                            <td className="sticky left-8 z-20 bg-white px-1 py-2 align-middle group-hover:bg-purple-50">
+                                            <td className={cn(BEST_MATCH_TD, 'px-1 text-center bg-white group-hover:bg-purple-50')}>
                                                 {nid !== null ? (
                                                     <input
                                                         type="checkbox"
                                                         checked={checked}
                                                             onChange={() => toggleSelection(nid)}
                                                         disabled={loading}
-                                                        className="h-4 w-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
+                                                        className="h-3.5 w-3.5 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
                                                         aria-label={`Select ${c.full_name || 'candidate'}`}
                                                         onClick={(e) => e.stopPropagation()}
                                                     />
@@ -1932,7 +2093,8 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                             </td>
                                             <td
                                                 className={cn(
-                                                    'sticky left-16 z-20 max-w-36 truncate bg-white px-2 py-2 font-medium text-gray-900 group-hover:bg-purple-50',
+                                                    BEST_MATCH_TD_NAME,
+                                                    'group-hover:bg-purple-50',
                                                     isAnyInlineEditing && 'bg-purple-50',
                                                 )}
                                                 title={c.full_name || ''}
@@ -1956,7 +2118,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                 ) : (
                                                     <Link
                                                         href={`/candidates/${String(c.id)}/contact`}
-                                                        className="text-purple-700 hover:underline"
+                                                        className="block truncate text-purple-700 hover:underline"
                                                         onClick={(e) => e.stopPropagation()}
                                                     >
                                                         {c.full_name || '—'}
@@ -1964,7 +2126,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                 )}
                                             </td>
                                             <td
-                                                className={cn('truncate px-2 py-2 text-gray-600', BEST_MATCH_EDITABLE_CELL)}
+                                                className={cn(BEST_MATCH_TD_EMAIL, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
                                                 title={c.primary_email}
                                                 onDoubleClick={(e) => {
                                                     e.stopPropagation();
@@ -1985,11 +2147,11 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                         {renderInlineEditControls(c, 'primary_email')}
                                                     </div>
                                                 ) : (
-                                                    c.primary_email || '—'
+                                                    <span className="line-clamp-2">{c.primary_email || '—'}</span>
                                                 )}
                                             </td>
                                             <td
-                                                className={cn('truncate px-2 py-2 text-gray-600', BEST_MATCH_EDITABLE_CELL)}
+                                                className={cn(BEST_MATCH_TD_PHONE, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
                                                 title={c.phone || ''}
                                                 onDoubleClick={(e) => {
                                                     e.stopPropagation();
@@ -2010,18 +2172,27 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                         {renderInlineEditControls(c, 'phone')}
                                                     </div>
                                                 ) : (
-                                                    c.phone || '—'
+                                                    <span className="block truncate">{c.phone || '—'}</span>
                                                 )}
                                             </td>
-                                            <td className="sticky left-52 z-20 bg-white px-2 py-2 align-middle shadow-[8px_0_12px_-12px_rgba(0,0,0,0.4)] group-hover:bg-purple-50" onClick={(e) => e.stopPropagation()}>
+                                            <td className={cn(BEST_MATCH_TD_STATUS, 'group-hover:bg-purple-50')} onClick={(e) => e.stopPropagation()}>
                                                 <CandidateStatusSelect
                                                     candidateId={c.id}
                                                     status={c.status || 'new'}
                                                     shortlistJobId={jobIdNum}
+                                                    className="w-full min-w-0 [&>button]:h-10 [&>button]:px-2 [&>button]:text-[13px] [&_span]:text-[13px]"
                                                 />
                                             </td>
                                             <td
-                                                className="truncate px-2 py-2 text-right text-gray-600"
+                                                className={cn(BEST_MATCH_TD_TRUNC, 'group-hover:bg-purple-50')}
+                                                title={getJobOwnerDisplay(c.candidate_coordinator).compactLabel}
+                                            >
+                                                <span className="block truncate">
+                                                    {getJobOwnerDisplay(c.candidate_coordinator).compactLabel}
+                                                </span>
+                                            </td>
+                                            <td
+                                                className={cn(BEST_MATCH_TD_NUMERIC, 'group-hover:bg-purple-50')}
                                                 onClick={(e) => e.stopPropagation()}
                                             >
                                                 <InstantHoverTooltip
@@ -2031,7 +2202,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                             ? `ATS match score: ${formatJobAtsScore(c.job_ats_score)}`
                                                             : 'No ATS score for this job yet')
                                                     }
-                                                    className="w-full text-right"
+                                                    className="flex w-full justify-center"
                                                 >
                                                     {formatJobAtsScore(c.job_ats_score) === '—' ? (
                                                         <span className="text-gray-400">—</span>
@@ -2043,7 +2214,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                 </InstantHoverTooltip>
                                             </td>
                                             <td
-                                                className={cn('truncate px-2 py-2 text-gray-600', BEST_MATCH_EDITABLE_CELL)}
+                                                className={cn(BEST_MATCH_TD_TRUNC, COL_FROM_WIDE_MODAL, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
                                                 title={c.current_title || ''}
                                                 onDoubleClick={(e) => {
                                                     e.stopPropagation();
@@ -2064,11 +2235,11 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                         {renderInlineEditControls(c, 'current_title')}
                                                     </div>
                                                 ) : (
-                                                    c.current_title || '—'
+                                                    <span className="block truncate">{c.current_title || '—'}</span>
                                                 )}
                                             </td>
                                             <td
-                                                className={cn('px-2 py-2 text-right text-gray-600', BEST_MATCH_EDITABLE_CELL)}
+                                                className={cn(BEST_MATCH_TD_NUMERIC, COL_FROM_WIDE_MODAL, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
                                                 title={displayValue(c.expected_salary ?? c.expected_ctc)}
                                                 onDoubleClick={(e) => {
                                                     e.stopPropagation();
@@ -2094,7 +2265,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                 )}
                                             </td>
                                             <td
-                                                className={cn('px-2 py-2 text-gray-600', BEST_MATCH_EDITABLE_CELL)}
+                                                className={cn(BEST_MATCH_TD_NUMERIC, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
                                                 title={displayValue(c.expected_joining_date ?? c.expected_joining)}
                                                 onDoubleClick={(e) => {
                                                     e.stopPropagation();
@@ -2114,11 +2285,11 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                         {renderInlineEditControls(c, 'expected_joining')}
                                                     </div>
                                                 ) : (
-                                                    formatDate(c.expected_joining_date ?? c.expected_joining)
+                                                    <span className="block truncate">{formatDate(c.expected_joining_date ?? c.expected_joining)}</span>
                                                 )}
                                             </td>
                                             <td
-                                                className={cn('px-2 py-2 text-right text-gray-600', BEST_MATCH_EDITABLE_CELL)}
+                                                className={cn(BEST_MATCH_TD_NUMERIC, COL_FROM_DESKTOP, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
                                                 title={displayValue(c.current_ctc)}
                                                 onDoubleClick={(e) => {
                                                     e.stopPropagation();
@@ -2144,7 +2315,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                 )}
                                             </td>
                                             <td
-                                                className={cn('truncate px-2 py-2 text-gray-600', BEST_MATCH_EDITABLE_CELL)}
+                                                className={cn(BEST_MATCH_TD_NUMERIC, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
                                                 title={c.notice_period || ''}
                                                 onDoubleClick={(e) => {
                                                     e.stopPropagation();
@@ -2165,11 +2336,11 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                         {renderInlineEditControls(c, 'notice_period')}
                                                     </div>
                                                 ) : (
-                                                    c.notice_period || '—'
+                                                    <span className="block truncate">{c.notice_period || '—'}</span>
                                                 )}
                                             </td>
                                             <td
-                                                className={cn('truncate px-2 py-2 text-gray-600', BEST_MATCH_EDITABLE_CELL)}
+                                                className={cn(BEST_MATCH_TD_TRUNC, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
                                                 title={c.current_designation || ''}
                                                 onDoubleClick={(e) => {
                                                     e.stopPropagation();
@@ -2190,11 +2361,11 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                         {renderInlineEditControls(c, 'current_designation')}
                                                     </div>
                                                 ) : (
-                                                    c.current_designation || '—'
+                                                    <span className="block truncate">{c.current_designation || '—'}</span>
                                                 )}
                                             </td>
                                             <td
-                                                className={cn('truncate px-2 py-2 text-gray-600', BEST_MATCH_EDITABLE_CELL)}
+                                                className={cn(BEST_MATCH_TD_TRUNC, COL_FROM_DESKTOP, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
                                                 title={c.current_location || ''}
                                                 onDoubleClick={(e) => {
                                                     e.stopPropagation();
@@ -2215,11 +2386,11 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                         {renderInlineEditControls(c, 'current_location')}
                                                     </div>
                                                 ) : (
-                                                    c.current_location || '—'
+                                                    <span className="block truncate">{c.current_location || '—'}</span>
                                                 )}
                                             </td>
                                             <td
-                                                className={cn('px-2 py-2 text-right text-gray-600', BEST_MATCH_EDITABLE_CELL)}
+                                                className={cn(BEST_MATCH_TD_NUMERIC, COL_FROM_WIDE_MODAL, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
                                                 onDoubleClick={(e) => {
                                                     e.stopPropagation();
                                                     startInlineEdit(c, 'years_of_experience');
@@ -2245,7 +2416,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                 )}
                                             </td>
                                             <td
-                                                className="max-w-[14rem] bg-slate-50/40 px-2 py-2.5 align-top"
+                                                className={cn(BEST_MATCH_TD, 'bg-slate-50/40 text-center group-hover:bg-purple-50')}
                                                 onClick={(e) => e.stopPropagation()}
                                             >
                                                 <BestMatchNotesCell
@@ -2259,33 +2430,35 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                     }
                                                 />
                                             </td>
-                                            <td className="px-2 py-2 text-center" onClick={(e) => e.stopPropagation()}>
+                                            <td className={cn(BEST_MATCH_TD, 'text-center group-hover:bg-purple-50')} onClick={(e) => e.stopPropagation()}>
                                                 <DocumentOpenButton href={c.resume} title="Open resume">
                                                     <FileText className="h-4 w-4" aria-hidden />
                                                 </DocumentOpenButton>
                                             </td>
-                                            <td className="px-2 py-2 text-right" onClick={(e) => e.stopPropagation()}>
+                                            <td className={cn(BEST_MATCH_TD_ACTIONS, 'group-hover:bg-purple-50')} onClick={(e) => e.stopPropagation()}>
                                                 {nid !== null ? (
-                                                    <Button
-                                                        type="button"
-                                                        variant="outline"
-                                                        size="sm"
-                                                        className="h-7 gap-1 whitespace-nowrap border-red-200 px-2 text-[11px] text-red-700 hover:bg-red-50"
-                                                        disabled={removingCandidateId === nid}
-                                                        onClick={() =>
-                                                            setRemoveConfirmCandidate({
-                                                                id: nid,
-                                                                name: c.full_name || c.primary_email || 'Candidate',
-                                                            })
-                                                        }
-                                                    >
-                                                        {removingCandidateId === nid ? (
-                                                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-                                                        ) : (
-                                                            <UserMinus className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                                                        )}
-                                                        Remove
-                                                    </Button>
+                                                    <InstantHoverTooltip content="Remove from shortlist">
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            size="sm"
+                                                            className="h-7 w-7 border-red-200 p-0 text-red-700 hover:bg-red-50"
+                                                            disabled={removingCandidateId === nid}
+                                                            aria-label="Remove from shortlist"
+                                                            onClick={() =>
+                                                                setRemoveConfirmCandidate({
+                                                                    id: nid,
+                                                                    name: c.full_name || c.primary_email || 'Candidate',
+                                                                })
+                                                            }
+                                                        >
+                                                            {removingCandidateId === nid ? (
+                                                                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                                                            ) : (
+                                                                <UserMinus className="h-3.5 w-3.5" aria-hidden />
+                                                            )}
+                                                        </Button>
+                                                    </InstantHoverTooltip>
                                                 ) : (
                                                     '—'
                                                 )}
@@ -2293,8 +2466,8 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                         </tr>
                                             {isExpanded && (
                                                 <tr key={`${String(c.id)}-screening`} className="border-b border-purple-100 bg-purple-50/20">
-                                                    <td colSpan={18} className="px-2 py-3 sm:px-4">
-                                                        <div className="mb-3 inline-flex rounded-lg border border-purple-100 bg-white p-1 shadow-sm">
+                                                    <td colSpan={19} className="min-w-0 px-3 py-3 sm:px-4">
+                                                        <div className="mb-4 inline-flex rounded-lg border border-purple-100 bg-white p-1 shadow-sm">
                                                             <button
                                                                 type="button"
                                                                 onClick={(e) => {
@@ -2327,28 +2500,35 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                             </button>
                                                         </div>
                                                         {expandedDetailTab === 'screening' ? (
-                                                            <CandidateScreeningPanel
-                                                                row={activeDraft}
-                                                                loading={screeningQuery.isLoading || (screeningQuery.isFetching && !activeDraft)}
-                                                                error={panelError}
-                                                                stageChoices={stageChoicesQuery.data ?? []}
-                                                                saving={savingCandidateId === nid}
-                                                                saveError={panelSaveError}
-                                                                saveMessage={panelSaveMessage}
-                                                                onDetailChange={updateExpandedDetail}
-                                                                onQuestionChange={updateExpandedQuestion}
-                                                                onAddQuestion={addExpandedQuestion}
-                                                                onRemoveQuestion={removeExpandedQuestion}
-                                                                onSave={() => void saveExpandedScreening()}
-                                                                hideFooter
-                                                            />
+                                                            <div className="rounded-xl border border-purple-100 bg-gradient-to-b from-purple-50/30 to-white p-4 sm:p-5">
+                                                                <CandidateScreeningPanel
+                                                                    row={activeDraft}
+                                                                    loading={screeningQuery.isLoading || (screeningQuery.isFetching && !activeDraft)}
+                                                                    error={panelError}
+                                                                    stageChoices={stageChoicesQuery.data ?? []}
+                                                                    saving={savingCandidateId === nid}
+                                                                    saveError={panelSaveError}
+                                                                    dirty={isScreeningRowDirty(
+                                                                        activeDraft,
+                                                                        screeningQuery.data ?? undefined,
+                                                                    )}
+                                                                    onDetailChange={updateExpandedDetail}
+                                                                    onWorksheetChange={updateExpandedWorksheet}
+                                                                    onSave={saveExpandedScreening}
+                                                                    onFooterStateChange={
+                                                                        isExpanded && expandedDetailTab === 'screening'
+                                                                            ? handleScreeningFooterStateChange
+                                                                            : undefined
+                                                                    }
+                                                                />
+                                                            </div>
                                                         ) : (
-                                                            <div className="overflow-hidden rounded-xl border border-purple-100 bg-white p-4 shadow-sm">
+                                                            <div className="rounded-xl border border-purple-100 bg-gradient-to-b from-purple-50/30 to-white p-4 sm:p-5">
                                                                 <CandidateNotesPanel
                                                                     candidateId={c.id}
                                                                     compact
                                                                     textareaId={`best-match-notes-${String(c.id)}`}
-                                                                    actionsPlacement="footer"
+                                                                    actionsPlacement="embedded"
                                                                     onFooterStateChange={
                                                                         isExpanded && expandedDetailTab === 'notes'
                                                                             ? handleNotesFooterStateChange
@@ -2370,7 +2550,8 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                 </div>
 
                 <FormActionFooter
-                    sticky
+                    sticky={false}
+                    className="shrink-0 px-3 py-2 sm:px-4"
                     leading={paginationLeading}
                     saveStatus={showFooterStatus ? footerSaveStatus : undefined}
                     secondaryActions={footerSecondaryActions}

@@ -157,6 +157,7 @@ def apply_candidate_filters(
       notice_period — icontains
       expected_joining_from, expected_joining_to — date range (inclusive)
       status — exact match (case-insensitive)
+      candidate_coordinator_id — active link assigned to this coordinator user id
     """
     # Broad search (legacy-friendly: `search` is DRF default; `q` alias)
     broad = _get_param(params, "search") or _get_param(params, "q")
@@ -271,6 +272,18 @@ def apply_candidate_filters(
     st = _get_param(params, "status")
     if st and st.lower() not in ("all", "all status", ""):
         qs = qs.filter(status__iexact=st)
+
+    coord_raw = _get_param(params, "candidate_coordinator_id")
+    if coord_raw not in (None, ""):
+        try:
+            coord_id = int(str(coord_raw).strip())
+        except (TypeError, ValueError):
+            pass
+        else:
+            qs = qs.filter(
+                candidate_job_links__candidate_coordinator_id=coord_id,
+                candidate_job_links__is_active=True,
+            ).distinct()
 
     return qs
 

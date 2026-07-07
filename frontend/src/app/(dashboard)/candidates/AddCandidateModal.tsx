@@ -6,6 +6,7 @@ import {
     candidateService,
     Candidate,
     CreateCandidatePayload,
+    type CandidateJobLinkWrite,
     type CandidateCreateUploadError,
     type ResumeAutofillResult,
 } from '@/modules/candidates/services/candidateService';
@@ -26,6 +27,9 @@ import {
 import { cn } from '@/lib/utils';
 import { CANDIDATE_STATUS_OPTIONS } from '@/modules/candidates/candidateStatus';
 import { jobsService, type Job } from '@/modules/jobs/services/jobsService';
+import { companiesService } from '@/modules/companies/services/companiesService';
+import { getJobOwnerDisplay } from '@/modules/jobs/jobOwnerDisplay';
+import type { JobOwner } from '@/modules/jobs/services/jobsService';
 import {
     BulkJobLinkSelectors,
 } from '@/modules/candidates/bulk/BulkJobLinkSelectors';
@@ -69,27 +73,31 @@ const DOC_ACTION_PREVIEW =
 const DOC_ACTION_REMOVE =
     'inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md border border-red-200 text-red-600 bg-white hover:bg-red-50 transition';
 
-function collectJobLinkIds(rows: JobLinkRow[]): number[] {
-    const ids: number[] = [];
+function collectCandidateJobLinks(rows: JobLinkRow[]): CandidateJobLinkWrite[] {
+    const links: CandidateJobLinkWrite[] = [];
     const seen = new Set<number>();
     for (const row of rows) {
         if (row.jobId === '') continue;
-        const id = Number(row.jobId);
-        if (!Number.isFinite(id) || seen.has(id)) continue;
-        seen.add(id);
-        ids.push(id);
+        const jobId = Number(row.jobId);
+        if (!Number.isFinite(jobId) || seen.has(jobId)) continue;
+        seen.add(jobId);
+        links.push({
+            job_description_id: jobId,
+            candidate_coordinator_id:
+                row.coordinatorId === '' || row.coordinatorId == null ? null : Number(row.coordinatorId),
+        });
     }
-    return ids;
+    return links;
 }
 
 function buildJobLinkPayload(
     rows: JobLinkRow[],
     options: { isEdit: boolean; shouldSyncLinks: boolean },
-): Pick<CreateCandidatePayload, 'job_description_ids'> | Record<string, never> {
+): Pick<CreateCandidatePayload, 'candidate_job_links'> | Record<string, never> {
     if (!options.shouldSyncLinks) return {};
-    const ids = collectJobLinkIds(rows);
-    if (ids.length > 0) return { job_description_ids: ids };
-    if (options.isEdit) return { job_description_ids: [] };
+    const links = collectCandidateJobLinks(rows);
+    if (links.length > 0) return { candidate_job_links: links };
+    if (options.isEdit) return { candidate_job_links: [] };
     return {};
 }
 
@@ -689,6 +697,8 @@ export function AddCandidateModal({
     const [linkableJobs, setLinkableJobs] = useState<Job[]>([]);
     const [linkableJobsLoading, setLinkableJobsLoading] = useState(false);
     const [linkableJobsError, setLinkableJobsError] = useState<string | null>(null);
+    const [coordinatorOptions, setCoordinatorOptions] = useState<JobOwner[]>([]);
+    const [coordinatorsLoading, setCoordinatorsLoading] = useState(false);
     const [jobLinkRows, setJobLinkRows] = useState<JobLinkRow[]>(() => [createEmptyJobLinkRow()]);
     const [detailLinksLoadState, setDetailLinksLoadState] = useState<'idle' | 'loading' | 'loaded' | 'error'>('idle');
     const jobLinksTouchedRef = useRef(false);
@@ -871,9 +881,13 @@ export function AddCandidateModal({
                                 id: createJobLinkRowId(),
                                 leadId: posting.lead_id,
                                 jobId: posting.job_description_id,
+                                coordinatorId: posting.candidate_coordinator_id ?? '',
                                 readOnly: posting.is_linkable === false,
                                 companyLabel: posting.company_name,
                                 jobTitleLabel: posting.job_title,
+                                coordinatorLabel: posting.candidate_coordinator
+                                    ? getJobOwnerDisplay(posting.candidate_coordinator).compactLabel
+                                    : undefined,
                                 status: posting.status,
                                 isArchived: posting.is_archived,
                             })),
@@ -901,6 +915,31 @@ export function AddCandidateModal({
             cancelled = true;
         };
     }, [initialData?.id, isBulkImport]);
+
+    useEffect(() => {
+        if (isBulkImport) return;
+        const controller = new AbortController();
+        setCoordinatorsLoading(true);
+        void (async () => {
+            try {
+                const members = await companiesService.getMembers({ signal: controller.signal });
+                if (controller.signal.aborted) return;
+                setCoordinatorOptions(
+                    members
+                        .map((row) => row.user)
+                        .filter((user): user is JobOwner => Boolean(user?.id)),
+                );
+            } catch (e) {
+                if (controller.signal.aborted || isAbortError(e)) return;
+                setCoordinatorOptions([]);
+            } finally {
+                if (!controller.signal.aborted) setCoordinatorsLoading(false);
+            }
+        })();
+        return () => {
+            controller.abort();
+        };
+    }, [isBulkImport]);
 
     useEffect(() => {
         if (isBulkImport) return;
@@ -1388,13 +1427,13 @@ export function AddCandidateModal({
             const apiErrs: Record<string, string> = extractValidationFieldErrors(data);
             if (Object.keys(apiErrs).length === 0) {
                 apiErrs.general = createdId
-                    ? manualJobLink.job_description_ids?.length
+                    ? manualJobLink.candidate_job_links?.length
                         ? 'Candidate was saved, but linking to the selected job(s) failed. Fix the issue and save again.'
                         : 'Candidate was created, but document upload failed. Fix the issue and retry to update the same candidate.'
                     : getApiError(err) || 'Failed to save candidate.';
             }
-            if (manualJobLink.job_description_ids?.length && createdId && !apiErrs.job_description_ids) {
-                apiErrs.job_description_ids =
+            if (manualJobLink.candidate_job_links?.length && createdId && !apiErrs.candidate_job_links) {
+                apiErrs.candidate_job_links =
                     apiErrs.general || 'Could not link to the selected job(s). Save again to retry.';
             }
             setErrors(apiErrs);
@@ -1499,10 +1538,12 @@ export function AddCandidateModal({
                                         onChange={handleJobLinkRowsChange}
                                         jobs={linkableJobs}
                                         leads={linkableLeadOptions}
+                                        coordinatorOptions={coordinatorOptions}
+                                        coordinatorsLoading={coordinatorsLoading}
                                         jobsLoading={linkableJobsLoading}
                                         jobsError={linkableJobsError}
                                         disabled={submitting || parsingResume}
-                                        error={errors.job_description_ids || errors.general}
+                                        error={errors.job_description_ids || errors.candidate_job_links || errors.general}
                                     />
                                     {!linkableJobsLoading &&
                                         linkableLeadOptions.length === 0 &&

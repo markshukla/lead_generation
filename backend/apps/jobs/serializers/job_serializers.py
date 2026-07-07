@@ -13,7 +13,7 @@ from django.contrib.auth import get_user_model
 
 from core import enums
 from apps.candidates.services import resume_service
-from apps.companies import selectors as company_selectors
+from apps.companies.validators import validate_assignable_company_member
 from apps.leads import selectors as lead_selectors
 from apps.jobs import selectors as job_selectors
 from apps.jobs.models import JobDescription
@@ -55,25 +55,11 @@ class JobLeadMiniSerializer(serializers.ModelSerializer):
 
 def _validate_job_owner(*, owner: User | None, request) -> User | None:
     """Ensure owner is assignable for the current user / company context."""
-    if owner is None:
-        return None
-    if request is None or not getattr(request, "user", None) or not request.user.is_authenticated:
-        raise serializers.ValidationError("Authentication required to assign a job owner.")
-    user = request.user
-    if user.is_superuser or user.is_staff:
-        return owner
-    company_id = company_selectors.resolve_company_id_for_user(
-        user=user,
-        company_id_header=request.headers.get("X-Company-Id"),
+    return validate_assignable_company_member(
+        assignee=owner,
+        request=request,
+        field_label="Job owner",
     )
-    if company_id:
-        member_ids = company_selectors.get_active_member_user_ids(company_id=company_id)
-        if owner.pk not in member_ids:
-            raise serializers.ValidationError("Owner must be an active company member.")
-        return owner
-    if owner.pk != user.pk:
-        raise serializers.ValidationError("You can only assign yourself as the job owner.")
-    return owner
 
 
 class JobDescriptionListSerializer(serializers.ModelSerializer):
@@ -192,6 +178,10 @@ class JobDescriptionCreateUpdateSerializer(serializers.ModelSerializer):
         return _validate_job_owner(owner=value, request=self.context.get("request"))
 
     def validate(self, attrs: dict) -> dict:
+        instance = getattr(self, "instance", None)
+        if instance is None and attrs.get("owner") is None:
+            raise serializers.ValidationError({"owner_id": "Job owner is required."})
+
         smin, smax = attrs.get("salary_min"), attrs.get("salary_max")
         if smin is not None and smax is not None and smin > smax:
             raise serializers.ValidationError({"salary_max": "salary_max must be >= salary_min."})
@@ -200,7 +190,6 @@ class JobDescriptionCreateUpdateSerializer(serializers.ModelSerializer):
         if emin is not None and emax is not None and emin > emax:
             raise serializers.ValidationError({"experience_max": "experience_max must be >= experience_min."})
 
-        instance = getattr(self, "instance", None)
         lead = attrs.get("lead")
         if lead is None and instance is not None:
             lead = instance.lead

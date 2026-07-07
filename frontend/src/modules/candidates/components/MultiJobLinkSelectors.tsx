@@ -9,16 +9,19 @@ import {
     formatJobOptionLabel,
     jobsForLeadId,
 } from '@/modules/candidates/jobLinkUtils';
-import type { Job } from '@/modules/jobs/services/jobsService';
+import { formatOwnerOptionLabel } from '@/modules/jobs/jobOwnerDisplay';
+import type { Job, JobOwner } from '@/modules/jobs/services/jobsService';
 
 export type JobLinkRow = {
     id: string;
     leadId: number | '';
     jobId: number | '';
+    coordinatorId?: number | '';
     /** Historical archived/closed link — read-only except remove. */
     readOnly?: boolean;
     companyLabel?: string;
     jobTitleLabel?: string;
+    coordinatorLabel?: string;
     status?: string;
     isArchived?: boolean;
 };
@@ -31,7 +34,7 @@ export function createJobLinkRowId(): string {
 }
 
 export function createEmptyJobLinkRow(id = createJobLinkRowId()): JobLinkRow {
-    return { id, leadId: '', jobId: '' };
+    return { id, leadId: '', jobId: '', coordinatorId: '' };
 }
 
 const SEL =
@@ -52,6 +55,8 @@ type Props = {
     onChange: (rows: JobLinkRow[]) => void;
     jobs: Job[];
     leads?: JobLinkLeadOption[];
+    coordinatorOptions?: JobOwner[];
+    coordinatorsLoading?: boolean;
     jobsLoading?: boolean;
     jobsError?: string | null;
     disabled?: boolean;
@@ -63,6 +68,8 @@ export function MultiJobLinkSelectors({
     onChange,
     jobs,
     leads,
+    coordinatorOptions = [],
+    coordinatorsLoading = false,
     jobsLoading = false,
     jobsError = null,
     disabled = false,
@@ -99,7 +106,7 @@ export function MultiJobLinkSelectors({
                             key={row.id}
                             className="flex items-end gap-2 rounded-md border border-amber-200/80 bg-amber-50/50 px-2.5 py-2"
                         >
-                            <div className="min-w-0 flex-1 grid w-full grid-cols-1 gap-2 sm:grid-cols-2 sm:items-end sm:gap-3">
+                            <div className="min-w-0 flex-1 grid w-full grid-cols-1 gap-2 sm:grid-cols-3 sm:items-end sm:gap-3">
                                 <div className="min-w-0 w-full">
                                     <span className={LB}>Company name</span>
                                     <p className="truncate px-0.5 text-xs text-gray-800">
@@ -118,6 +125,12 @@ export function MultiJobLinkSelectors({
                                             </span>
                                         ) : null}
                                     </div>
+                                </div>
+                                <div className="min-w-0 w-full">
+                                    <span className={cn(LB, 'whitespace-nowrap')}>Candidate coordinator</span>
+                                    <p className="truncate px-0.5 text-xs text-gray-800">
+                                        {row.coordinatorLabel?.trim() || '—'}
+                                    </p>
                                 </div>
                             </div>
                             {rows.length > 1 || row.readOnly ? (
@@ -144,10 +157,11 @@ export function MultiJobLinkSelectors({
                 const availableJobs = rowJobs.filter((job) => !takenElsewhere(job.id));
                 const rowIdSuffix = `${row.id}-company`;
                 const rowJobSuffix = `${row.id}-job`;
+                const rowCoordSuffix = `${row.id}-coordinator`;
 
                 return (
                     <div key={row.id} className="flex items-end gap-2">
-                        <div className="min-w-0 flex-1 grid w-full min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 sm:items-end sm:gap-3">
+                        <div className="min-w-0 flex-1 grid w-full min-w-0 grid-cols-1 gap-2 sm:grid-cols-3 sm:items-end sm:gap-3">
                             <div className="min-w-0 w-full">
                                 <label className={LB} htmlFor={rowIdSuffix}>
                                     Company name
@@ -209,6 +223,36 @@ export function MultiJobLinkSelectors({
                                         No job postings for this client — post a job under Jobs first.
                                     </p>
                                 )}
+                            </div>
+                            <div className="min-w-0 w-full">
+                                <label className={cn(LB, 'whitespace-nowrap')} htmlFor={rowCoordSuffix}>
+                                    Candidate coordinator
+                                </label>
+                                <select
+                                    id={rowCoordSuffix}
+                                    className={SEL}
+                                    disabled={disabled || coordinatorsLoading || row.jobId === ''}
+                                    value={row.coordinatorId === '' || row.coordinatorId == null ? '' : String(row.coordinatorId)}
+                                    onChange={(e) => {
+                                        const v = e.target.value;
+                                        updateRow(row.id, {
+                                            coordinatorId: v === '' ? '' : Number(v),
+                                        });
+                                    }}
+                                >
+                                    <option value="">
+                                        {row.jobId === ''
+                                            ? 'Select a job first…'
+                                            : coordinatorsLoading
+                                              ? 'Loading members…'
+                                              : 'Optional — select coordinator'}
+                                    </option>
+                                    {coordinatorOptions.map((member) => (
+                                        <option key={member.id} value={member.id}>
+                                            {formatOwnerOptionLabel(member)}
+                                        </option>
+                                    ))}
+                                </select>
                             </div>
                         </div>
                         {rows.length > 1 ? (

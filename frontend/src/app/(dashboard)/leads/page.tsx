@@ -34,7 +34,7 @@ import { buildFormErrorsFromApiError, getApiError } from '@/lib/apiUtils';
 import { cn } from '@/lib/utils';
 
 /** Table header cells — match candidates list */
-const LEAD_TH = 'px-4 py-3 text-[11px] font-bold text-blue-600 uppercase tracking-wider whitespace-nowrap';
+const LEAD_TH = 'px-4 py-3 text-sm font-semibold text-blue-700 uppercase tracking-wide whitespace-nowrap';
 
 type Lead = LeadListItem & { email: string; status: string };
 type InlineDebugSnapshot = {

@@ -17,8 +17,13 @@ import {
 } from 'lucide-react';
 import { WhatsAppBrandIcon } from '@/brand';
 import { cn } from '@/lib/utils';
-import { candidateService, type Candidate } from '@/modules/candidates/services/candidateService';
+import {
+    candidateService,
+    type Candidate,
+    type LinkedJobPosting,
+} from '@/modules/candidates/services/candidateService';
 import { CandidateStatusBadge } from '@/modules/candidates/components/CandidateStatusBadge';
+import { getJobOwnerDisplay } from '@/modules/jobs/jobOwnerDisplay';
 import { CandidateNotesPanel } from '@/modules/candidates/components/CandidateNotesPanel';
 import {
     CandidateEmailPanel,
@@ -70,6 +75,39 @@ function formatAppliedDate(value?: string) {
         day: 'numeric',
         year: 'numeric',
     });
+}
+
+function LinkedJobCoordinatorDisplay({ posting }: { posting: LinkedJobPosting }) {
+    const coordinator = getJobOwnerDisplay(posting.candidate_coordinator);
+    const company = posting.company_name?.trim() || '—';
+    const jobTitle = posting.job_title?.trim() || '—';
+
+    return (
+        <div className="rounded-xl border border-gray-100 bg-gray-50 p-3.5">
+            <p className="text-[13px] font-semibold text-gray-900">{company}</p>
+            <p className="mt-0.5 text-[12px] text-gray-600">{jobTitle}</p>
+            <div className="mt-3 border-t border-gray-200/80 pt-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+                    Candidate Coordinator
+                </p>
+                {coordinator.isUnassigned ? (
+                    <p className="mt-1 text-[13px] font-semibold text-gray-700">Unassigned</p>
+                ) : (
+                    <div className="mt-1 space-y-0.5">
+                        {coordinator.name ? (
+                            <p className="text-[13px] font-semibold text-gray-900">{coordinator.name}</p>
+                        ) : null}
+                        {coordinator.email ? (
+                            <p className="text-[12px] text-gray-600">{coordinator.email}</p>
+                        ) : null}
+                        {!coordinator.name && !coordinator.email ? (
+                            <p className="text-[13px] font-semibold text-gray-700">Unassigned</p>
+                        ) : null}
+                    </div>
+                )}
+            </div>
+        </div>
+    );
 }
 
 /**
@@ -147,6 +185,7 @@ export function ContactCandidatePanel({
     const interviewTimeShort = hydrated.interview_schedule
         ? hydrated.interview_schedule.split(' - ')[0]?.trim() || hydrated.interview_schedule
         : null;
+    const linkedJobPostings = hydrated.linked_job_postings ?? [];
 
     const footerLabel = activeTab === 'email'
         ? 'Send Email'
@@ -282,6 +321,22 @@ export function ContactCandidatePanel({
                         </div>
                     </dl>
                 </div>
+
+                {linkedJobPostings.length > 0 ? (
+                    <div className="mt-4 border-t border-gray-100 pt-4">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+                            Linked Job Postings
+                        </p>
+                        <div className="mt-2 space-y-2">
+                            {linkedJobPostings.map((posting) => (
+                                <LinkedJobCoordinatorDisplay
+                                    key={posting.job_description_id}
+                                    posting={posting}
+                                />
+                            ))}
+                        </div>
+                    </div>
+                ) : null}
             </div>
 
             <div className={cn('flex shrink-0 border-b border-gray-100', fullPage ? 'px-6' : 'px-5')}>

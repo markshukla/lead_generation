@@ -1,6 +1,7 @@
 import { apiClient } from '@/services/apiClient';
 import { API_ROUTES } from '@/services/apiRoutes';
 import { unwrapApiResponse, getApiError } from '@/lib/apiUtils';
+import type { JobOwner } from '@/modules/jobs/services/jobsService';
 
 /** Only these keys may be sent as form/JSON fields. Excludes file URLs (`resume` / `offer_letter`) so multipart PATCH does not send strings where DRF expects files. */
 const CANDIDATE_WRITABLE_KEYS: (keyof CreateCandidatePayload)[] = [
@@ -30,13 +31,14 @@ const CANDIDATE_WRITABLE_KEYS: (keyof CreateCandidatePayload)[] = [
     'bulk_import_state',
     'job_description_id',
     'job_description_ids',
+    'candidate_job_links',
     'shortlist_job_id',
 ];
 
 function pickCandidatePayload(data: Partial<CreateCandidatePayload>): Partial<CreateCandidatePayload> {
     const out: Partial<CreateCandidatePayload> = {};
     for (const key of CANDIDATE_WRITABLE_KEYS) {
-        if (key === 'job_description_ids' || key === 'job_description_id') continue;
+        if (key === 'job_description_ids' || key === 'job_description_id' || key === 'candidate_job_links') continue;
         const value = data[key];
         if (value === undefined || value === null) continue;
         if (typeof value === 'number' && Number.isNaN(value)) continue;
@@ -66,9 +68,25 @@ function extractJobDescriptionIds(data: Partial<CreateCandidatePayload>): number
     return raw.filter((id): id is number => typeof id === 'number' && Number.isFinite(id));
 }
 
-async function syncCandidateJobLinks(id: number | string, jobIds: number[]): Promise<void> {
+function extractCandidateJobLinks(
+    data: Partial<CreateCandidatePayload>,
+): CandidateJobLinkWrite[] | undefined {
+    if (!('candidate_job_links' in data)) return undefined;
+    const raw = data.candidate_job_links;
+    if (!Array.isArray(raw)) return [];
+    return raw;
+}
+
+async function syncCandidateJobLinks(
+    id: number | string,
+    payload: { jobIds?: number[]; jobLinks?: CandidateJobLinkWrite[] },
+): Promise<void> {
     try {
-        await apiClient.patch(API_ROUTES.candidates.detail(id), { job_description_ids: jobIds });
+        const body =
+            payload.jobLinks !== undefined
+                ? { candidate_job_links: payload.jobLinks }
+                : { job_description_ids: payload.jobIds ?? [] };
+        await apiClient.patch(API_ROUTES.candidates.detail(id), body);
     } catch (err) {
         const message = getApiError(err) || 'Failed to link candidate to selected jobs.';
         const linkError = new Error(message) as CandidateCreateUploadError;
@@ -169,6 +187,8 @@ export interface Candidate {
     job_ats_score?: number | string | null;
     /** Job-specific ATS breakdown when listing with `best_match_job`. */
     job_ats_feedback?: CandidateJobAtsFeedback | null;
+    /** Job-scoped coordinator when listing with `best_match_job`. */
+    candidate_coordinator?: JobOwner | null;
 }
 
 export type CandidateAtsProfile = {
@@ -188,6 +208,13 @@ export type LinkedJobPosting = {
     status?: string;
     is_archived?: boolean;
     is_linkable?: boolean;
+    candidate_coordinator_id?: number | null;
+    candidate_coordinator?: JobOwner | null;
+};
+
+export type CandidateJobLinkWrite = {
+    job_description_id: number;
+    candidate_coordinator_id?: number | null;
 };
 
 /** Paginated list or plain array from list endpoint */
@@ -265,6 +292,8 @@ export interface CreateCandidatePayload {
     job_description_id?: number;
     /** Link candidate to multiple job postings on save (write-only). */
     job_description_ids?: number[];
+    /** Structured job links with optional per-row coordinator (write-only). */
+    candidate_job_links?: CandidateJobLinkWrite[];
     /** When setting status to shortlisted, restore shortlist for this job (write-only). */
     shortlist_job_id?: number;
 }
@@ -464,17 +493,20 @@ export const candidateService = {
 
     async createCandidate(data: CreateCandidatePayload, files?: CandidateDocumentFiles) {
         const jobIds = extractJobDescriptionIds(data);
+        const jobLinks = extractCandidateJobLinks(data);
         const payload = pickCandidatePayload(data) as CreateCandidatePayload;
         const hasUpload = Boolean(files?.resume || files?.offer_letter);
 
         if (!hasUpload) {
             const body: Record<string, unknown> = { ...payload };
-            if (jobIds !== undefined) {
+            if (jobLinks !== undefined) {
+                body.candidate_job_links = jobLinks;
+            } else if (jobIds !== undefined) {
                 body.job_description_ids = jobIds;
             }
             const response = await apiClient.post(API_ROUTES.candidates.list, body);
             const created = normalizeCandidate(unwrapApiResponse<Candidate>(response.data));
-            if (jobIds !== undefined && jobIds.length > 0) {
+            if ((jobLinks !== undefined && jobLinks.length > 0) || (jobIds !== undefined && jobIds.length > 0)) {
                 return candidateService.getCandidate(created.id);
             }
             return created;
@@ -485,8 +517,12 @@ export const candidateService = {
         const response = await apiClient.post(API_ROUTES.candidates.list, fd);
         const created = normalizeCandidate(unwrapApiResponse<Candidate>(response.data));
 
+        if (jobLinks !== undefined) {
+            await syncCandidateJobLinks(created.id, { jobLinks });
+            return candidateService.getCandidate(created.id);
+        }
         if (jobIds !== undefined && jobIds.length > 0) {
-            await syncCandidateJobLinks(created.id, jobIds);
+            await syncCandidateJobLinks(created.id, { jobIds });
             return candidateService.getCandidate(created.id);
         }
         return created;
@@ -499,6 +535,7 @@ export const candidateService = {
         clears?: CandidateDocumentClears,
     ) {
         const jobIds = extractJobDescriptionIds(data);
+        const jobLinks = extractCandidateJobLinks(data);
         const payload = pickCandidatePayload(data);
         const url = API_ROUTES.candidates.detail(id);
         const hasUpload = Boolean(files?.resume || files?.offer_letter);
@@ -514,8 +551,12 @@ export const candidateService = {
                 await apiClient.patch(url, clearBody);
             }
             updated = await patchCandidateWithFiles(url, payload, files!);
+            if (jobLinks !== undefined) {
+                await syncCandidateJobLinks(id, { jobLinks });
+                return candidateService.getCandidate(id);
+            }
             if (jobIds !== undefined) {
-                await syncCandidateJobLinks(id, jobIds);
+                await syncCandidateJobLinks(id, { jobIds });
                 return candidateService.getCandidate(id);
             }
             return updated;
@@ -524,13 +565,15 @@ export const candidateService = {
         const jsonBody: Record<string, unknown> = { ...payload };
         if (clearResume) jsonBody.resume = null;
         if (clearOfferLetter) jsonBody.offer_letter = null;
-        if (jobIds !== undefined) {
+        if (jobLinks !== undefined) {
+            jsonBody.candidate_job_links = jobLinks;
+        } else if (jobIds !== undefined) {
             jsonBody.job_description_ids = jobIds;
         }
 
         const response = await apiClient.patch(url, jsonBody);
         updated = normalizeCandidate(unwrapApiResponse<Candidate>(response.data), id);
-        if (jobIds !== undefined) {
+        if (jobLinks !== undefined || jobIds !== undefined) {
             return candidateService.getCandidate(id);
         }
         return updated;

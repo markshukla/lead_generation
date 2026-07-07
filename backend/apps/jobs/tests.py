@@ -789,10 +789,39 @@ class JobOwnerApiTests(APITestCase):
             is_active=True,
         )
 
-    def test_create_defaults_owner_to_logged_in_user(self):
+    def test_create_requires_explicit_owner_id(self):
         response = self.client.post(
             "/jobs/job-descriptions/",
-            {"lead": self.lead.pk, "client_job_designation": "Default Owner Role"},
+            {"lead": self.lead.pk, "client_job_designation": "Missing Owner Role"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        fields = response.data["error"]["fields"]
+        self.assertIn("owner_id", fields)
+        self.assertFalse(JobDescription.objects.filter(client_job_designation="Missing Owner Role").exists())
+
+    def test_create_rejects_null_owner_id(self):
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {
+                "lead": self.lead.pk,
+                "client_job_designation": "Null Owner Role",
+                "owner_id": None,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        fields = response.data["error"]["fields"]
+        self.assertIn("owner_id", fields)
+
+    def test_create_with_explicit_owner_id(self):
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {
+                "lead": self.lead.pk,
+                "client_job_designation": "Default Owner Role",
+                "owner_id": self.user.pk,
+            },
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
@@ -882,6 +911,22 @@ class JobOwnerApiTests(APITestCase):
         detail_response = self.client.get(f"/jobs/job-descriptions/{job.pk}/")
         self.assertEqual(detail_response.status_code, status.HTTP_200_OK)
         self.assertEqual(detail_response.data["data"]["owner"]["id"], self.other_member.pk)
+
+    def test_list_and_detail_return_null_owner_for_unassigned_job(self):
+        job = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=81,
+            client_job_designation="Unassigned Role",
+            owner=None,
+        )
+        list_response = self.client.get("/jobs/job-descriptions/")
+        self.assertEqual(list_response.status_code, status.HTTP_200_OK)
+        row = next(item for item in list_response.data["data"]["results"] if item["id"] == job.pk)
+        self.assertIsNone(row["owner"])
+
+        detail_response = self.client.get(f"/jobs/job-descriptions/{job.pk}/")
+        self.assertEqual(detail_response.status_code, status.HTTP_200_OK)
+        self.assertIsNone(detail_response.data["data"]["owner"])
 
     def test_list_filter_by_owner_id(self):
         owned_by_other = JobDescription.objects.create(

@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeft, Briefcase, MapPin, Calendar, User, Building2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { jobsService, Job } from '@/modules/jobs/services/jobsService';
+import { getJobOwnerDisplayFromJob } from '@/modules/jobs/jobOwnerDisplay';
 import { getApiError } from '@/lib/apiUtils';
 
 const JOB_TYPE_LABELS: Record<string, string> = {
@@ -75,9 +76,7 @@ export default function JobDetailPage() {
 
     const jobTypeLabel = job?.job_type ? (JOB_TYPE_LABELS[job.job_type] ?? job.job_type.replace(/_/g, ' ')) : '—';
     const jobStatusLabel = job?.status ? (JOB_STATUS_LABELS[job.status] ?? job.status.replace(/_/g, ' ')) : '—';
-    const jobOwnerLabel = job?.owner
-        ? `${job.owner.first_name ?? ''} ${job.owner.last_name ?? ''}`.trim() || job.owner.email || '—'
-        : '—';
+    const jobOwnerDisplay = getJobOwnerDisplayFromJob(job ?? {});
 
     return (
         <div className="space-y-6">
@@ -162,10 +161,16 @@ export default function JobDetailPage() {
                                 <User className="h-5 w-5 text-gray-400 shrink-0 mt-0.5" />
                                 <div>
                                     <dt className="text-xs font-medium text-gray-500 uppercase">Job Owner</dt>
-                                    <dd className="mt-1 text-sm font-medium text-gray-900">{jobOwnerLabel}</dd>
-                                    {job.owner?.email && (
-                                        <dd className="text-xs text-gray-500">{job.owner.email}</dd>
-                                    )}
+                                    <dd className="mt-1 text-sm text-gray-900">
+                                        <span className="font-medium text-gray-600">Name:</span>{' '}
+                                        {jobOwnerDisplay.nameLabel}
+                                    </dd>
+                                    {jobOwnerDisplay.email ? (
+                                        <dd className="mt-0.5 text-sm text-gray-700">
+                                            <span className="font-medium text-gray-600">Email:</span>{' '}
+                                            {jobOwnerDisplay.email}
+                                        </dd>
+                                    ) : null}
                                 </div>
                             </div>
                             <div className="flex gap-3">

@@ -7,6 +7,7 @@ Use this for per-job pipeline, shortlists, hire/reject tracking, and reporting.
 Global candidate status remains on `Candidate`; this model is job-scoped.
 """
 
+from django.conf import settings
 from django.db import models
 from django.db.models import Q
 
@@ -67,6 +68,15 @@ class CandidateJobCorelation(BaseModel):
         blank=True,
         help_text="Breakdown of ATS score calculation for this candidate on this job.",
     )
+    candidate_coordinator = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="coordinated_candidates",
+        db_index=True,
+        help_text="Internal recruiter coordinating this candidate on this job.",
+    )
 
     class Meta:
         db_table = "candidate_job_corelation"
@@ -94,6 +104,14 @@ class CandidateJobCorelation(BaseModel):
             models.Index(
                 fields=["lead", "stage"],
                 name="cjd_lead_stage_idx",
+            ),
+            models.Index(
+                fields=["candidate_coordinator", "job_description"],
+                name="cjd_coord_job_idx",
+            ),
+            models.Index(
+                fields=["candidate_coordinator", "stage"],
+                name="cjd_coord_stage_idx",
             ),
         ]
         verbose_name = "Candidate job link"

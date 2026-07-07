@@ -29,6 +29,10 @@ import { StatusDropdown } from '@/components/ui/StatusDropdown';
 import { jobCompanyKey, isJobArchived, areAllJobsArchived } from '@/modules/jobs/archive/jobsArchive';
 import { useJobsArchiveActions } from '@/modules/jobs/hooks/useJobsArchive';
 import { jobsService, Job, CreateJobPayload, type JobOwner, type JobWritablePayload } from '@/modules/jobs/services/jobsService';
+import {
+    formatOwnerOptionLabel,
+    getJobOwnerDisplayFromJob,
+} from '@/modules/jobs/jobOwnerDisplay';
 import { JobBestMatchesModal } from '@/modules/jobs/components/JobBestMatchesModal';
 import { RelatedJobOpeningsModal } from '@/modules/jobs/components/RelatedJobOpeningsModal';
 import { getRelatedJobOpenings } from '@/modules/jobs/jobOpeningsUtils';
@@ -48,8 +52,8 @@ import {
     resolveMediaUrl,
 } from '@/modules/candidates/utils/documentPreview';
 
-/** Table header cells — match candidates list (`text-black`, 11px, uppercase) */
-const JOB_TH = 'px-4 py-3 text-[11px] font-semibold text-blue-600 uppercase tracking-wider whitespace-nowrap';
+/** Table header cells — match Short Listed / candidates list header typography */
+const JOB_TH = 'px-4 py-3 text-sm font-semibold text-blue-700 uppercase tracking-wide whitespace-nowrap';
 
 const JOB_TYPE_OPTIONS = [
     { value: 'full_time', label: 'Full Time' },
@@ -165,18 +169,7 @@ const formatJobStatus = (status?: string) => {
     return opt?.label ?? status.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 };
 
-const formatJobOwner = (job: Job) => {
-    const owner = job.owner;
-    if (!owner) return '—';
-    const name = `${owner.first_name ?? ''} ${owner.last_name ?? ''}`.trim();
-    return name || owner.email || '—';
-};
-
-const formatOwnerOptionLabel = (owner: JobOwner) => {
-    const name = `${owner.first_name ?? ''} ${owner.last_name ?? ''}`.trim();
-    if (name && owner.email) return `${name} (${owner.email})`;
-    return name || owner.email || `User #${owner.id}`;
-};
+const formatJobOwner = (job: Job) => getJobOwnerDisplayFromJob(job).compactLabel;
 
 const formatSalaryAmount = (value: number | undefined, currency?: string) => {
     if (value == null) return '—';
@@ -2318,11 +2311,11 @@ function JobsPageInner() {
             </div>
 
             {/* Actions + Search */}
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                    <div className="flex flex-col sm:flex-row gap-3 sm:flex-1 sm:max-w-2xl">
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="flex flex-col gap-4">
+                    <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:gap-3">
+                    <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                         <div
-                            className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5"
+                            className="inline-flex h-10 shrink-0 items-center rounded-lg border border-gray-200 bg-gray-50 p-0.5"
                             role="group"
                             aria-label="Group jobs table by"
                         >
@@ -2330,7 +2323,7 @@ function JobsPageInner() {
                                 type="button"
                                 onClick={() => setTableGroupBy('company')}
                                 className={cn(
-                                    'rounded-md px-3 py-1.5 text-xs font-semibold transition-colors',
+                                    'inline-flex h-full items-center rounded-md px-3 text-xs font-semibold transition-colors',
                                     tableGroupBy === 'company'
                                         ? 'bg-white text-purple-700 shadow-sm'
                                         : 'text-gray-600 hover:text-gray-900',
@@ -2342,7 +2335,7 @@ function JobsPageInner() {
                                 type="button"
                                 onClick={() => setTableGroupBy('job_title')}
                                 className={cn(
-                                    'rounded-md px-3 py-1.5 text-xs font-semibold transition-colors',
+                                    'inline-flex h-full items-center rounded-md px-3 text-xs font-semibold transition-colors whitespace-nowrap',
                                     tableGroupBy === 'job_title'
                                         ? 'bg-white text-purple-700 shadow-sm'
                                         : 'text-gray-600 hover:text-gray-900',
@@ -2351,7 +2344,7 @@ function JobsPageInner() {
                                 By job title
                             </button>
                         </div>
-                    <div className="relative flex-1">
+                    <div className="relative min-w-[12rem] flex-1 sm:min-w-[16rem]">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" aria-hidden="true" />
                         <input
                             type="search"
@@ -2386,12 +2379,11 @@ function JobsPageInner() {
                             </ul>
                         )}
                     </div>
-                    </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                         <select
                             value={statusFilter}
                             onChange={(e) => setStatusFilter(e.target.value)}
-                            className="h-10 px-3 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+                            className="h-10 shrink-0 px-3 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
                         >
                             <option value="all">All Status</option>
                             {JOB_STATUS_OPTIONS.map((opt) => (
@@ -2403,7 +2395,7 @@ function JobsPageInner() {
                         <select
                             value={deptFilter}
                             onChange={(e) => setDeptFilter(e.target.value)}
-                            className="h-10 px-3 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+                            className="h-10 shrink-0 px-3 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
                         >
                             <option value="all">All Locations</option>
                             {uniqueLocations.map((loc) => (
@@ -2415,7 +2407,7 @@ function JobsPageInner() {
                         <select
                             value={typeFilter}
                             onChange={(e) => setTypeFilter(e.target.value)}
-                            className="h-10 px-3 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+                            className="h-10 shrink-0 px-3 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
                         >
                             <option value="all">All Types</option>
                             {JOB_TYPE_OPTIONS.map((opt) => (
@@ -2424,7 +2416,7 @@ function JobsPageInner() {
                                 </option>
                             ))}
                         </select>
-                        <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 transition hover:bg-gray-50">
+                        <label className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 transition hover:bg-gray-50">
                             <input
                                 type="checkbox"
                                 checked={showArchived}
@@ -2435,6 +2427,7 @@ function JobsPageInner() {
                         </label>
                     </div>
                 </div>
+            </div>
             </div>
 
             {/* Error */}

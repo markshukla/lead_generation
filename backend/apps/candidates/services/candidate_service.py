@@ -8,12 +8,13 @@ All database mutations go through this layer — views and serializers
 should stay thin.
 """
 
-from typing import Optional
+from typing import Any, Optional
 
 import csv
 import logging
 
 from django.db import transaction, IntegrityError
+from django.db.models import Prefetch
 from django.http import HttpResponse
 
 from apps.candidates.choices import (
@@ -34,6 +35,7 @@ from core.utils import update_instance
 logger = logging.getLogger(__name__)
 
 _STATUS_NOT_IN_PAYLOAD = object()
+_COORDINATOR_NOT_PROVIDED = object()
 
 # Per-job stages that imply the candidate is still in an active hiring pipeline elsewhere.
 _ACTIVE_PIPELINE_STAGES_ELSEWHERE = frozenset({
@@ -193,6 +195,7 @@ def link_candidate_to_job_description(
     company_id: Optional[str] = None,
     link_source: CandidateJobLinkSource = CandidateJobLinkSource.MANUAL,
     replace_other_recruiter_links: bool = True,
+    candidate_coordinator_id: Any = _COORDINATOR_NOT_PROVIDED,
 ) -> CandidateJobCorelation | None:
     """
     Create an active CandidateJobCorelation row when the user may see the job.
@@ -227,9 +230,15 @@ def link_candidate_to_job_description(
         is_active=True,
     ).first()
     if existing:
+        update_fields = ["updated_at"]
         if existing.stage == CandidateJobStage.WITHDRAWN:
             existing.stage = CandidateJobStage.MATCHED
-            existing.save(update_fields=["stage", "updated_at"])
+            update_fields.append("stage")
+        if candidate_coordinator_id is not _COORDINATOR_NOT_PROVIDED:
+            existing.candidate_coordinator_id = candidate_coordinator_id
+            update_fields.append("candidate_coordinator")
+        if len(update_fields) > 1:
+            existing.save(update_fields=update_fields)
         persist_job_link_ats_score(
             existing,
             candidate=candidate,
@@ -239,12 +248,15 @@ def link_candidate_to_job_description(
         return existing
 
     try:
-        return score_and_persist_new_job_link(
-            candidate=candidate,
-            job=job,
-            stage=CandidateJobStage.MATCHED,
-            source=link_source,
-        )
+        create_kwargs: dict[str, Any] = {
+            "candidate": candidate,
+            "job": job,
+            "stage": CandidateJobStage.MATCHED,
+            "source": link_source,
+        }
+        if candidate_coordinator_id is not _COORDINATOR_NOT_PROVIDED:
+            create_kwargs["candidate_coordinator_id"] = candidate_coordinator_id
+        return score_and_persist_new_job_link(**create_kwargs)
     except IntegrityError:
         logger.debug(
             "CandidateJobCorelation create race for candidate=%s job=%s",
@@ -270,21 +282,42 @@ def sync_recruiter_job_links(
     *,
     user,
     candidate: Candidate,
-    job_description_ids: list[int],
+    job_description_ids: list[int] | None = None,
+    job_links: list[dict] | None = None,
     company_id: Optional[str] = None,
     link_source: CandidateJobLinkSource = CandidateJobLinkSource.MANUAL,
 ) -> None:
     """
-    Set recruiter-selected job links to exactly ``job_description_ids``.
+    Set recruiter-selected job links to exactly the provided jobs.
 
-    Removes active MANUAL / IMPORT links not in the list, then links each open/active
-    id without replacing siblings. Archived/closed historical links listed in
-    ``job_description_ids`` are preserved without re-linking. Raises ValueError when
-    any *new* job id is inaccessible.
+    ``job_links`` entries: ``{job_description_id, candidate_coordinator_id?}``.
+    When ``candidate_coordinator_id`` is omitted, existing coordinator values are
+    preserved on update. Legacy ``job_description_ids`` preserves coordinators too.
     """
     from apps.jobs import selectors as job_selectors
 
-    ids = list(dict.fromkeys(job_description_ids))
+    if job_links is not None:
+        specs: list[dict] = []
+        for raw in job_links:
+            jid = int(raw["job_description_id"])
+            spec: dict[str, Any] = {"job_description_id": jid}
+            if "candidate_coordinator_id" in raw:
+                spec["candidate_coordinator_id"] = raw.get("candidate_coordinator_id")
+            specs.append(spec)
+    elif job_description_ids is not None:
+        specs = [{"job_description_id": jid} for jid in job_description_ids]
+    else:
+        return
+
+    ids = list(dict.fromkeys(spec["job_description_id"] for spec in specs))
+    coordinator_by_job: dict[int, Any] = {}
+    for spec in specs:
+        jid = spec["job_description_id"]
+        if "candidate_coordinator_id" in spec:
+            coordinator_by_job[jid] = spec["candidate_coordinator_id"]
+        else:
+            coordinator_by_job[jid] = _COORDINATOR_NOT_PROVIDED
+
     linkable_ids = set(
         job_selectors.job_qs_linkable_for_user(user=user, company_id=company_id)
         .filter(pk__in=ids)
@@ -298,6 +331,7 @@ def sync_recruiter_job_links(
 
     failed: list[int] = []
     for jid in ids:
+        coordinator_id = coordinator_by_job.get(jid, _COORDINATOR_NOT_PROVIDED)
         if jid in linkable_ids:
             link = link_candidate_to_job_description(
                 user=user,
@@ -306,6 +340,7 @@ def sync_recruiter_job_links(
                 company_id=company_id,
                 link_source=link_source,
                 replace_other_recruiter_links=False,
+                candidate_coordinator_id=coordinator_id,
             )
             if not link:
                 failed.append(jid)
@@ -455,6 +490,62 @@ def resume_bulk_upload_drafts(*, user, candidate_ids: list) -> int:
 # CSV export
 # ---------------------------------------------------------------------------
 
+_EXPORT_LINK_PREFETCH = Prefetch(
+    "job_description_links",
+    queryset=(
+        CandidateJobCorelation.objects.filter(
+            is_active=True,
+            source__in=(
+                CandidateJobLinkSource.MANUAL,
+                CandidateJobLinkSource.IMPORT,
+            ),
+        )
+        .exclude(stage=CandidateJobStage.WITHDRAWN)
+        .select_related("candidate_coordinator")
+        .order_by("job_description_id")
+    ),
+    to_attr="export_linked_postings",
+)
+
+
+def _format_coordinator_export_label(*, user=None, coord_id=None, first_name=None, last_name=None, email=None) -> str:
+    """Human-readable coordinator label for CSV — name, then email, never user id."""
+    if user is None and not coord_id:
+        return "Unassigned"
+    if user is not None:
+        first_name = user.first_name
+        last_name = user.last_name
+        email = user.email
+    name = f"{first_name or ''} {last_name or ''}".strip()
+    if name:
+        return name
+    normalized_email = (email or "").strip()
+    if normalized_email:
+        return normalized_email
+    return "Unassigned"
+
+
+def _export_candidate_coordinator_cell(candidate: Candidate) -> str:
+    """
+    Job-scoped export (``best_match_job`` annotations) → single coordinator cell.
+    Otherwise join per linked posting with ``; `` (same ordering as detail API).
+    """
+    if hasattr(candidate, "job_link_coordinator_id"):
+        return _format_coordinator_export_label(
+            coord_id=candidate.job_link_coordinator_id,
+            first_name=getattr(candidate, "job_link_coordinator_first_name", None),
+            last_name=getattr(candidate, "job_link_coordinator_last_name", None),
+            email=getattr(candidate, "job_link_coordinator_email", None),
+        )
+
+    links = getattr(candidate, "export_linked_postings", None) or []
+    if not links:
+        return ""
+    return "; ".join(
+        _format_coordinator_export_label(user=link.candidate_coordinator) for link in links
+    )
+
+
 def export_candidates_csv(queryset) -> HttpResponse:
     """
     Stream candidates as a CSV download.
@@ -469,9 +560,11 @@ def export_candidates_csv(queryset) -> HttpResponse:
         "Full Name", "Email", "Phone", "Title", "Company",
         "Status", "Source", "Experience (Years)", "Current CTC", "Expected CTC",
         "Expected Joining",
+        "Candidate Coordinator",
     ])
 
-    for c in queryset.iterator(chunk_size=500):
+    export_qs = queryset.prefetch_related(_EXPORT_LINK_PREFETCH)
+    for c in export_qs.iterator(chunk_size=500):
         writer.writerow([
             c.full_name,
             c.primary_email,
@@ -484,6 +577,7 @@ def export_candidates_csv(queryset) -> HttpResponse:
             c.current_ctc or "",
             c.expected_ctc or "",
             c.expected_joining.isoformat() if c.expected_joining else "",
+            _export_candidate_coordinator_cell(c),
         ])
 
     return response

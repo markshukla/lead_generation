@@ -107,6 +107,7 @@ def score_and_persist_new_job_link(
     job: JobDescription,
     stage: str,
     source: str,
+    candidate_coordinator_id: int | None = None,
 ) -> CandidateJobCorelation:
     normalized, feedback, raw_score = calculate_job_match_ats_score_normalized(candidate, job)
     return CandidateJobCorelation.objects.create(
@@ -115,6 +116,7 @@ def score_and_persist_new_job_link(
         lead_id=job.lead_id,
         stage=stage,
         source=source,
+        candidate_coordinator_id=candidate_coordinator_id,
         ats_score=normalized,
         ats_feedback={
             **feedback,

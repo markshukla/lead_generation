@@ -17,6 +17,7 @@ from apps.candidates.choices import BulkImportState, CandidateJobLinkSource, Can
 from apps.candidates.models import Candidate
 from apps.candidates.models.candidate_job_corelation_model import CandidateJobCorelation
 from apps.candidates import selectors as candidate_selectors
+from apps.companies.validators import validate_assignable_company_member
 from core.s3_helper import build_private_file_url
 from core.serializers import UserMiniSerializer
 
@@ -44,6 +45,7 @@ class CandidateListSerializer(serializers.ModelSerializer):
     expected_joining_date = serializers.DateField(source="expected_joining", read_only=True)
     job_ats_score = serializers.SerializerMethodField()
     job_ats_feedback = serializers.SerializerMethodField()
+    candidate_coordinator = serializers.SerializerMethodField()
 
     class Meta:
         model  = Candidate
@@ -80,10 +82,22 @@ class CandidateListSerializer(serializers.ModelSerializer):
             "bulk_import_state",
             "job_ats_score",
             "job_ats_feedback",
+            "candidate_coordinator",
             "created_at",
             "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
+
+    def get_candidate_coordinator(self, obj):
+        coord_id = getattr(obj, "job_link_coordinator_id", None)
+        if not coord_id:
+            return None
+        return {
+            "id": coord_id,
+            "email": getattr(obj, "job_link_coordinator_email", None) or "",
+            "first_name": getattr(obj, "job_link_coordinator_first_name", None) or "",
+            "last_name": getattr(obj, "job_link_coordinator_last_name", None) or "",
+        }
 
     def get_interviews_count(self, obj):
         return getattr(obj, "calendar_events_count", 0)
@@ -156,7 +170,7 @@ class CandidateDetailSerializer(serializers.ModelSerializer):
                 ),
             )
             .exclude(stage=CandidateJobStage.WITHDRAWN)
-            .select_related("job_description", "job_description__lead")
+            .select_related("job_description", "job_description__lead", "candidate_coordinator")
             .order_by("job_description_id")
         )
         from apps.jobs import selectors as job_selectors
@@ -165,6 +179,7 @@ class CandidateDetailSerializer(serializers.ModelSerializer):
         for row in rows:
             job = row.job_description
             lead = getattr(job, "lead", None)
+            coordinator = row.candidate_coordinator
             out.append(
                 {
                     "job_description_id": row.job_description_id,
@@ -177,6 +192,10 @@ class CandidateDetailSerializer(serializers.ModelSerializer):
                     "status": getattr(job, "status", None) or "",
                     "is_archived": bool(getattr(job, "is_archived", False)),
                     "is_linkable": job_selectors.job_posting_is_linkable(job),
+                    "candidate_coordinator_id": row.candidate_coordinator_id,
+                    "candidate_coordinator": (
+                        UserMiniSerializer(coordinator).data if coordinator else None
+                    ),
                 }
             )
         return out
@@ -185,6 +204,59 @@ class CandidateDetailSerializer(serializers.ModelSerializer):
 # ---------------------------------------------------------------------------
 # Write serializer
 # ---------------------------------------------------------------------------
+
+class CandidateJobLinkWriteSerializer(serializers.Serializer):
+    """Structured per-job link payload (optional coordinator per row)."""
+
+    job_description_id = serializers.IntegerField()
+    candidate_coordinator_id = serializers.IntegerField(required=False, allow_null=True)
+
+    def validate_job_description_id(self, value):
+        request = self.context.get("request")
+        if not request or not getattr(request, "user", None) or not request.user.is_authenticated:
+            raise serializers.ValidationError("Authentication required.")
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError) as exc:
+            raise serializers.ValidationError("Must be a valid integer job id.") from exc
+        from apps.jobs import selectors as job_selectors
+
+        company_id = request.headers.get("X-Company-Id")
+        if job_selectors.job_qs_linkable_for_user(
+            user=request.user,
+            company_id=company_id,
+        ).filter(pk=parsed).exists():
+            return parsed
+
+        if parsed in self.context.get("existing_recruiter_job_ids", set()):
+            visible = (
+                job_selectors.get_job_queryset_for_user(
+                    user=request.user,
+                    company_id=company_id,
+                )
+                .filter(pk=parsed)
+                .exists()
+            )
+            if visible:
+                return parsed
+
+        raise serializers.ValidationError("Invalid or inaccessible job description.")
+
+    def validate_candidate_coordinator_id(self, value):
+        if value in (None, ""):
+            return None
+        from django.contrib.auth import get_user_model
+
+        assignee = get_user_model().objects.filter(pk=value).first()
+        if assignee is None:
+            raise serializers.ValidationError("Invalid user.")
+        validated = validate_assignable_company_member(
+            assignee=assignee,
+            request=self.context.get("request"),
+            field_label="Candidate coordinator",
+        )
+        return validated.pk if validated else None
+
 
 class LenientUploadedFileField(serializers.FileField):
     """
@@ -247,6 +319,16 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
         write_only=True,
         help_text="Optional: link this candidate to one or more visible jobs after save.",
     )
+    candidate_job_links = CandidateJobLinkWriteSerializer(
+        many=True,
+        required=False,
+        allow_empty=True,
+        write_only=True,
+        help_text=(
+            "Optional structured job links with per-row candidate_coordinator_id. "
+            "Takes precedence over job_description_ids when both are supplied."
+        ),
+    )
     shortlist_job_id = serializers.IntegerField(
         required=False,
         allow_null=True,
@@ -277,6 +359,7 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
             "bulk_import_state",
             "job_description_id",
             "job_description_ids",
+            "candidate_job_links",
             "shortlist_job_id",
         ]
         extra_kwargs = {
@@ -285,6 +368,12 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
                 "validators": [],
             }
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        links_field = self.fields.get("candidate_job_links")
+        if links_field is not None:
+            links_field.child.context["existing_recruiter_job_ids"] = self._existing_recruiter_job_ids()
 
     # ------------------------------------------------------------------
     # Field-level validation
@@ -431,6 +520,24 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
             return None
         return self._validate_visible_job_id(value)
 
+    def validate_candidate_job_links(self, value):
+        if value in (None, ""):
+            return []
+        if not isinstance(value, list):
+            raise serializers.ValidationError("Must be a list of job link objects.")
+        seen: set[int] = set()
+        validated: list[dict] = []
+        for row in value:
+            jid = int(row["job_description_id"])
+            if jid in seen:
+                continue
+            seen.add(jid)
+            item: dict = {"job_description_id": jid}
+            if "candidate_coordinator_id" in row:
+                item["candidate_coordinator_id"] = row["candidate_coordinator_id"]
+            validated.append(item)
+        return validated
+
     def validate_job_description_ids(self, value):
         if value in (None, ""):
             return []
@@ -493,16 +600,30 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
             except ValueError as exc:
                 raise serializers.ValidationError({"secondary_emails": str(exc)}) from exc
 
+        job_links = attrs.get("candidate_job_links")
         multi_ids = attrs.get("job_description_ids")
         single_id = attrs.get("job_description_id")
-        if multi_ids is not None:
+
+        if job_links is not None:
+            attrs["candidate_job_links"] = job_links
+            attrs.pop("job_description_id", None)
+            attrs.pop("job_description_ids", None)
+        elif multi_ids is not None:
             attrs["job_description_ids"] = multi_ids
             attrs.pop("job_description_id", None)
+            attrs.pop("candidate_job_links", None)
         elif single_id is not None:
             attrs["job_description_ids"] = [single_id]
             attrs.pop("job_description_id", None)
-        elif self.partial is False and "job_description_ids" in getattr(self, "initial_data", {}):
-            attrs["job_description_ids"] = []
+            attrs.pop("candidate_job_links", None)
+        elif self.partial is False and (
+            "job_description_ids" in getattr(self, "initial_data", {})
+            or "candidate_job_links" in getattr(self, "initial_data", {})
+        ):
+            if "candidate_job_links" in getattr(self, "initial_data", {}):
+                attrs["candidate_job_links"] = []
+            else:
+                attrs["job_description_ids"] = []
             attrs.pop("job_description_id", None)
 
         return attrs

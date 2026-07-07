@@ -73,10 +73,8 @@ def allocate_client_job_id_for_lead(lead: Lead) -> int:
 
 
 @transaction.atomic
-def create_job(*, validated_data: dict, default_owner=None) -> JobDescription:
+def create_job(*, validated_data: dict) -> JobDescription:
     lead = validated_data["lead"]
-    if validated_data.get("owner") is None and default_owner is not None:
-        validated_data = {**validated_data, "owner": default_owner}
     if validated_data.get("client_job_id") is None:
         validated_data = {**validated_data, "client_job_id": allocate_client_job_id_for_lead(lead)}
     return JobDescription.objects.create(**validated_data)

@@ -104,10 +104,7 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
         return JobDescriptionCreateUpdateSerializer
 
     def perform_create(self, serializer):
-        instance = job_services.create_job(
-            validated_data=serializer.validated_data,
-            default_owner=self.request.user,
-        )
+        instance = job_services.create_job(validated_data=serializer.validated_data)
         serializer.instance = instance
 
     def perform_update(self, serializer):

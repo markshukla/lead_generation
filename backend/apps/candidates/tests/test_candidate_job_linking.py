@@ -759,6 +759,373 @@ class ShortlistRestoreApiTests(APITestCase):
         self.assertEqual(self.link_a.stage, CandidateJobStage.SHORTLISTED)
 
 
+class CandidateCoordinatorTests(APITestCase):
+    """Per-job candidate coordinator on candidate_job_corelation."""
+
+    def setUp(self):
+        from apps.companies.models import Company, CompanyMember, Role
+
+        User = get_user_model()
+        self.user = User.objects.create_user(
+            email="coord-rec@example.com",
+            password="x",
+            first_name="Rec",
+            last_name="Ruiter",
+        )
+        self.coordinator = User.objects.create_user(
+            email="coord-member@example.com",
+            password="x",
+            first_name="Coord",
+            last_name="One",
+        )
+        self.foreign_coordinator = User.objects.create_user(
+            email="coord-foreign@example.com",
+            password="x",
+            first_name="Foreign",
+            last_name="User",
+        )
+        self.client.force_authenticate(self.user)
+
+        self.company = Company.objects.create(name="Coord Co", created_by=self.user)
+        role = Role.objects.create(name="Recruiter", is_editable=False)
+        CompanyMember.objects.create(
+            company=self.company,
+            user=self.user,
+            role=role,
+            is_active=True,
+        )
+        CompanyMember.objects.create(
+            company=self.company,
+            user=self.coordinator,
+            role=role,
+            is_active=True,
+        )
+
+        self.lead = Lead.objects.create(
+            owner=self.user,
+            first_name="Coord",
+            last_name="Client",
+            email="coord.client@example.com",
+            company_name="Coord Co",
+        )
+        self.job_a = JobDescription.objects.create(
+            lead=self.lead,
+            industry_designation="Role A",
+            experience_min=None,
+            experience_max=None,
+        )
+        self.job_b = JobDescription.objects.create(
+            lead=self.lead,
+            industry_designation="Role B",
+            experience_min=None,
+            experience_max=None,
+        )
+
+    def test_create_with_structured_links_and_coordinator(self):
+        response = self.client.post(
+            "/candidates/candidates/",
+            {
+                "full_name": "With Coordinator",
+                "primary_email": "with-coord@example.com",
+                "candidate_job_links": [
+                    {
+                        "job_description_id": self.job_a.pk,
+                        "candidate_coordinator_id": self.coordinator.pk,
+                    }
+                ],
+            },
+            format="json",
+            HTTP_X_COMPANY_ID=str(self.company.pk),
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        cid = response.data["data"]["id"]
+        link = CandidateJobCorelation.objects.get(candidate_id=cid, job_description_id=self.job_a.pk)
+        self.assertEqual(link.candidate_coordinator_id, self.coordinator.pk)
+
+    def test_update_coordinator_for_existing_link(self):
+        create = self.client.post(
+            "/candidates/candidates/",
+            {
+                "full_name": "Update Coord",
+                "primary_email": "update-coord@example.com",
+                "candidate_job_links": [
+                    {"job_description_id": self.job_a.pk, "candidate_coordinator_id": self.coordinator.pk},
+                ],
+            },
+            format="json",
+            HTTP_X_COMPANY_ID=str(self.company.pk),
+        )
+        cid = create.data["data"]["id"]
+
+        other = get_user_model().objects.create_user(
+            email="coord-two@example.com",
+            password="x",
+            first_name="Coord",
+            last_name="Two",
+        )
+        from apps.companies.models import CompanyMember, Role
+
+        role = Role.objects.get(name="Recruiter")
+        CompanyMember.objects.create(
+            company=self.company,
+            user=other,
+            role=role,
+            is_active=True,
+        )
+
+        patch = self.client.patch(
+            f"/candidates/candidates/{cid}/",
+            {
+                "candidate_job_links": [
+                    {"job_description_id": self.job_a.pk, "candidate_coordinator_id": other.pk},
+                ],
+            },
+            format="json",
+            HTTP_X_COMPANY_ID=str(self.company.pk),
+        )
+        self.assertEqual(patch.status_code, status.HTTP_200_OK, patch.data)
+        link = CandidateJobCorelation.objects.get(candidate_id=cid, job_description_id=self.job_a.pk)
+        self.assertEqual(link.candidate_coordinator_id, other.pk)
+
+    def test_two_jobs_two_different_coordinators(self):
+        other = get_user_model().objects.create_user(
+            email="coord-two@example.com",
+            password="x",
+        )
+        from apps.companies.models import CompanyMember, Role
+
+        role = Role.objects.get(name="Recruiter")
+        CompanyMember.objects.create(
+            company=self.company,
+            user=other,
+            role=role,
+            is_active=True,
+        )
+
+        response = self.client.post(
+            "/candidates/candidates/",
+            {
+                "full_name": "Multi Coord",
+                "primary_email": "multi-coord@example.com",
+                "candidate_job_links": [
+                    {"job_description_id": self.job_a.pk, "candidate_coordinator_id": self.coordinator.pk},
+                    {"job_description_id": self.job_b.pk, "candidate_coordinator_id": other.pk},
+                ],
+            },
+            format="json",
+            HTTP_X_COMPANY_ID=str(self.company.pk),
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        cid = response.data["data"]["id"]
+        link_a = CandidateJobCorelation.objects.get(candidate_id=cid, job_description_id=self.job_a.pk)
+        link_b = CandidateJobCorelation.objects.get(candidate_id=cid, job_description_id=self.job_b.pk)
+        self.assertEqual(link_a.candidate_coordinator_id, self.coordinator.pk)
+        self.assertEqual(link_b.candidate_coordinator_id, other.pk)
+
+    def test_rejects_coordinator_from_another_company(self):
+        response = self.client.post(
+            "/candidates/candidates/",
+            {
+                "full_name": "Bad Coord",
+                "primary_email": "bad-coord@example.com",
+                "candidate_job_links": [
+                    {
+                        "job_description_id": self.job_a.pk,
+                        "candidate_coordinator_id": self.foreign_coordinator.pk,
+                    }
+                ],
+            },
+            format="json",
+            HTTP_X_COMPANY_ID=str(self.company.pk),
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, response.data)
+
+    def test_detail_returns_candidate_coordinator(self):
+        create = self.client.post(
+            "/candidates/candidates/",
+            {
+                "full_name": "Detail Coord",
+                "primary_email": "detail-coord@example.com",
+                "candidate_job_links": [
+                    {"job_description_id": self.job_a.pk, "candidate_coordinator_id": self.coordinator.pk},
+                ],
+            },
+            format="json",
+            HTTP_X_COMPANY_ID=str(self.company.pk),
+        )
+        cid = create.data["data"]["id"]
+        detail = self.client.get(f"/candidates/candidates/{cid}/", format="json")
+        self.assertEqual(detail.status_code, status.HTTP_200_OK, detail.data)
+        postings = detail.data["data"].get("linked_job_postings") or []
+        self.assertEqual(len(postings), 1)
+        row = postings[0]
+        self.assertEqual(row["candidate_coordinator_id"], self.coordinator.pk)
+        self.assertEqual(row["candidate_coordinator"]["email"], self.coordinator.email)
+
+    def test_best_match_list_returns_job_scoped_coordinator(self):
+        cand = Candidate.objects.create(
+            user=self.user,
+            full_name="List Coord",
+            primary_email="list-coord@example.com",
+        )
+        CandidateJobCorelation.objects.create(
+            candidate=cand,
+            job_description=self.job_a,
+            lead=self.lead,
+            stage=CandidateJobStage.MATCHED,
+            source=CandidateJobLinkSource.MANUAL,
+            candidate_coordinator=self.coordinator,
+        )
+
+        response = self.client.get(
+            "/candidates/candidates/",
+            {"best_match_job": str(self.job_a.pk)},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        results = response.data["data"]["results"]
+        row = next(item for item in results if item["id"] == cand.pk)
+        self.assertEqual(row["candidate_coordinator"]["id"], self.coordinator.pk)
+        self.assertEqual(row["candidate_coordinator"]["email"], self.coordinator.email)
+
+    def test_legacy_job_description_ids_still_works(self):
+        response = self.client.post(
+            "/candidates/candidates/",
+            {
+                "full_name": "Legacy Links",
+                "primary_email": "legacy-links@example.com",
+                "job_description_ids": [self.job_a.pk],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        cid = response.data["data"]["id"]
+        link = CandidateJobCorelation.objects.get(candidate_id=cid, job_description_id=self.job_a.pk)
+        self.assertIsNone(link.candidate_coordinator_id)
+
+    def test_clear_coordinator_via_structured_payload(self):
+        create = self.client.post(
+            "/candidates/candidates/",
+            {
+                "full_name": "Clear Coord",
+                "primary_email": "clear-coord@example.com",
+                "candidate_job_links": [
+                    {"job_description_id": self.job_a.pk, "candidate_coordinator_id": self.coordinator.pk},
+                ],
+            },
+            format="json",
+            HTTP_X_COMPANY_ID=str(self.company.pk),
+        )
+        cid = create.data["data"]["id"]
+        patch = self.client.patch(
+            f"/candidates/candidates/{cid}/",
+            {"candidate_job_links": [{"job_description_id": self.job_a.pk, "candidate_coordinator_id": None}]},
+            format="json",
+            HTTP_X_COMPANY_ID=str(self.company.pk),
+        )
+        self.assertEqual(patch.status_code, status.HTTP_200_OK, patch.data)
+        link = CandidateJobCorelation.objects.get(candidate_id=cid, job_description_id=self.job_a.pk)
+        self.assertIsNone(link.candidate_coordinator_id)
+        detail = self.client.get(f"/candidates/candidates/{cid}/", format="json")
+        posting = detail.data["data"]["linked_job_postings"][0]
+        self.assertIsNone(posting["candidate_coordinator_id"])
+        self.assertIsNone(posting["candidate_coordinator"])
+
+    def test_csv_export_includes_coordinator_name(self):
+        from apps.candidates.models import Candidate
+        from apps.candidates.services.candidate_service import export_candidates_csv
+
+        cand = Candidate.objects.create(
+            user=self.user,
+            full_name="CSV Coord",
+            primary_email="csv-coord@example.com",
+        )
+        CandidateJobCorelation.objects.create(
+            candidate=cand,
+            job_description=self.job_a,
+            lead=self.lead,
+            stage=CandidateJobStage.MATCHED,
+            source=CandidateJobLinkSource.MANUAL,
+            candidate_coordinator=self.coordinator,
+        )
+        response = export_candidates_csv(Candidate.objects.filter(pk=cand.pk))
+        body = response.content.decode("utf-8")
+        lines = body.strip().splitlines()
+        self.assertIn("Candidate Coordinator", lines[0])
+        self.assertIn("Coord One", lines[1])
+        self.assertNotIn(f"User #{self.coordinator.pk}", body)
+
+    def test_csv_export_multi_job_coordinators_semicolon_joined(self):
+        import csv
+        import io
+
+        from apps.candidates.models import Candidate
+        from apps.candidates.services.candidate_service import export_candidates_csv
+
+        other = get_user_model().objects.create_user(
+            email="csv-coord-b@example.com",
+            password="x",
+            first_name="Priya",
+            last_name="Sharma",
+        )
+        from apps.companies.models import CompanyMember, Role
+
+        role = Role.objects.get(name="Recruiter")
+        CompanyMember.objects.create(company=self.company, user=other, role=role, is_active=True)
+
+        cand = Candidate.objects.create(
+            user=self.user,
+            full_name="CSV Multi",
+            primary_email="csv-multi@example.com",
+        )
+        CandidateJobCorelation.objects.create(
+            candidate=cand,
+            job_description=self.job_a,
+            lead=self.lead,
+            stage=CandidateJobStage.MATCHED,
+            source=CandidateJobLinkSource.MANUAL,
+            candidate_coordinator=self.coordinator,
+        )
+        CandidateJobCorelation.objects.create(
+            candidate=cand,
+            job_description=self.job_b,
+            lead=self.lead,
+            stage=CandidateJobStage.MATCHED,
+            source=CandidateJobLinkSource.MANUAL,
+            candidate_coordinator=other,
+        )
+        response = export_candidates_csv(Candidate.objects.filter(pk=cand.pk))
+        rows = list(csv.reader(io.StringIO(response.content.decode("utf-8"))))
+        self.assertEqual(len(rows[0]), 12)
+        self.assertEqual(rows[0][-1], "Candidate Coordinator")
+        self.assertIn("Coord One", rows[1][-1])
+        self.assertIn("Priya Sharma", rows[1][-1])
+        self.assertIn("; ", rows[1][-1])
+
+    def test_csv_export_unassigned_when_no_coordinator(self):
+        import csv
+        import io
+
+        from apps.candidates.models import Candidate
+        from apps.candidates.services.candidate_service import export_candidates_csv
+
+        cand = Candidate.objects.create(
+            user=self.user,
+            full_name="CSV Unassigned",
+            primary_email="csv-unassigned@example.com",
+        )
+        CandidateJobCorelation.objects.create(
+            candidate=cand,
+            job_description=self.job_a,
+            lead=self.lead,
+            stage=CandidateJobStage.MATCHED,
+            source=CandidateJobLinkSource.MANUAL,
+        )
+        response = export_candidates_csv(Candidate.objects.filter(pk=cand.pk))
+        rows = list(csv.reader(io.StringIO(response.content.decode("utf-8"))))
+        self.assertEqual(rows[1][-1], "Unassigned")
+
+
 class ArchivedClosedJobLinkLifecycleTests(APITestCase):
     """Archived/closed jobs remain as editable history; sync preserves unless removed."""
 
