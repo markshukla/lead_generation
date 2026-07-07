@@ -881,7 +881,6 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         queryFn: () => jobsService.getJob(jobIdNum),
         staleTime: 30_000,
     });
-    const displayJob = jobDetailQuery.data ?? job;
     const ordering = sort ? `${sort.direction === 'desc' ? '-' : ''}${sort.key}` : undefined;
     const listQuery = useQuery({
         queryKey: candidateKeys.bestMatch(jobIdNum, page, PAGE_SIZE, ordering),
@@ -1642,6 +1641,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
 
     if (!open || !job) return null;
 
+    const displayJob = jobDetailQuery.data ?? job;
     const title = (displayJob.client_job_designation ?? displayJob.industry_designation ?? 'Job')
         .replace(/,\s*$/, '')
         .trim();
