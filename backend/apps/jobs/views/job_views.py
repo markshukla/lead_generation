@@ -177,10 +177,11 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
         tags=["Job Descriptions"],
         summary="Stream job description file (inline preview)",
         description=(
-            "Returns the stored JD with Content-Disposition: inline for iframe preview. "
-            "Prefer this URL over direct storage links in the browser."
+            "Authenticated stream used by the shared browser preview pipeline for "
+            "DOCX/TXT files. List/detail APIs still return build_private_file_url() "
+            "presigned URLs for the approved S3 document architecture."
         ),
-        responses={200: {"content": {"application/pdf": {}}}},
+        responses={200: {"content": {"application/octet-stream": {}}}},
     )
     @action(detail=True, methods=["get"], url_path="jd-file")
     def jd_file(self, request, pk=None):
@@ -189,15 +190,13 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
         if not field:
             raise Http404("No job description file on this job.")
 
-        name = getattr(field, "name", "") or ""
-        basename = os.path.basename(name) or "job-description"
+        basename = os.path.basename(getattr(field, "name", "") or "") or "job-description"
         content_type = inferred_response_content_type(field)
         if not content_type:
             content_type, _ = mimetypes.guess_type(basename)
         content_type = content_type or "application/octet-stream"
 
-        file_obj = field.open("rb")
-        response = FileResponse(file_obj, content_type=content_type, as_attachment=False)
+        response = FileResponse(field.open("rb"), content_type=content_type, as_attachment=False)
         response["Content-Disposition"] = f'inline; filename="{basename}"'
         return response
 

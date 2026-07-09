@@ -1,3 +1,5 @@
+from apps.jobs.job_refer_link_validation import MAX_JOB_REFER_LINKS
+
 # jobs/api_descriptions.py
 
 from core import enums
@@ -83,6 +85,32 @@ JobDescriptionViewSet_POST = {
                     "type": "array",
                     "items": {"type": "string"},
                     "description": "Structured responsibilities parsed or entered from the JD.",
+                },
+                "job_refer_links": {
+                    "type": "array",
+                    "maxItems": MAX_JOB_REFER_LINKS,
+                    "items": {
+                        "type": "string",
+                        "maxLength": 2048,
+                        "description": (
+                            "External http/https URL. Bare domains are normalized to https:// "
+                            "(e.g. linkedin.com/jobs/123 → https://linkedin.com/jobs/123). "
+                            "Duplicates differing only by host case or trailing slash are collapsed."
+                        ),
+                        "examples": [
+                            "https://linkedin.com/jobs/view/123",
+                            "company.com/careers/senior-engineer",
+                        ],
+                    },
+                    "description": (
+                        f"Optional external posting URLs (max {MAX_JOB_REFER_LINKS}). "
+                        "Only http and https schemes are accepted. "
+                        "Rejected examples: ftp://, mailto:, javascript:, data:, file:."
+                    ),
+                    "example": [
+                        "https://linkedin.com/jobs/view/123",
+                        "https://company.com/careers/senior-engineer",
+                    ],
                 },
             },
             "required": ["lead"],

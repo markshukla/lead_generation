@@ -21,6 +21,7 @@ import {
     ExternalLink,
     Archive,
     ArchiveRestore,
+    FileText,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -34,6 +35,13 @@ import {
     getJobOwnerDisplayFromJob,
 } from '@/modules/jobs/jobOwnerDisplay';
 import { JobBestMatchesModal } from '@/modules/jobs/components/JobBestMatchesModal';
+import { JobNotesCell } from '@/modules/jobs/components/JobNotesCell';
+import { JobNotesModal } from '@/modules/jobs/components/JobNotesModal';
+import { JobReferLinksCell } from '@/modules/jobs/components/JobReferLinksCell';
+import { JobReferLinksEditor, validateJobReferLinksList } from '@/modules/jobs/components/JobReferLinksEditor';
+import { JobReferLinksModal } from '@/modules/jobs/components/JobReferLinksModal';
+import { DocumentOpenButton } from '@/modules/candidates/components/DocumentOpenButton';
+import { API_ROUTES } from '@/services/apiRoutes';
 import { RelatedJobOpeningsModal } from '@/modules/jobs/components/RelatedJobOpeningsModal';
 import { getRelatedJobOpenings } from '@/modules/jobs/jobOpeningsUtils';
 import { companiesService } from '@/modules/companies/services/companiesService';
@@ -43,13 +51,13 @@ import { useProfile } from '@/hooks/useProfile';
 import { buildFormErrorsFromApiError, getApiError } from '@/lib/apiUtils';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
-import { API_ROUTES } from '@/services/apiRoutes';
-import { apiClient } from '@/services/apiClient';
+import { useBulkNotesPreview } from '@/modules/notes/hooks/useBulkNotesPreview';
+import { useUploadLimits } from '@/hooks/useResumeUploadLimits';
+import { validateJdFileSize } from '@/modules/jobs/utils/jdUploadValidation';
 import {
     buildEmbeddedDocumentPreview,
     openDocumentInNewTab,
     pdfPreviewIframeSrc,
-    resolveMediaUrl,
 } from '@/modules/candidates/utils/documentPreview';
 
 /** Table header cells — match Short Listed / candidates list header typography */
@@ -108,6 +116,7 @@ const POST_JOB_MODAL_INLINE_ERROR_KEYS = new Set([
     'mandatory_skills',
     'optional_skills',
     'key_responsibilities',
+    'job_refer_links',
 ]);
 
 /** Form keys JD parse may suggest; edits to these are preserved on subsequent parses. */
@@ -225,6 +234,14 @@ function normalizeStringList(values: string[] | undefined | null): string[] {
         out.push(cleaned);
     }
     return out;
+}
+
+function safeJobReferLinksForForm(values: string[] | undefined | null): string[] {
+    try {
+        return validateJobReferLinksList(values ?? []);
+    } catch {
+        return [];
+    }
 }
 
 function splitPlainTextList(value: string): string[] {
@@ -368,6 +385,7 @@ function PostNewJobModal({
         mandatory_skills: normalizeStringList(initialData?.mandatory_skills),
         optional_skills: normalizeStringList(initialData?.optional_skills),
         key_responsibilities: normalizeStringList(initialData?.key_responsibilities),
+        job_refer_links: safeJobReferLinksForForm(initialData?.job_refer_links),
     });
     const [jdFile, setJdFile] = useState<File | null>(null);
     const [jdInputKey, setJdInputKey] = useState(0);
@@ -390,6 +408,7 @@ function PostNewJobModal({
     const [jdAutofillSkippedCount, setJdAutofillSkippedCount] = useState(0);
     const [submitting, setSubmitting] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
+    const { data: uploadLimits } = useUploadLimits();
 
     useEffect(() => {
         async function loadLeads() {
@@ -476,6 +495,7 @@ function PostNewJobModal({
             mandatory_skills: normalizeStringList(initialData?.mandatory_skills),
             optional_skills: normalizeStringList(initialData?.optional_skills),
             key_responsibilities: normalizeStringList(initialData?.key_responsibilities),
+            job_refer_links: safeJobReferLinksForForm(initialData?.job_refer_links),
         });
         setJdFile(null);
         setClearSavedJd(false);
@@ -619,6 +639,12 @@ function PostNewJobModal({
 
     const handleJdFileSelected = async (file: File | null) => {
         if (!file) return;
+        const sizeError = validateJdFileSize(file, uploadLimits);
+        if (sizeError) {
+            setErrors((p) => ({ ...p, jd_description: sizeError }));
+            setJdInputKey((key) => key + 1);
+            return;
+        }
         userJdAutofillLocksRef.current.clear();
         setJdAutofillSkippedCount(0);
         setJdFile(file);
@@ -638,6 +664,9 @@ function PostNewJobModal({
                       : 'JD uploaded, but no fields were detected.',
             );
         } catch (err) {
+            setJdFile(null);
+            setJdInputKey((key) => key + 1);
+            dismissJdPreview();
             setErrors((p) => ({
                 ...p,
                 jd_description: getApiError(err) || 'Failed to parse this job description.',
@@ -661,10 +690,6 @@ function PostNewJobModal({
             const preview = await buildEmbeddedDocumentPreview({
                 file: jdFile,
                 savedHref: savedJdHref,
-                savedAbsoluteUrl:
-                    !jdFile && savedJdHref && initialData?.id != null
-                        ? (resolveMediaUrl(API_ROUTES.jobs.jdFile(initialData.id)) ?? undefined)
-                        : undefined,
             });
             jdPreviewRevokeRef.current = preview.revoke;
             setJdPreviewSandboxed(preview.sandboxed);
@@ -677,23 +702,19 @@ function PostNewJobModal({
         } finally {
             setJdPreviewLoading(false);
         }
-    }, [dismissJdPreview, initialData?.id, jdFile, savedJdHref]);
+    }, [dismissJdPreview, jdFile, savedJdHref]);
 
     const openJdInNewTabFallback = useCallback(() => {
         void openDocumentInNewTab({
             file: jdFile,
             savedHref: savedJdHref,
-            savedAbsoluteUrl:
-                !jdFile && savedJdHref && initialData?.id != null
-                    ? (resolveMediaUrl(API_ROUTES.jobs.jdFile(initialData.id)) ?? undefined)
-                    : undefined,
         }).catch((err) => {
             setErrors((p) => ({
                 ...p,
                 jd_description: getApiError(err) || 'Could not open this document.',
             }));
         });
-    }, [initialData?.id, jdFile, savedJdHref]);
+    }, [jdFile, savedJdHref]);
 
     useEffect(() => {
         if (jdInputMode !== 'paste') {
@@ -769,6 +790,13 @@ function PostNewJobModal({
         const errs: Record<string, string> = {};
         if (!form.lead) errs.lead = 'Please select a client';
         if (!form.owner_id) errs.owner_id = 'Please select a job owner';
+        let referLinks: string[] = [];
+        try {
+            referLinks = validateJobReferLinksList(form.job_refer_links ?? []);
+        } catch (err) {
+            errs.job_refer_links =
+                err instanceof Error ? err.message : 'Invalid job refer links.';
+        }
         if (Object.keys(errs).length) {
             setErrors(errs);
             return;
@@ -798,6 +826,7 @@ function PostNewJobModal({
                 mandatory_skills: normalizeStringList(form.mandatory_skills),
                 optional_skills: normalizeStringList(form.optional_skills),
                 key_responsibilities: normalizeStringList(form.key_responsibilities),
+                job_refer_links: referLinks,
             };
             if (jdInputMode === 'paste') {
                 const t = pastedJdText.trim();
@@ -1212,6 +1241,14 @@ function PostNewJobModal({
                     </div>
 
                     <div>
+                        <JobReferLinksEditor
+                            value={form.job_refer_links ?? []}
+                            onChange={(next) => upd('job_refer_links', next)}
+                            error={errors.job_refer_links ?? null}
+                        />
+                    </div>
+
+                    <div>
                         <label className={labelCls}>Client Job ID</label>
                         <input
                             type="number"
@@ -1428,6 +1465,12 @@ function JobsPageInner() {
         anchor: Job;
         openings: Job[];
     } | null>(null);
+    const [jobNotesModal, setJobNotesModal] = useState<{ jobId: number; jobTitle: string } | null>(null);
+    const [jobReferLinksModal, setJobReferLinksModal] = useState<{
+        jobId: number;
+        jobTitle: string;
+        links: string[];
+    } | null>(null);
     const [tableGroupBy, setTableGroupBy] = useState<JobsTableGroupBy>('company');
     const [showArchived, setShowArchived] = useState(false);
     const [archiveConfirm, setArchiveConfirm] = useState<JobsArchiveConfirmState | null>(null);
@@ -1442,6 +1485,11 @@ function JobsPageInner() {
 
     /** API applies archive filters; `jobs` is already the visible set for the current mode. */
     const visibleJobs = jobs;
+    const visibleJobIds = useMemo(() => visibleJobs.map((job) => job.id), [visibleJobs]);
+    const { previewById: jobNotesPreviewById, isLoading: jobNotesPreviewLoading } = useBulkNotesPreview(
+        'job_description',
+        visibleJobIds,
+    );
 
     useEffect(() => {
         setPage(1);
@@ -2170,7 +2218,44 @@ function JobsPageInner() {
                     </span>
                 )}
             </td>
-            <td className="px-4 py-2 text-sm text-gray-500">—</td>
+            <td className="px-4 py-2 text-sm text-gray-500">
+                <JobNotesCell
+                    jobId={job.id}
+                    jobTitle={job.client_job_designation ?? job.industry_designation ?? 'Job'}
+                    preview={jobNotesPreviewById.get(String(job.id)) ?? ''}
+                    isLoading={jobNotesPreviewLoading}
+                    onOpenNotes={() =>
+                        setJobNotesModal({
+                            jobId: job.id,
+                            jobTitle:
+                                job.client_job_designation ?? job.industry_designation ?? 'Job',
+                        })
+                    }
+                />
+            </td>
+            <td className="px-4 py-2 text-center text-sm text-gray-500" onClick={(e) => e.stopPropagation()}>
+                <DocumentOpenButton
+                    href={job.jd_description}
+                    savedHref={job.jd_description}
+                    previewFetchHref={job.jd_description ? API_ROUTES.jobs.jdFile(job.id) : null}
+                    title="Open job description"
+                >
+                    <FileText className="h-4 w-4" aria-hidden />
+                </DocumentOpenButton>
+            </td>
+            <td className="px-4 py-2 text-sm text-gray-500">
+                <JobReferLinksCell
+                    links={job.job_refer_links}
+                    onManage={() =>
+                        setJobReferLinksModal({
+                            jobId: job.id,
+                            jobTitle:
+                                job.client_job_designation ?? job.industry_designation ?? 'Job',
+                            links: job.job_refer_links ?? [],
+                        })
+                    }
+                />
+            </td>
             <td
                 className="px-4 py-2 text-sm text-gray-500"
                 onDoubleClick={(e) => {
@@ -2348,7 +2433,7 @@ function JobsPageInner() {
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" aria-hidden="true" />
                         <input
                             type="search"
-                            placeholder="Search by company, job title, department, or location...."
+                            placeholder="Search by company, job title, or location...."
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             onFocus={() => setSearchFocused(true)}
@@ -2446,7 +2531,9 @@ function JobsPageInner() {
                                 <th className="w-10 px-4 py-3" />
                                 <th className={cn('text-left', JOB_TH)}>Short Listed</th>
                                 <th className={cn('text-left', JOB_TH)}>Company / Job Title</th>
-                                <th className={cn('text-left', JOB_TH)}>Department</th>
+                                <th className={cn('text-left', JOB_TH)}>Notes</th>
+                                <th className={cn('text-center', JOB_TH)}>JD</th>
+                                <th className={cn('text-left', JOB_TH)}>Job Refer Links</th>
                                 <th className={cn('text-left', JOB_TH)}>Location</th>
                                 <th className={cn('text-left', JOB_TH)}>Salary min</th>
                                 <th className={cn('text-left', JOB_TH)}>Salary max</th>
@@ -2469,13 +2556,13 @@ function JobsPageInner() {
                         <tbody>
                             {isLoading ? (
                                 <tr>
-                                    <td colSpan={14} className="px-4 py-12 text-center text-sm text-gray-500">
+                                    <td colSpan={16} className="px-4 py-12 text-center text-sm text-gray-500">
                                         Loading jobs...
                                     </td>
                                 </tr>
                             ) : tableGroupEntries.length === 0 ? (
                                 <tr>
-                                    <td colSpan={14} className="px-4 py-12 text-center text-sm text-gray-500">
+                                    <td colSpan={16} className="px-4 py-12 text-center text-sm text-gray-500">
                                         {showArchived ? 'No archived jobs found.' : 'No jobs found.'}
                                     </td>
                                 </tr>
@@ -2520,6 +2607,8 @@ function JobsPageInner() {
                                                         </div>
                                                     </button>
                                                 </td>
+                                                <td className="px-4 py-3 text-sm text-gray-500">—</td>
+                                                <td className="px-4 py-3 text-center text-sm text-gray-400">—</td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">—</td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">{firstJob.job_location ?? '—'}</td>
                                                 <td className="px-4 py-3 text-sm text-gray-400">—</td>
@@ -2605,6 +2694,8 @@ function JobsPageInner() {
                                                         </div>
                                                     </button>
                                                 </td>
+                                                <td className="px-4 py-3 text-sm text-gray-500">—</td>
+                                                <td className="px-4 py-3 text-center text-sm text-gray-400">—</td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">—</td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">{firstJob.job_location ?? '—'}</td>
                                                 <td className="px-4 py-3 text-sm text-gray-400">—</td>
@@ -2776,6 +2867,24 @@ function JobsPageInner() {
                 open={bestMatchesModalJob !== null}
                 onClose={() => setBestMatchesModalJob(null)}
                 onPipelineChanged={handleScreeningPipelineChanged}
+            />
+
+            <JobNotesModal
+                open={jobNotesModal !== null}
+                jobId={jobNotesModal?.jobId ?? 0}
+                jobTitle={jobNotesModal?.jobTitle}
+                onClose={() => setJobNotesModal(null)}
+            />
+
+            <JobReferLinksModal
+                open={jobReferLinksModal !== null}
+                jobId={jobReferLinksModal?.jobId ?? 0}
+                jobTitle={jobReferLinksModal?.jobTitle}
+                initialLinks={jobReferLinksModal?.links ?? []}
+                onClose={() => setJobReferLinksModal(null)}
+                onSaved={(updated) => {
+                    setJobs((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+                }}
             />
         </div>
     );

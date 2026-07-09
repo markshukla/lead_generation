@@ -1,6 +1,10 @@
 """API tests for bulk import draft rows + resume-bulk-upload completion (bulk_import_state)."""
 
+import io
+import zipfile
+
 from django.contrib.auth import get_user_model
+from django.core.files.base import ContentFile
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -62,3 +66,84 @@ class ResumeBulkUploadApiTests(APITestCase):
         )
         self.assertEqual(r3.status_code, status.HTTP_200_OK)
         self.assertEqual(r3.data["data"]["updated"], 0)
+
+
+class ResumeDownloadApiTests(APITestCase):
+    def setUp(self):
+        User = get_user_model()
+        self.user = User.objects.create_user(email="resume-download@example.com", password="testpass123")
+        self.other_user = User.objects.create_user(email="other-resume@example.com", password="testpass123")
+        self.client.force_authenticate(user=self.user)
+
+    def _candidate(self, name: str, email: str, *, user=None, resume_bytes: bytes | None = None) -> Candidate:
+        candidate = Candidate.objects.create(
+            user=user or self.user,
+            full_name=name,
+            primary_email=email,
+        )
+        if resume_bytes is not None:
+            candidate.resume.save(f"{name.replace(' ', '_')}.pdf", ContentFile(resume_bytes), save=True)
+        return candidate
+
+    def test_download_resumes_returns_zip_with_selected_resumes(self):
+        first = self._candidate("Jane Smith", "jane@example.com", resume_bytes=b"%PDF jane")
+        second = self._candidate("Alex Ray", "alex@example.com", resume_bytes=b"%PDF alex")
+
+        response = self.client.post(
+            "/candidates/candidates/resumes/download/",
+            {"candidate_ids": [first.pk, second.pk]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, getattr(response, "data", None))
+        self.assertEqual(response["Content-Type"], "application/zip")
+        payload = b"".join(response.streaming_content)
+        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            names = archive.namelist()
+            self.assertIn("Jane_Smith_Resume.pdf", names)
+            self.assertIn("Alex_Ray_Resume.pdf", names)
+            self.assertEqual(archive.read("Jane_Smith_Resume.pdf"), b"%PDF jane")
+            self.assertEqual(archive.read("Alex_Ray_Resume.pdf"), b"%PDF alex")
+
+    def test_download_resumes_includes_missing_summary_for_candidates_without_resume(self):
+        with_resume = self._candidate("Has Resume", "has@example.com", resume_bytes=b"%PDF has")
+        without_resume = self._candidate("No Resume", "none@example.com")
+
+        response = self.client.post(
+            "/candidates/candidates/resumes/download/",
+            {"candidate_ids": [with_resume.pk, without_resume.pk]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, getattr(response, "data", None))
+        payload = b"".join(response.streaming_content)
+        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            self.assertIn("Has_Resume_Resume.pdf", archive.namelist())
+            self.assertIn("missing_resumes.txt", archive.namelist())
+            self.assertIn("No Resume", archive.read("missing_resumes.txt").decode("utf-8"))
+
+    def test_download_resumes_rejects_empty_selection(self):
+        response = self.client.post(
+            "/candidates/candidates/resumes/download/",
+            {"candidate_ids": []},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_download_resumes_rejects_unauthorized_candidate(self):
+        owned = self._candidate("Owned Resume", "owned@example.com", resume_bytes=b"%PDF owned")
+        other = self._candidate(
+            "Other Resume",
+            "other-owned@example.com",
+            user=self.other_user,
+            resume_bytes=b"%PDF other",
+        )
+
+        response = self.client.post(
+            "/candidates/candidates/resumes/download/",
+            {"candidate_ids": [owned.pk, other.pk]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)

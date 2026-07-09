@@ -1,4 +1,4 @@
-import { getCachedResumeUploadLimits, type ResumeUploadLimits } from '@/services/uploadConfigService';
+import { getCachedUploadLimits, type UploadLimits } from '@/services/uploadConfigService';
 
 export function formatResumeFileSize(bytes: number): string {
     if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -11,13 +11,13 @@ export function formatResumeSizeLimitMb(mb: number): string {
 
 export function resumeFileTooLargeMessage(
     fileSizeBytes: number,
-    limits: Pick<ResumeUploadLimits, 'maxResumeFileSizeMb'>,
+    limits: Pick<UploadLimits, 'maxResumeFileSizeMb'>,
 ): string {
     return `This resume is ${formatResumeFileSize(fileSizeBytes)}. Maximum size is ${formatResumeSizeLimitMb(limits.maxResumeFileSizeMb)}.`;
 }
 
-export function resumeUploadTooLargeApiMessage(limits?: ResumeUploadLimits | null): string {
-    const resolved = limits ?? getCachedResumeUploadLimits();
+export function resumeUploadTooLargeApiMessage(limits?: UploadLimits | null): string {
+    const resolved = limits ?? getCachedUploadLimits();
     if (resolved) {
         return `This file is too large to upload. Maximum resume size is ${formatResumeSizeLimitMb(resolved.maxResumeFileSizeMb)}.`;
     }
@@ -26,7 +26,7 @@ export function resumeUploadTooLargeApiMessage(limits?: ResumeUploadLimits | nul
 
 export function validateResumeFileSize(
     file: File,
-    limits: Pick<ResumeUploadLimits, 'maxResumeFileBytes' | 'maxResumeFileSizeMb'> | undefined,
+    limits: Pick<UploadLimits, 'maxResumeFileBytes' | 'maxResumeFileSizeMb'> | undefined,
 ): string | null {
     if (!limits) return null;
     if (file.size <= limits.maxResumeFileBytes) return null;
@@ -35,7 +35,7 @@ export function validateResumeFileSize(
 
 export function filterResumeFilesWithinLimit(
     files: File[],
-    limits: Pick<ResumeUploadLimits, 'maxResumeFileBytes' | 'maxResumeFileSizeMb'> | undefined,
+    limits: Pick<UploadLimits, 'maxResumeFileBytes' | 'maxResumeFileSizeMb'> | undefined,
 ): { accepted: File[]; rejected: string[] } {
     const accepted: File[] = [];
     const rejected: string[] = [];

@@ -1158,7 +1158,7 @@ export function AddCandidateModal({
         setResumeAutofillError(null);
     }, [resumeAutofillBaseForm]);
 
-    const upd = (k: keyof CreateCandidatePayload, v: any) => {
+    const upd = (k: keyof CreateCandidatePayload, v: CreateCandidatePayload[keyof CreateCandidatePayload]) => {
         setForm(p => ({ ...p, [k]: v }));
         setErrors(p => ({ ...p, [k]: '' }));
         markResumeFieldEdited(k);

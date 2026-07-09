@@ -593,4 +593,25 @@ export const candidateService = {
         });
         return unwrapApiResponse<{ updated: number }>(response.data);
     },
+
+    async downloadResumes(candidateIds: number[]): Promise<Blob> {
+        try {
+            const response = await apiClient.post(
+                API_ROUTES.candidates.resumeDownload,
+                { candidate_ids: candidateIds },
+                { responseType: 'blob' },
+            );
+            return response.data as Blob;
+        } catch (error) {
+            const response = (error as { response?: { data?: unknown; status?: number } }).response;
+            if (response?.data instanceof Blob && response.data.type.includes('application/json')) {
+                const data = JSON.parse(await response.data.text()) as unknown;
+                throw {
+                    ...(typeof error === 'object' && error !== null ? error : {}),
+                    response: { ...response, data },
+                };
+            }
+            throw error;
+        }
+    },
 };

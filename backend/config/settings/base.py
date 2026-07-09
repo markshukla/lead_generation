@@ -530,6 +530,7 @@ RESUME_PARSE_CACHE_VERSION = env.str("RESUME_PARSE_CACHE_VERSION", default="v1")
 # When False, LLM runs only when rule output is weak or JD sections are missing.
 ENABLE_PARSE_LLM_ALWAYS = env.bool("ENABLE_PARSE_LLM_ALWAYS", default=False)
 MAX_RESUME_FILE_SIZE_MB = env.float("MAX_RESUME_FILE_SIZE_MB", default=10.0)
+MAX_JD_FILE_SIZE_MB = env.float("MAX_JD_FILE_SIZE_MB", default=10.0)
 MAX_RESUME_PAGES = env.int("MAX_RESUME_PAGES", default=20)
 MAX_EXTRACTION_TIME_SECONDS = env.float("MAX_EXTRACTION_TIME_SECONDS", default=8.0)
 MAX_OCR_PAGES = env.int("MAX_OCR_PAGES", default=3)

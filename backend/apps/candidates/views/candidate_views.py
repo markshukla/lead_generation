@@ -8,9 +8,14 @@ Uses a ModelViewSet with:
   - CSV export endpoint
 """
 
+import os
 import logging
+import shutil
+import tempfile
+import zipfile
 
 from django.db import transaction
+from django.http import FileResponse
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.filters import OrderingFilter
@@ -43,6 +48,7 @@ from apps.candidates.serializers import (
     CandidateCreateUpdateSerializer,
     CandidateDetailSerializer,
     CandidateListSerializer,
+    ResumeDownloadSerializer,
     ResumeBulkUploadSerializer,
     ResumeParseUploadSerializer,
     ATSScoreSerializer,
@@ -134,6 +140,8 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
             return ResumeParseUploadSerializer
         if self.action == "bulk_parse_resumes":
             return BulkResumeParseUploadSerializer
+        if self.action == "download_resumes":
+            return ResumeDownloadSerializer
         if self.action == "score":
             return ATSScoreSerializer
         if self.action == "score_jd":
@@ -141,6 +149,23 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
         if self.action in ("create", "update", "partial_update"):
             return CandidateCreateUpdateSerializer
         return CandidateDetailSerializer
+
+    @staticmethod
+    def _safe_resume_zip_name(candidate: Candidate, used: set[str]) -> str:
+        """Readable, unique ZIP member name without path separators."""
+        raw_name = os.path.basename(getattr(candidate.resume, "name", "") or "resume")
+        _, ext = os.path.splitext(raw_name)
+        ext = ext or ".pdf"
+        base_source = candidate.full_name or candidate.primary_email or f"Candidate_{candidate.pk}"
+        safe_base = "".join(ch if ch.isalnum() else "_" for ch in str(base_source)).strip("_")
+        safe_base = safe_base or f"Candidate_{candidate.pk}"
+        candidate_name = f"{safe_base}_Resume{ext}"
+        counter = 2
+        while candidate_name in used:
+            candidate_name = f"{safe_base}_Resume_{counter}{ext}"
+            counter += 1
+        used.add(candidate_name)
+        return candidate_name
 
     # ------------------------------------------------------------------
     # Write overrides — delegate to service layer
@@ -347,6 +372,70 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
     def export(self, request):
         qs = self.filter_queryset(self.get_queryset())
         return candidate_service.export_candidates_csv(qs)
+
+    @extend_schema(
+        tags=["Candidates"],
+        summary="Download selected resumes as ZIP",
+        request=ResumeDownloadSerializer,
+        responses={200: {"content": {"application/zip": {}}}},
+    )
+    @action(detail=False, methods=["post"], url_path="resumes/download")
+    def download_resumes(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        candidate_ids = serializer.validated_data["candidate_ids"]
+
+        candidates = list(
+            selectors.apply_user_visibility(Candidate.objects.all(), request.user)
+            .filter(pk__in=candidate_ids)
+            .only("id", "full_name", "primary_email", "resume")
+        )
+        by_id = {candidate.pk: candidate for candidate in candidates}
+        ordered = [by_id[cid] for cid in candidate_ids if cid in by_id]
+
+        if len(ordered) != len(candidate_ids):
+            return Response(
+                {"candidate_ids": "One or more selected candidates are not available."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        zip_file = tempfile.SpooledTemporaryFile(max_size=25 * 1024 * 1024)
+        used_names: set[str] = set()
+        included = 0
+        missing: list[str] = []
+
+        with zipfile.ZipFile(zip_file, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for candidate in ordered:
+                if not candidate.resume:
+                    missing.append(candidate.full_name or candidate.primary_email or f"Candidate {candidate.pk}")
+                    continue
+                try:
+                    member_name = self._safe_resume_zip_name(candidate, used_names)
+                    with candidate.resume.open("rb") as resume_file, archive.open(member_name, "w") as member:
+                        shutil.copyfileobj(resume_file, member)
+                    included += 1
+                except Exception:
+                    missing.append(candidate.full_name or candidate.primary_email or f"Candidate {candidate.pk}")
+
+            if missing:
+                archive.writestr(
+                    "missing_resumes.txt",
+                    "The following selected candidates had no downloadable resume:\n"
+                    + "\n".join(f"- {name}" for name in missing)
+                    + "\n",
+                )
+
+        if included == 0:
+            zip_file.close()
+            return Response(
+                {"candidate_ids": "No selected candidates have downloadable resumes."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        zip_file.seek(0)
+        response = FileResponse(zip_file, content_type="application/zip", as_attachment=True)
+        response["Content-Disposition"] = 'attachment; filename="Resumes.zip"'
+        return response
 
     @extend_schema(**CandidateAPIView_BEST_MATCH)
     @action(detail=False, methods=["get"], url_path="best-match")

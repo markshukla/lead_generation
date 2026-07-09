@@ -6,8 +6,8 @@ import { cn } from '@/lib/utils';
 import { extractValidationFieldErrors, getApiError } from '@/lib/apiUtils';
 import { FormActionFooter } from '@/components/ui/FormActionFooter';
 import type { SaveStatus } from '@/components/ui/SaveStatusIndicator';
-import { useCandidateNotes } from '@/modules/candidates/hooks/useCandidateNotes';
-import type { CandidateNote } from '@/modules/candidates/services/candidateNotesService';
+import { useNotes } from '@/modules/notes/hooks/useNotes';
+import type { EntityNote } from '@/modules/notes/services/notesService';
 import { C } from '@/modules/candidates/validation/candidateValidation';
 
 function formatNoteTimestamp(value?: string) {
@@ -47,7 +47,8 @@ export type NotesPanelFooterState = {
 };
 
 export type CandidateNotesPanelProps = {
-    candidateId: number | string;
+    candidateId?: number | string;
+    jobDescriptionId?: number | string;
     /** Compact layout for Best Match expanded row */
     compact?: boolean;
     textareaId?: string;
@@ -61,14 +62,27 @@ export type CandidateNotesPanelProps = {
     onFooterStateChange?: (state: NotesPanelFooterState | null) => void;
 };
 
-export function CandidateNotesPanel({
+export function CandidateNotesPanel(props: CandidateNotesPanelProps) {
+    const panelKey = `${props.candidateId ?? ''}:${props.jobDescriptionId ?? ''}`;
+    return <CandidateNotesPanelInner key={panelKey} {...props} />;
+}
+
+function CandidateNotesPanelInner({
     candidateId,
+    jobDescriptionId,
     compact = false,
     textareaId = 'candidate-notes-editor',
     className,
     actionsPlacement = 'inline',
     onFooterStateChange,
 }: CandidateNotesPanelProps) {
+    const notesTarget =
+        jobDescriptionId != null && jobDescriptionId !== ''
+            ? { job_description: jobDescriptionId }
+            : candidateId != null && candidateId !== ''
+              ? { candidate: candidateId }
+              : null;
+
     const {
         notes,
         isLoading,
@@ -77,7 +91,7 @@ export function CandidateNotesPanel({
         createNote,
         updateNote,
         deleteNote,
-    } = useCandidateNotes(candidateId);
+    } = useNotes(notesTarget);
 
     const [selectedNoteId, setSelectedNoteId] = useState<number | null>(null);
     const [notesMode, setNotesMode] = useState<'view' | 'create' | 'edit'>('view');
@@ -89,28 +103,12 @@ export function CandidateNotesPanel({
 
     const isEmbedded = actionsPlacement === 'embedded';
 
-    useEffect(() => {
-        setNotesMode('view');
-        setNotesText('');
-        setSelectedNoteId(null);
-        setNotesError(null);
-        setNotesSaveSuccess(false);
-    }, [candidateId]);
-
-    useEffect(() => {
-        if (notesMode !== 'view' || notes.length === 0) return;
-        if (selectedNoteId == null || !notes.some((n) => n.id === selectedNoteId)) {
-            const first = notes[0];
-            setSelectedNoteId(first?.id ?? null);
-            setNotesText(first?.note ?? '');
-        }
-    }, [notes, notesMode, selectedNoteId]);
-
-    useEffect(() => {
-        if (notesMode !== 'view') return;
-        const selected = notes.find((note) => note.id === selectedNoteId) ?? null;
-        setNotesText(selected?.note ?? '');
-    }, [notes, notesMode, selectedNoteId]);
+    const resolvedSelectedNoteId =
+        notesMode === 'view'
+            ? selectedNoteId != null && notes.some((note) => note.id === selectedNoteId)
+                ? selectedNoteId
+                : notes[0]?.id ?? null
+            : selectedNoteId;
 
     useEffect(() => {
         return () => {
@@ -118,8 +116,9 @@ export function CandidateNotesPanel({
         };
     }, []);
 
-    const selectedNote = notes.find((note) => note.id === selectedNoteId) ?? null;
+    const selectedNote = notes.find((note) => note.id === resolvedSelectedNoteId) ?? null;
     const baselineNoteText = notesMode === 'edit' ? selectedNote?.note ?? '' : '';
+    const displayedNotesText = notesMode === 'view' ? (selectedNote?.note ?? '') : notesText;
     const notesUnsaved = notesMode !== 'view' && notesText !== baselineNoteText;
 
     const markSaved = useCallback(() => {
@@ -227,7 +226,7 @@ export function CandidateNotesPanel({
         startNewNote,
     ]);
 
-    const selectNote = (note: CandidateNote) => {
+    const selectNote = (note: EntityNote) => {
         setSelectedNoteId(note.id);
         setNotesMode('view');
         setNotesText(note.note);
@@ -330,7 +329,7 @@ export function CandidateNotesPanel({
                     <textarea
                         ref={notesTextareaRef}
                         id={textareaId}
-                        value={notesText}
+                        value={displayedNotesText}
                         onChange={(e) => {
                             setNotesText(e.target.value);
                             setNotesError(null);
@@ -403,7 +402,7 @@ export function CandidateNotesPanel({
                 <textarea
                     ref={notesTextareaRef}
                     id={textareaId}
-                    value={notesText}
+                    value={displayedNotesText}
                     onChange={(e) => {
                         setNotesText(e.target.value);
                         setNotesError(null);

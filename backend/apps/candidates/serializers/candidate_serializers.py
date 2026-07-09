@@ -682,6 +682,20 @@ class ResumeBulkUploadSerializer(serializers.Serializer):
     )
 
 
+class ResumeDownloadSerializer(serializers.Serializer):
+    """Input for POST /candidates/candidates/resumes/download/"""
+
+    candidate_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        allow_empty=False,
+        max_length=100,
+    )
+
+    def validate_candidate_ids(self, value: list[int]) -> list[int]:
+        # Preserve user order while removing duplicates.
+        return list(dict.fromkeys(value))
+
+
 class BulkResumeParseUploadSerializer(serializers.Serializer):
     """
     Multipart handler: uses :func:`resume_upload_list_from_request` (repeated

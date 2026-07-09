@@ -36,7 +36,6 @@ export type TextOverflowTooltipProps = {
 };
 
 function TextOverflowTooltipInner({ text, className }: TextOverflowTooltipProps) {
-    const anchorRef = useRef<HTMLSpanElement>(null);
     const longPressTimerRef = useRef<number | null>(null);
     const tooltipId = useId();
 
@@ -49,18 +48,30 @@ function TextOverflowTooltipInner({ text, className }: TextOverflowTooltipProps)
         placement: 'above',
     });
     const tooltipRef = useRef<HTMLDivElement>(null);
+    const anchorNodeRef = useRef<HTMLSpanElement | null>(null);
 
-    const measureTruncation = useCallback(() => {
-        const el = anchorRef.current;
-        if (!el || !trimmed) {
+    const measureTruncation = useCallback((node: HTMLSpanElement | null) => {
+        if (!node || !trimmed) {
             setIsTruncated(false);
             return;
         }
-        setIsTruncated(el.scrollWidth > el.clientWidth + 1);
+        setIsTruncated(node.scrollWidth > node.clientWidth + 1);
     }, [trimmed]);
 
+    const anchorRef = useCallback(
+        (node: HTMLSpanElement | null) => {
+            anchorNodeRef.current = node;
+            measureTruncation(node);
+            if (!node) return;
+            const observer = new ResizeObserver(() => measureTruncation(node));
+            observer.observe(node);
+            return () => observer.disconnect();
+        },
+        [measureTruncation],
+    );
+
     const updatePosition = useCallback(() => {
-        const el = anchorRef.current;
+        const el = anchorNodeRef.current;
         if (!el) return;
         const rect = el.getBoundingClientRect();
         const maxLeft = window.innerWidth - TOOLTIP_MAX_WIDTH_PX - VIEWPORT_PADDING_PX;
@@ -97,15 +108,6 @@ function TextOverflowTooltipInner({ text, className }: TextOverflowTooltipProps)
             longPressTimerRef.current = null;
         }
     }, []);
-
-    useEffect(() => {
-        measureTruncation();
-        const el = anchorRef.current;
-        if (!el) return;
-        const observer = new ResizeObserver(measureTruncation);
-        observer.observe(el);
-        return () => observer.disconnect();
-    }, [measureTruncation]);
 
     useLayoutEffect(() => {
         if (!open) return;

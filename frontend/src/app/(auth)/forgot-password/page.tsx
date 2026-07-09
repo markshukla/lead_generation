@@ -182,7 +182,7 @@ export default function ForgotPasswordPage() {
                                 <>
                                     <h2 className="text-3xl font-bold text-gray-900 mb-2">Forgot Password?</h2>
                                     <p className="text-gray-500 mb-8 text-sm leading-relaxed">
-                                        No worries, we'll send you reset instructions. Please enter your email address below.
+                                        No worries, we&apos;ll send you reset instructions. Please enter your email address below.
                                     </p>
 
                                     {error && (
@@ -263,7 +263,7 @@ export default function ForgotPasswordPage() {
 
                                     <div className="mt-8 text-center text-sm">
                                         <p className="text-gray-500">
-                                            Didn't receive the email?{" "}
+                                            Didn&apos;t receive the email?{" "}
                                             <button 
                                                 onClick={handleSendOtp} 
                                                 disabled={isLoading}

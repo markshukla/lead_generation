@@ -4,7 +4,6 @@ import {
     useCallback,
     useEffect,
     useId,
-    useLayoutEffect,
     useRef,
     useState,
     type CSSProperties,
@@ -93,8 +92,8 @@ export function StatusDropdown({
     const triggerRef = useRef<HTMLButtonElement>(null);
     const menuRef = useRef<HTMLDivElement>(null);
     const [open, setOpen] = useState(false);
-    const [mounted, setMounted] = useState(false);
     const [menuStyle, setMenuStyle] = useState<MenuPosition | null>(null);
+    const canPortal = typeof document !== 'undefined';
 
     const normalizedValue = (value || '').toLowerCase();
     const selected =
@@ -137,19 +136,20 @@ export function StatusDropdown({
         );
     }, [align, maxMenuHeight]);
 
-    useEffect(() => {
-        setMounted(true);
+    const openDropdown = useCallback(() => {
+        updateMenuPosition();
+        setOpen(true);
+    }, [updateMenuPosition]);
+
+    const closeDropdown = useCallback(() => {
+        setOpen(false);
+        setMenuStyle(null);
     }, []);
 
-    useLayoutEffect(() => {
-        if (!open) return;
-        updateMenuPosition();
-    }, [open, updateMenuPosition, options.length]);
-
     useEffect(() => {
         if (!open) return;
 
-        const close = () => setOpen(false);
+        const close = () => closeDropdown();
         const onKeyDown = (event: globalThis.KeyboardEvent) => {
             if (event.key === 'Escape') {
                 event.preventDefault();
@@ -172,7 +172,7 @@ export function StatusDropdown({
             window.removeEventListener('scroll', onScroll, true);
             document.removeEventListener('keydown', onKeyDown);
         };
-    }, [open, updateMenuPosition]);
+    }, [closeDropdown, open, updateMenuPosition]);
 
     useEffect(() => {
         if (!open) return;
@@ -180,12 +180,12 @@ export function StatusDropdown({
         const onPointerDown = (event: MouseEvent) => {
             const target = event.target as Node;
             if (rootRef.current?.contains(target) || menuRef.current?.contains(target)) return;
-            setOpen(false);
+            closeDropdown();
         };
 
         document.addEventListener('mousedown', onPointerDown);
         return () => document.removeEventListener('mousedown', onPointerDown);
-    }, [open]);
+    }, [closeDropdown, open]);
 
     useEffect(() => {
         if (autoFocus && !disabled) {
@@ -197,22 +197,22 @@ export function StatusDropdown({
         if (disabled || loading) return;
         if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
-            setOpen(true);
+            openDropdown();
         }
     };
 
     const handleSelect = (next: string) => {
         if (next.toLowerCase() === normalizedValue) {
-            setOpen(false);
+            closeDropdown();
             return;
         }
         onChange(next);
-        setOpen(false);
+        closeDropdown();
         triggerRef.current?.focus();
     };
 
     const menu =
-        open && mounted && menuStyle
+        open && canPortal && menuStyle
             ? createPortal(
                   <div
                       ref={menuRef}
@@ -276,7 +276,8 @@ export function StatusDropdown({
                 aria-controls={open ? listboxId : undefined}
                 onClick={() => {
                     if (disabled || loading) return;
-                    setOpen((prev) => !prev);
+                    if (open) closeDropdown();
+                    else openDropdown();
                 }}
                 onKeyDown={handleTriggerKeyDown}
                 className={cn(

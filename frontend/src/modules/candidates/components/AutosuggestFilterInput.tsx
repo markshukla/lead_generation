@@ -40,8 +40,8 @@ export function AutosuggestFilterInput({
     useEffect(() => {
         const q = value.trim();
         if (q.length < 2) {
-            setSuggestions([]);
-            setLoading(false);
+            abortRef.current?.abort();
+            abortRef.current = null;
             return;
         }
         abortRef.current?.abort();
@@ -67,6 +67,10 @@ export function AutosuggestFilterInput({
         };
     }, [field, value]);
 
+    const trimmedQuery = value.trim();
+    const visibleSuggestions = trimmedQuery.length < 2 ? [] : suggestions;
+    const showLoading = trimmedQuery.length >= 2 && loading;
+
     return (
         <div ref={wrapRef} className={cn('relative', className)}>
             {label ? <span className="mb-1 block text-[11px] font-semibold text-gray-500">{label}</span> : null}
@@ -84,12 +88,12 @@ export function AutosuggestFilterInput({
                     inputClassName,
                 )}
             />
-            {open && (loading || suggestions.length > 0) ? (
+            {open && (showLoading || visibleSuggestions.length > 0) ? (
                 <ul className="absolute z-50 mt-1 max-h-44 w-full overflow-auto rounded-lg border border-gray-200 bg-white py-1 text-[12px] shadow-lg">
-                    {loading && suggestions.length === 0 ? (
+                    {showLoading && visibleSuggestions.length === 0 ? (
                         <li className="px-2.5 py-2 text-gray-400">Loading…</li>
                     ) : null}
-                    {suggestions.map((s) => (
+                    {visibleSuggestions.map((s) => (
                         <li key={`${field}-${s}`}>
                             <button
                                 type="button"

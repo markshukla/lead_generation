@@ -1,23 +1,13 @@
 'use client';
 
-import { useMemo } from 'react';
 import { Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useCandidateNotes } from '@/modules/candidates/hooks/useCandidateNotes';
-import type { CandidateNote } from '@/modules/candidates/services/candidateNotesService';
-
-function latestNote(notes: CandidateNote[]): CandidateNote | null {
-    if (notes.length === 0) return null;
-    return [...notes].sort((a, b) => {
-        const ta = new Date(a.updated_at || a.created_at).getTime();
-        const tb = new Date(b.updated_at || b.created_at).getTime();
-        return tb - ta;
-    })[0];
-}
 
 type Props = {
     candidateId: number | string;
     candidateName?: string;
+    preview?: string;
+    isLoading?: boolean;
     isNotesExpanded?: boolean;
     onOpenNotes?: () => void;
 };
@@ -25,11 +15,12 @@ type Props = {
 export function BestMatchNotesCell({
     candidateId,
     candidateName,
+    preview = '',
+    isLoading = false,
     isNotesExpanded = false,
     onOpenNotes,
 }: Props) {
-    const { notes, isLoading } = useCandidateNotes(candidateId);
-    const preview = useMemo(() => latestNote(notes)?.note?.trim() ?? '', [notes]);
+    void candidateId;
 
     if (isLoading) {
         return (

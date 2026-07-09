@@ -28,7 +28,10 @@ def main():
        
         sys.argv = [sys.argv[0]] + default_command
     else:
-        os.environ.setdefault("DJANGO_SETTINGS_MODULE", settings_map[default_env])
+        if args and args[0] == "test":
+            os.environ.setdefault("DJANGO_SETTINGS_MODULE", settings_map["test"])
+        else:
+            os.environ.setdefault("DJANGO_SETTINGS_MODULE", settings_map[default_env])
 
     configure_spawn_safe_multiprocessing()
 

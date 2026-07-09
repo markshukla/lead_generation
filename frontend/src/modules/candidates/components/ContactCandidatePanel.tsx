@@ -119,22 +119,30 @@ function ContactTabPanelBody({ children }: { children: ReactNode }) {
     return <div className="min-h-0">{children}</div>;
 }
 
-export function ContactCandidatePanel({
+export function ContactCandidatePanel(props: {
+    candidate: Candidate;
+    initialTab?: ContactPanelTab;
+    onClose: () => void;
+    onViewCandidate?: () => void;
+    onCandidateUpdated?: (updated: Candidate) => void;
+    fullPage?: boolean;
+}) {
+    const panelKey = `${props.candidate.id}:${props.initialTab ?? 'email'}`;
+    return <ContactCandidatePanelInner key={panelKey} {...props} />;
+}
+
+function ContactCandidatePanelInner({
     candidate,
     initialTab = 'email',
     onClose,
     onViewCandidate,
-    onCandidateUpdated,
     fullPage = false,
 }: {
     candidate: Candidate;
     initialTab?: ContactPanelTab;
     onClose: () => void;
-    /** Eye icon: open full candidate profile (e.g. edit modal on parent page) */
     onViewCandidate?: () => void;
-    /** After notes (or other) saves — refresh list / panel with server data */
     onCandidateUpdated?: (updated: Candidate) => void;
-    /** Full-page layout (split inbox + message) — used from /candidates/[id]/contact */
     fullPage?: boolean;
 }) {
     const router = useRouter();
@@ -155,19 +163,9 @@ export function ContactCandidatePanel({
     const color = getAvatarColor(hydrated.full_name);
     const initials = getInitials(hydrated.full_name);
     const appliedDate = formatAppliedDate(hydrated.date_applied);
+    const visibleEmailCanBack = activeTab === 'email' ? emailCanBack : false;
 
     useEffect(() => {
-        setActiveTab(initialTab);
-    }, [initialTab, candidate.id]);
-
-    useEffect(() => {
-        if (activeTab !== 'email') {
-            setEmailCanBack(false);
-        }
-    }, [activeTab]);
-
-    useEffect(() => {
-        setHydrated(candidate);
         let cancelled = false;
         (async () => {
             try {
@@ -180,7 +178,7 @@ export function ContactCandidatePanel({
         return () => {
             cancelled = true;
         };
-    }, [candidate.id]);
+    }, [candidate]);
 
     const interviewTimeShort = hydrated.interview_schedule
         ? hydrated.interview_schedule.split(' - ')[0]?.trim() || hydrated.interview_schedule
@@ -457,7 +455,7 @@ export function ContactCandidatePanel({
                 <button
                     onClick={() => {
                         if (activeTab === 'email') {
-                            if (emailCanBack) {
+                            if (visibleEmailCanBack) {
                                 emailBackRef.current.back();
                             }
                             return;
@@ -465,10 +463,10 @@ export function ContactCandidatePanel({
                         onClose();
                     }}
                     type="button"
-                    disabled={activeTab === 'email' && !emailCanBack}
+                    disabled={activeTab === 'email' && !visibleEmailCanBack}
                     className={cn(
                         'inline-flex items-center gap-1.5 rounded-lg px-2 py-2 text-[12px] font-medium transition',
-                        activeTab === 'email' && !emailCanBack
+                        activeTab === 'email' && !visibleEmailCanBack
                             ? 'cursor-default text-gray-300'
                             : 'text-gray-500 hover:bg-gray-50 hover:text-gray-700',
                     )}

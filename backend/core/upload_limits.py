@@ -71,6 +71,36 @@ def validate_resume_file_size(uploaded_file: Any) -> None:
         raise ResumeParseError(resume_file_too_large_message())
 
 
+def get_max_jd_file_size_mb() -> float:
+    return max(0.1, float(settings.MAX_JD_FILE_SIZE_MB))
+
+
+def get_max_jd_file_bytes() -> int:
+    return int(get_max_jd_file_size_mb() * BYTES_PER_MB)
+
+
+def format_max_jd_size_label() -> str:
+    mb = get_max_jd_file_size_mb()
+    if mb == int(mb):
+        return f"{int(mb)} MB"
+    return f"{mb:g} MB"
+
+
+def jd_file_too_large_message() -> str:
+    return f"Job description file exceeds the maximum size of {format_max_jd_size_label()}."
+
+
+def validate_jd_file_size(uploaded_file: Any) -> None:
+    """Raise :class:`rest_framework.serializers.ValidationError` when upload is too large."""
+    from rest_framework import serializers
+
+    size = int(getattr(uploaded_file, "size", 0) or 0)
+    if size <= 0:
+        return
+    if size > get_max_jd_file_bytes():
+        raise serializers.ValidationError(jd_file_too_large_message())
+
+
 def public_upload_config() -> dict[str, Any]:
     """Serializable limits for ``GET /config/public/``."""
     from apps.candidates.services.resume_parser import get_supported_extensions
@@ -82,5 +112,7 @@ def public_upload_config() -> dict[str, Any]:
             "max_resume_bulk_files": get_resume_bulk_max_files(),
             "max_resume_bulk_total_bytes": get_resume_bulk_max_total_bytes(),
             "supported_resume_extensions": sorted(get_supported_extensions()),
+            "max_jd_file_size_mb": get_max_jd_file_size_mb(),
+            "max_jd_file_bytes": get_max_jd_file_bytes(),
         },
     }

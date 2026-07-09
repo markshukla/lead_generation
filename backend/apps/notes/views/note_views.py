@@ -20,17 +20,55 @@ class NoteViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
     """
     CRUD ViewSet for Note.
     Users can only access their own notes.
-    Supports ?lead=<id> and ?candidate=<id> query filters.
+    Supports ?lead=<id>, ?candidate=<id>, and ?job_description=<id> query filters.
+    Bulk list filters: ?job_description__in=1,2,3 or ?candidate__in=1,2,3
     """
-
 
     queryset = Note.objects.none()
 
+    @staticmethod
+    def _parse_id_list(request, singular_key: str, plural_key: str) -> list[str] | None:
+        values = request.query_params.getlist(plural_key)
+        if not values:
+            raw = request.query_params.get(plural_key)
+            if raw:
+                values = [raw]
+        if not values:
+            single = request.query_params.get(singular_key)
+            return [single] if single else None
+        expanded: list[str] = []
+        for value in values:
+            expanded.extend(part.strip() for part in str(value).split(",") if part.strip())
+        return expanded or None
+
     def get_queryset(self):
+        job_description_id = (
+            self.request.query_params.get("job_description")
+            or self.request.query_params.get("job_description_id")
+        )
+        candidate_id = self.request.query_params.get("candidate")
+        lead_id = self.request.query_params.get("lead")
+
+        job_description_ids = None
+        candidate_ids = None
+        lead_ids = None
+        if not job_description_id:
+            job_description_ids = self._parse_id_list(
+                self.request, "job_description", "job_description__in"
+            )
+        if not candidate_id:
+            candidate_ids = self._parse_id_list(self.request, "candidate", "candidate__in")
+        if not lead_id:
+            lead_ids = self._parse_id_list(self.request, "lead", "lead__in")
+
         return note_selectors.get_note_queryset(
             user=self.request.user,
-            lead_id=self.request.query_params.get("lead"),
-            candidate_id=self.request.query_params.get("candidate"),
+            lead_id=lead_id,
+            candidate_id=candidate_id,
+            job_description_id=job_description_id,
+            lead_ids=lead_ids,
+            candidate_ids=candidate_ids,
+            job_description_ids=job_description_ids,
         )
 
     def get_serializer_class(self):

@@ -15,7 +15,7 @@ class NoteAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at", "updated_at")
     fieldsets       = (
         (None,         {"fields": ("user", "note")}),
-        ("Target",     {"fields": ("lead", "candidate")}),
+        ("Target",     {"fields": ("lead", "candidate", "job_description")}),
         ("Timestamps", {"fields": ("created_at", "updated_at")}),
     )
 
@@ -25,6 +25,8 @@ class NoteAdmin(admin.ModelAdmin):
             return f"Lead #{obj.lead_id}"
         if obj.candidate_id:
             return f"Candidate #{obj.candidate_id}"
+        if obj.job_description_id:
+            return f"Job #{obj.job_description_id}"
         return "—"
 
     @admin.display(description="Note")

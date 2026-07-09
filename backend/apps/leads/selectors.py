@@ -27,9 +27,9 @@ def lead_email_exists(*, email: str, exclude_pk: int | None = None) -> bool:
     return qs.exists()
 
 
-def get_lead_write_queryset() -> QuerySet[Lead]:
+def get_lead_write_queryset(*, user=None) -> QuerySet[Lead]:
     """Base queryset for FK validation in serializers."""
-    return Lead.objects.all()
+    return get_lead_queryset(user=user)
 
 
 def get_lead_by_email(*, email: str) -> Lead | None:

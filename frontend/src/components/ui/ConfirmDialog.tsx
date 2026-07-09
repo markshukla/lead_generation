@@ -11,6 +11,7 @@ export type ConfirmDialogProps = {
     confirmLabel?: string;
     cancelLabel?: string;
     confirmVariant?: 'default' | 'amber' | 'danger';
+    overlayClassName?: string;
     onConfirm: () => void;
     onCancel: () => void;
 };
@@ -28,6 +29,7 @@ export function ConfirmDialog({
     confirmLabel = 'Confirm',
     cancelLabel = 'Cancel',
     confirmVariant = 'default',
+    overlayClassName,
     onConfirm,
     onCancel,
 }: ConfirmDialogProps) {
@@ -52,7 +54,7 @@ export function ConfirmDialog({
     if (!open) return null;
 
     return (
-        <ModalBackdrop onClose={onCancel}>
+        <ModalBackdrop onClose={onCancel} className={cn('z-[110]', overlayClassName)}>
             <div
                 role="alertdialog"
                 aria-modal="true"

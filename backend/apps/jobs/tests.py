@@ -1,22 +1,30 @@
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import override_settings
+import tempfile
+
+from django.test import TestCase, override_settings
 from rest_framework import status
 from rest_framework.test import APITestCase
 from unittest import mock
 
+from apps.jobs.job_refer_link_validation import (
+    MAX_JOB_REFER_LINKS,
+    MAX_JOB_REFER_LINK_LENGTH,
+    normalize_job_refer_link,
+    validate_job_refer_links_list,
+)
 from apps.jobs.models import JobDescription
 from apps.leads.models import Lead
 from apps.companies.models import Company, CompanyMember, Role
 
 
-class JobDescriptionJdFileApiTests(APITestCase):
-    """GET .../jd-file/ streams the JD with inline Content-Disposition (preview pipeline)."""
+class JobDescriptionListJdUrlTests(APITestCase):
+    """List API returns the same presigned/absolute JD URL strategy as resume."""
 
     def setUp(self):
         user = get_user_model().objects.create_user(
-            email="jdfile@example.com",
+            email="jdlist@example.com",
             password="testpass123",
         )
         self.client.force_authenticate(user=user)
@@ -24,12 +32,12 @@ class JobDescriptionJdFileApiTests(APITestCase):
             owner=user,
             first_name="Acme",
             last_name="Recruiting",
-            email="acme.jdfile@example.com",
+            email="acme.jdlist@example.com",
             company_name="Acme Corp",
         )
         self.job = JobDescription.objects.create(
             lead=lead,
-            industry_designation="PDF Preview Role",
+            industry_designation="JD URL Role",
         )
         self.job.jd_description.save(
             "spec.pdf",
@@ -37,24 +45,139 @@ class JobDescriptionJdFileApiTests(APITestCase):
             save=True,
         )
 
-    def test_jd_file_streams_inline_pdf(self):
-        url = f"/jobs/job-descriptions/{self.job.pk}/jd-file/"
-        response = self.client.get(url)
+    @mock.patch("apps.jobs.serializers.job_serializers.build_private_file_url")
+    def test_list_returns_presigned_jd_url(self, mock_build_url):
+        mock_build_url.return_value = "https://s3.example.com/presigned/jd.pdf?sig=abc"
+        response = self.client.get("/jobs/job-descriptions/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response["Content-Type"].split(";")[0], "application/pdf")
-        cd = response.get("Content-Disposition", "")
-        self.assertIn("inline", cd.lower())
-        body = b"".join(response.streaming_content)
-        self.assertIn(b"%PDF", body[:8])
-
-    def test_jd_file_404_when_no_upload(self):
-        empty = JobDescription.objects.create(
-            lead=self.job.lead,
-            industry_designation="No JD",
+        row = next(
+            item for item in response.data["data"]["results"] if item["id"] == self.job.pk
         )
-        url = f"/jobs/job-descriptions/{empty.pk}/jd-file/"
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(row["jd_description"], "https://s3.example.com/presigned/jd.pdf?sig=abc")
+        mock_build_url.assert_called()
+
+    @mock.patch("apps.jobs.serializers.job_serializers.build_private_file_url")
+    def test_retrieve_returns_same_jd_url_strategy(self, mock_build_url):
+        mock_build_url.return_value = "https://s3.example.com/presigned/jd.pdf?sig=abc"
+        response = self.client.get(f"/jobs/job-descriptions/{self.job.pk}/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            response.data["data"]["jd_description"],
+            "https://s3.example.com/presigned/jd.pdf?sig=abc",
+        )
+
+
+class JobLeadAuthorizationTests(APITestCase):
+    """Users cannot attach another user's lead when creating or updating jobs."""
+
+    def setUp(self):
+        User = get_user_model()
+        self.user = User.objects.create_user(email="job-owner@example.com", password="testpass123")
+        self.other_user = User.objects.create_user(email="job-other@example.com", password="testpass123")
+        self.client.force_authenticate(user=self.user)
+        self.own_lead = Lead.objects.create(
+            owner=self.user,
+            first_name="Own",
+            last_name="Lead",
+            email="own.lead@example.com",
+            company_name="Own Corp",
+        )
+        self.foreign_lead = Lead.objects.create(
+            owner=self.other_user,
+            first_name="Foreign",
+            last_name="Lead",
+            email="foreign.lead@example.com",
+            company_name="Foreign Corp",
+        )
+        self.job = JobDescription.objects.create(
+            lead=self.own_lead,
+            owner=self.user,
+            industry_designation="Secure Role",
+        )
+
+    def test_create_job_rejects_foreign_lead(self):
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {"lead": self.foreign_lead.id, "industry_designation": "Blocked", "owner_id": self.user.id},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_update_job_rejects_foreign_lead(self):
+        response = self.client.patch(
+            f"/jobs/job-descriptions/{self.job.id}/",
+            {"lead": self.foreign_lead.id},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+@override_settings(
+    USE_S3=False,
+    DEFAULT_FILE_STORAGE="django.core.files.storage.FileSystemStorage",
+    MEDIA_ROOT=tempfile.mkdtemp(prefix="job-jd-test-media-"),
+)
+class JobDescriptionJdFileApiTests(APITestCase):
+    """GET .../jd-file/ streams the JD inline for authenticated preview fetch."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            email="jdfile@example.com",
+            password="testpass123",
+        )
+        self.client.force_authenticate(user=self.user)
+        lead = Lead.objects.create(
+            owner=self.user,
+            first_name="Acme",
+            last_name="Recruiting",
+            email="acme.jdfile@example.com",
+            company_name="Acme Corp",
+        )
+        self.job = JobDescription.objects.create(
+            lead=lead,
+            industry_designation="JD Preview Role",
+        )
+        from io import BytesIO
+
+        from docx import Document
+
+        document = Document()
+        document.add_paragraph("Azure Data Engineer JD")
+        output = BytesIO()
+        document.save(output)
+        self.job.jd_description.save(
+            "Azure_Data_Engineer_JD.docx",
+            ContentFile(output.getvalue()),
+            save=True,
+        )
+
+    def test_jd_file_streams_inline_docx(self):
+        response = self.client.get(f"/jobs/job-descriptions/{self.job.pk}/jd-file/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("inline", response.get("Content-Disposition", "").lower())
+        self.assertEqual(
+            response["Content-Type"].split(";")[0],
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+
+    def test_create_rejects_invalid_docx_bytes(self):
+        upload = SimpleUploadedFile(
+            "broken.docx",
+            b"not-a-valid-docx",
+            content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {
+                "lead": self.job.lead_id,
+                "owner_id": self.user.pk,
+                "industry_designation": "Broken JD",
+                "jd_description": upload,
+            },
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("jd_description", response.data["error"]["fields"])
 
 
 class JobDescriptionParseApiTests(APITestCase):
@@ -645,6 +768,453 @@ class JobDescriptionStructuredFieldsApiTests(APITestCase):
         detail_response = self.client.get(f"/jobs/job-descriptions/{job.pk}/")
         self.assertEqual(detail_response.status_code, status.HTTP_200_OK)
         self.assertEqual(detail_response.data["data"]["mandatory_skills"], ["Python"])
+
+
+class JobReferLinkValidationUnitTests(TestCase):
+    def test_normalize_bare_domain(self):
+        self.assertEqual(
+            normalize_job_refer_link("linkedin.com/jobs/123"),
+            "https://linkedin.com/jobs/123",
+        )
+
+    def test_accepts_http_and_https(self):
+        self.assertEqual(normalize_job_refer_link("http://example.com"), "http://example.com")
+        self.assertEqual(normalize_job_refer_link("https://example.com"), "https://example.com")
+
+    def test_rejects_unsupported_schemes(self):
+        for bad in (
+            "ftp://example.com",
+            "mailto:test@example.com",
+            "javascript:alert(1)",
+            "data:text/html,abc",
+            "file:///etc/passwd",
+            "blob:https://example.com/u",
+            "ws://example.com",
+            "wss://example.com",
+        ):
+            with self.subTest(url=bad):
+                with self.assertRaises(ValueError):
+                    normalize_job_refer_link(bad)
+
+    def test_deduplicates_case_and_trailing_slash(self):
+        result = validate_job_refer_links_list(
+            [
+                "https://Example.com/jobs/1",
+                "https://example.com/jobs/1/",
+                "https://EXAMPLE.com/jobs/1",
+            ]
+        )
+        self.assertEqual(result, ["https://example.com/jobs/1"])
+
+    def test_trims_whitespace(self):
+        result = validate_job_refer_links_list(["  https://example.com/jobs/1  "])
+        self.assertEqual(result, ["https://example.com/jobs/1"])
+
+    def test_rejects_empty_string(self):
+        with self.assertRaises(ValueError):
+            validate_job_refer_links_list([""])
+
+    def test_rejects_null_list(self):
+        self.assertEqual(validate_job_refer_links_list(None), [])
+
+    def test_rejects_nested_array(self):
+        with self.assertRaises(ValueError):
+            validate_job_refer_links_list([["https://example.com"]])
+
+    def test_rejects_non_string(self):
+        with self.assertRaises(ValueError):
+            validate_job_refer_links_list([123])
+
+    def test_rejects_max_links_exceeded(self):
+        urls = [f"https://example.com/job/{i}" for i in range(MAX_JOB_REFER_LINKS + 1)]
+        with self.assertRaises(ValueError) as ctx:
+            validate_job_refer_links_list(urls)
+        self.assertIn(str(MAX_JOB_REFER_LINKS), str(ctx.exception))
+
+    def test_rejects_very_long_url(self):
+        long_url = "https://example.com/" + ("a" * MAX_JOB_REFER_LINK_LENGTH)
+        with self.assertRaises(ValueError):
+            normalize_job_refer_link(long_url)
+
+    def test_model_clean_normalizes_links(self):
+        job = JobDescription(
+            lead=self.lead_placeholder(),
+            client_job_id=9001,
+            client_job_designation="Model Clean",
+            job_refer_links=["Example.com/jobs/1"],
+        )
+        job.clean()
+        self.assertEqual(job.job_refer_links, ["https://example.com/jobs/1"])
+
+    def lead_placeholder(self):
+        user = get_user_model().objects.create_user(
+            email="model-clean@example.com",
+            password="testpass123",
+        )
+        return Lead.objects.create(
+            owner=user,
+            first_name="Model",
+            last_name="Clean",
+            email="model@example.com",
+            company_name="Model Co",
+        )
+
+
+class JobReferLinksApiTests(APITestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            email="refer-links@example.com",
+            password="testpass123",
+        )
+        self.client.force_authenticate(user=self.user)
+        self.lead = Lead.objects.create(
+            owner=self.user,
+            first_name="Refer",
+            last_name="Client",
+            email="refer@example.com",
+            company_name="Refer Co",
+        )
+
+    def test_create_accepts_job_refer_links(self):
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {
+                "lead": self.lead.pk,
+                "owner_id": self.user.pk,
+                "client_job_designation": "Refer Links Role",
+                "job_refer_links": [
+                    "https://linkedin.com/jobs/123",
+                    "https://acme.com/careers/senior-dev",
+                ],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        data = response.data["data"]
+        self.assertEqual(
+            data["job_refer_links"],
+            [
+                "https://linkedin.com/jobs/123",
+                "https://acme.com/careers/senior-dev",
+            ],
+        )
+        job = JobDescription.objects.get(lead=self.lead, client_job_designation="Refer Links Role")
+        self.assertEqual(job.job_refer_links, data["job_refer_links"])
+
+    def test_create_normalizes_bare_domain(self):
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {
+                "lead": self.lead.pk,
+                "owner_id": self.user.pk,
+                "client_job_designation": "Bare Domain Role",
+                "job_refer_links": ["linkedin.com/jobs/123"],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(
+            response.data["data"]["job_refer_links"],
+            ["https://linkedin.com/jobs/123"],
+        )
+
+    def test_create_accepts_http_url(self):
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {
+                "lead": self.lead.pk,
+                "owner_id": self.user.pk,
+                "client_job_designation": "HTTP Role",
+                "job_refer_links": ["http://example.com/jobs/1"],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["data"]["job_refer_links"], ["http://example.com/jobs/1"])
+
+    def test_create_deduplicates_case_and_trailing_slash(self):
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {
+                "lead": self.lead.pk,
+                "owner_id": self.user.pk,
+                "client_job_designation": "Dedup Role",
+                "job_refer_links": [
+                    "https://Example.com/jobs/1",
+                    "https://example.com/jobs/1/",
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["data"]["job_refer_links"], ["https://example.com/jobs/1"])
+
+    def test_create_rejects_unsupported_schemes(self):
+        for bad in (
+            "ftp://example.com",
+            "mailto:test@example.com",
+            "javascript:alert(1)",
+            "data:text/html,abc",
+            "file:///etc/passwd",
+            "blob:https://example.com/u",
+            "ws://example.com",
+            "wss://example.com",
+        ):
+            with self.subTest(url=bad):
+                response = self.client.post(
+                    "/jobs/job-descriptions/",
+                    {
+                        "lead": self.lead.pk,
+                        "owner_id": self.user.pk,
+                        "client_job_designation": f"Bad {bad[:12]}",
+                        "job_refer_links": [bad],
+                    },
+                    format="json",
+                )
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn("job_refer_links", response.data["error"]["fields"])
+
+    def test_create_rejects_max_links_exceeded(self):
+        urls = [f"https://example.com/job/{i}" for i in range(MAX_JOB_REFER_LINKS + 1)]
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {
+                "lead": self.lead.pk,
+                "owner_id": self.user.pk,
+                "client_job_designation": "Too Many Links",
+                "job_refer_links": urls,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("job_refer_links", response.data["error"]["fields"])
+
+    def test_create_rejects_null_job_refer_links(self):
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {
+                "lead": self.lead.pk,
+                "owner_id": self.user.pk,
+                "client_job_designation": "Null Links",
+                "job_refer_links": None,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("job_refer_links", response.data["error"]["fields"])
+
+    def test_create_rejects_nested_array(self):
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {
+                "lead": self.lead.pk,
+                "owner_id": self.user.pk,
+                "client_job_designation": "Nested Links",
+                "job_refer_links": [["https://example.com"]],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("job_refer_links", response.data["error"]["fields"])
+
+    def test_create_rejects_non_string_value(self):
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {
+                "lead": self.lead.pk,
+                "owner_id": self.user.pk,
+                "client_job_designation": "Non String Links",
+                "job_refer_links": [123],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("job_refer_links", response.data["error"]["fields"])
+
+    def test_create_rejects_very_long_url(self):
+        long_url = "https://example.com/" + ("a" * MAX_JOB_REFER_LINK_LENGTH)
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {
+                "lead": self.lead.pk,
+                "owner_id": self.user.pk,
+                "client_job_designation": "Long URL Role",
+                "job_refer_links": [long_url],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("job_refer_links", response.data["error"]["fields"])
+
+    def test_create_with_multipart_job_refer_links(self):
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {
+                "lead": self.lead.pk,
+                "owner_id": self.user.pk,
+                "client_job_designation": "Multipart Links",
+                "job_refer_links": [
+                    "linkedin.com/jobs/1",
+                    "https://company.example.com/careers",
+                ],
+            },
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(
+            response.data["data"]["job_refer_links"],
+            [
+                "https://linkedin.com/jobs/1",
+                "https://company.example.com/careers",
+            ],
+        )
+
+    def test_outsider_cannot_patch_job_refer_links(self):
+        outsider = get_user_model().objects.create_user(
+            email="refer-outsider@example.com",
+            password="testpass123",
+        )
+        job = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=203,
+            client_job_designation="Protected Links Role",
+            job_refer_links=["https://example.com/job"],
+        )
+        self.client.force_authenticate(user=outsider)
+        response = self.client.patch(
+            f"/jobs/job-descriptions/{job.pk}/",
+            {"job_refer_links": ["https://evil.example.com"]},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        job.refresh_from_db()
+        self.assertEqual(job.job_refer_links, ["https://example.com/job"])
+
+    def test_archive_and_restore_preserve_job_refer_links(self):
+        job = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=204,
+            client_job_designation="Archive Links Role",
+            job_refer_links=["https://example.com/job"],
+        )
+        archive_response = self.client.post(f"/jobs/job-descriptions/{job.pk}/archive/")
+        self.assertEqual(archive_response.status_code, status.HTTP_200_OK)
+        restore_response = self.client.post(f"/jobs/job-descriptions/{job.pk}/restore/")
+        self.assertEqual(restore_response.status_code, status.HTTP_200_OK)
+        job.refresh_from_db()
+        self.assertEqual(job.job_refer_links, ["https://example.com/job"])
+
+    def test_patch_omitted_field_preserves_existing_links(self):
+        job = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=205,
+            client_job_designation="Preserve Links Role",
+            job_refer_links=["https://example.com/job"],
+        )
+        response = self.client.patch(
+            f"/jobs/job-descriptions/{job.pk}/",
+            {"job_location": "Remote"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        job.refresh_from_db()
+        self.assertEqual(job.job_refer_links, ["https://example.com/job"])
+
+    def test_create_defaults_job_refer_links_to_empty_list(self):
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {
+                "lead": self.lead.pk,
+                "owner_id": self.user.pk,
+                "client_job_designation": "No Refer Links",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["data"]["job_refer_links"], [])
+
+    def test_create_rejects_invalid_job_refer_link(self):
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {
+                "lead": self.lead.pk,
+                "owner_id": self.user.pk,
+                "client_job_designation": "Bad Link Role",
+                "job_refer_links": ["not-a-url"],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("job_refer_links", response.data["error"]["fields"])
+
+    def test_patch_replaces_job_refer_links(self):
+        job = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=200,
+            client_job_designation="Patch Links Role",
+            job_refer_links=["https://old.example.com/job"],
+        )
+
+        response = self.client.patch(
+            f"/jobs/job-descriptions/{job.pk}/",
+            {
+                "job_refer_links": [
+                    "https://linkedin.com/jobs/999",
+                    "https://company.example.com/careers",
+                ],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            response.data["data"]["job_refer_links"],
+            [
+                "https://linkedin.com/jobs/999",
+                "https://company.example.com/careers",
+            ],
+        )
+        job.refresh_from_db()
+        self.assertEqual(job.job_refer_links, response.data["data"]["job_refer_links"])
+
+    def test_patch_clears_job_refer_links(self):
+        job = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=201,
+            client_job_designation="Clear Links Role",
+            job_refer_links=["https://example.com/job"],
+        )
+
+        response = self.client.patch(
+            f"/jobs/job-descriptions/{job.pk}/",
+            {"job_refer_links": []},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["data"]["job_refer_links"], [])
+        job.refresh_from_db()
+        self.assertEqual(job.job_refer_links, [])
+
+    def test_list_and_detail_serialize_job_refer_links(self):
+        job = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=202,
+            client_job_designation="Serialized Links Role",
+            job_refer_links=["https://linkedin.com/jobs/1"],
+        )
+
+        list_response = self.client.get("/jobs/job-descriptions/")
+        self.assertEqual(list_response.status_code, status.HTTP_200_OK)
+        row = next(item for item in list_response.data["data"]["results"] if item["id"] == job.pk)
+        self.assertEqual(row["job_refer_links"], ["https://linkedin.com/jobs/1"])
+
+        detail_response = self.client.get(f"/jobs/job-descriptions/{job.pk}/")
+        self.assertEqual(detail_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(detail_response.data["data"]["job_refer_links"], ["https://linkedin.com/jobs/1"])
 
 
 class JobArchiveApiTests(APITestCase):

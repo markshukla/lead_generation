@@ -2,13 +2,21 @@
 
 import type { MouseEvent, ReactNode } from 'react';
 import { cn } from '@/lib/utils';
-import { getDocumentLinkState } from '@/modules/candidates/utils/documentLink';
-import { openSavedDocumentInNewTab } from '@/modules/candidates/utils/documentPreview';
+import { getDocumentLinkState, resolveMediaUrl } from '@/modules/candidates/utils/documentLink';
+import {
+    isApiHostedDocumentUrl,
+    openDocumentInNewTab,
+    openSavedDocumentInNewTab,
+} from '@/modules/candidates/utils/documentPreview';
 
 export type DocumentOpenButtonProps = {
     href: string | null | undefined;
     title: string;
     children: ReactNode;
+    /** Stored filename/path for extension detection on authenticated API streams. */
+    savedHref?: string | null;
+    /** Optional authenticated same-origin URL to fetch preview bytes (avoids S3 CORS). */
+    previewFetchHref?: string | null;
     className?: string;
     emptyClassName?: string;
     emptyPlaceholder?: ReactNode;
@@ -28,6 +36,8 @@ export function DocumentOpenButton({
     href,
     title,
     children,
+    savedHref,
+    previewFetchHref,
     className,
     emptyClassName = 'text-gray-300',
     emptyPlaceholder = '—',
@@ -51,7 +61,18 @@ export function DocumentOpenButton({
             return;
         }
         onOpen?.(link.absoluteUrl);
-        openSavedDocumentInNewTab(link.absoluteUrl);
+        const previewFetchUrl = previewFetchHref ? resolveMediaUrl(previewFetchHref) : undefined;
+        if (savedHref && previewFetchUrl && isApiHostedDocumentUrl(previewFetchUrl)) {
+            void openDocumentInNewTab({
+                file: null,
+                savedHref,
+                savedAbsoluteUrl: previewFetchUrl,
+            }).catch(() => {
+                openSavedDocumentInNewTab(link.absoluteUrl, savedHref);
+            });
+            return;
+        }
+        openSavedDocumentInNewTab(link.absoluteUrl, savedHref);
     };
 
     return (

@@ -104,12 +104,19 @@ export function CandidateEmailPanel({
         return allThreads.filter((t) => t.last_direction === EMAIL_DIRECTION.OUTBOUND);
     }, [allThreads, folderFilter]);
 
+    const resolvedThreadId = useMemo(() => {
+        if (selectedThreadId != null && threads.some((thread) => thread.id === selectedThreadId)) {
+            return selectedThreadId;
+        }
+        if (fullPage && threads[0]) return threads[0].id;
+        if (selectedThreadId != null && threads[0]) return threads[0].id;
+        return selectedThreadId;
+    }, [fullPage, selectedThreadId, threads]);
+
     const activeThread =
-        selectedThreadId != null
-            ? threads.find((t) => t.id === selectedThreadId) ?? null
-            : fullPage
-              ? threads[0] ?? null
-              : null;
+        resolvedThreadId != null
+            ? threads.find((thread) => thread.id === resolvedThreadId) ?? null
+            : null;
 
     const messagesQuery = useInfiniteQuery({
         queryKey: ['thread-messages', activeThread?.id],
@@ -150,24 +157,6 @@ export function CandidateEmailPanel({
         },
     });
 
-    useEffect(() => {
-        if (fullPage && !selectedThreadId && threads[0]) {
-            setSelectedThreadId(threads[0].id);
-        }
-    }, [fullPage, threads, selectedThreadId]);
-
-    useEffect(() => {
-        if (selectedThreadId && !threads.some((t) => t.id === selectedThreadId)) {
-            setSelectedThreadId(threads[0]?.id ?? null);
-        }
-    }, [threads, selectedThreadId]);
-
-    useEffect(() => {
-        setComposerOpen(null);
-        setComposerText('');
-        setNewSubject('');
-    }, [activeThread?.id]);
-
     const showThreadDetail = !fullPage && activeThread !== null;
 
     const handleEmailBack = useCallback(() => {
@@ -175,13 +164,13 @@ export function CandidateEmailPanel({
             closeComposer();
             return;
         }
-        if (!fullPage && selectedThreadId !== null) {
+        if (!fullPage && resolvedThreadId !== null) {
             setSelectedThreadId(null);
         }
-    }, [composerOpen, fullPage, selectedThreadId]);
+    }, [composerOpen, fullPage, resolvedThreadId]);
 
     const canEmailBack =
-        composerOpen !== null || (!fullPage && selectedThreadId !== null);
+        composerOpen !== null || (!fullPage && resolvedThreadId !== null);
 
     useEffect(() => {
         onBackStateChange?.({ canBack: canEmailBack, back: handleEmailBack });
@@ -189,6 +178,7 @@ export function CandidateEmailPanel({
 
     const composerBlock = (
         <EmailComposer
+            key={activeThread?.id ?? 'no-thread'}
             composerOpen={composerOpen}
             composeMode={composeMode}
             composerText={composerText}

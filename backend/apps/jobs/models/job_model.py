@@ -4,12 +4,23 @@ JobDescription Model
 A Job Description linked to a Lead (client).
 """
 
+import os
+import uuid
+
 from django.conf import settings
 from django.contrib.postgres.fields import ArrayField
+from django.core.exceptions import ValidationError
 from django.db import models
 
 from core import enums
 from core.models import BaseModel
+from apps.jobs.job_refer_link_validation import validate_job_refer_links_list
+
+
+def job_jd_upload_path(instance, filename: str) -> str:
+    """Store JD uploads under unique keys to avoid S3 overwrites by filename."""
+    basename = os.path.basename(filename or "job-description").replace("\\", "_")
+    return f"jd_descriptions/{uuid.uuid4().hex}_{basename}"
 
 
 class JobDescription(BaseModel):
@@ -97,7 +108,7 @@ class JobDescription(BaseModel):
     )
 
     jd_description  = models.FileField(
-        upload_to="jd_descriptions/",
+        upload_to=job_jd_upload_path,
         null=True,
         blank=True,
         help_text="Original Job Description file upload.",
@@ -124,6 +135,11 @@ class JobDescription(BaseModel):
         blank=True,
         help_text="Structured responsibilities parsed or entered from the JD.",
     )
+    job_refer_links = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="External URLs for this job posting (LinkedIn, company careers page, etc.).",
+    )
 
     class Meta:
         db_table       = "job_descriptions"
@@ -135,6 +151,15 @@ class JobDescription(BaseModel):
             models.Index(fields=["lead", "is_archived"], name="job_lead_archived_idx"),
             models.Index(fields=["owner", "-created_at"], name="job_owner_created_idx"),
         ]
+
+    def clean(self):
+        super().clean()
+        if self.job_refer_links is None:
+            self.job_refer_links = []
+        try:
+            self.job_refer_links = validate_job_refer_links_list(self.job_refer_links)
+        except ValueError as exc:
+            raise ValidationError({"job_refer_links": str(exc)}) from exc
 
     def __str__(self) -> str:
         return self.client_job_designation or self.industry_designation or "Job"

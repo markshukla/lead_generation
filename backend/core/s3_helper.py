@@ -22,23 +22,33 @@ ALLOWED_ATTACHMENT_TYPES = getattr(
     {".pdf", ".csv", ".xlsx", ".xls"}
 )
 
-# S3 configuration validation
-def validate_s3_config():
-    """Validate S3 configuration on module load"""
+_s3_config_validated = False
+
+
+def validate_s3_config() -> None:
+    """Validate S3 configuration when S3 storage is enabled."""
     required = ["AWS_STORAGE_BUCKET_NAME", "AWS_S3_REGION_NAME"]
-    if not getattr(settings, "USE_IAM_ROLE", False): 
+    if not getattr(settings, "USE_IAM_ROLE", False):
         required.extend(["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"])
 
     missing = [key for key in required if not getattr(settings, key, None)]
     if missing:
         raise ValueError(f"Missing S3 configuration: {', '.join(missing)}")
 
-validate_s3_config()
+
+def _ensure_s3_config_validated() -> None:
+    global _s3_config_validated
+    if _s3_config_validated or not getattr(settings, "USE_S3", False):
+        return
+    validate_s3_config()
+    _s3_config_validated = True
+
 
 def get_s3_client():
     """
     Returns configured S3 client.
     """
+    _ensure_s3_config_validated()
 
     if getattr(settings, "AWS_ACCESS_KEY_ID", None):
         return boto3.client(
@@ -103,18 +113,6 @@ def inferred_response_content_type(file_or_path) -> Optional[str]:
     return guessed
 
 
-def list_storage_file_basename(file_or_path) -> Optional[str]:
-    """
-    Lightweight list-view hint: basename only, no S3 presign.
-
-    Clients should stream files via dedicated endpoints (e.g. ``.../jd-file/``).
-    """
-    if not file_or_path:
-        return None
-    name = getattr(file_or_path, "name", None) or str(file_or_path)
-    base = os.path.basename(name.strip())
-    return base or None
-
 
 def build_private_file_url(file_or_path, request=None, expires_in: int = 3600) -> Optional[str]:
     """
@@ -127,6 +125,7 @@ def build_private_file_url(file_or_path, request=None, expires_in: int = 3600) -
         return None
 
     if getattr(settings, "USE_S3", False):
+        _ensure_s3_config_validated()
         key = extract_s3_key(file_or_path)
         if not key:
             return None
@@ -173,6 +172,7 @@ def upload_attachment_to_s3(
         logger.warning("Empty file bytes provided, skipping upload")
         return None
 
+    _ensure_s3_config_validated()
     s3_client = get_s3_client()
     bucket_name = settings.AWS_STORAGE_BUCKET_NAME
 

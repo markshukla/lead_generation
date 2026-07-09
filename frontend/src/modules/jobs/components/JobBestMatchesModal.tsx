@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { X, Loader2, ChevronDown, ChevronLeft, ChevronRight, Plus, Share2, Check, FileText, FileEdit, Info, UserMinus, Mail, Send, BarChart2, Save, Trash2 } from 'lucide-react';
+import { X, Loader2, ChevronDown, ChevronLeft, ChevronRight, Plus, Share2, Check, FileText, FileEdit, Info, UserMinus, BarChart2, Save, Trash2, Download } from 'lucide-react';
 import {
     candidateService,
     type Candidate,
@@ -32,7 +32,9 @@ import {
 import { getApiError } from '@/lib/apiUtils';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { SendChannelMenu } from '@/components/SendChannelMenu';
 import { FormActionFooter } from '@/components/ui/FormActionFooter';
+import { API_ROUTES } from '@/services/apiRoutes';
 import type { SaveStatus } from '@/components/ui/SaveStatusIndicator';
 import { CandidateStatusSelect } from '@/modules/candidates/components/CandidateStatusSelect';
 import {
@@ -40,11 +42,20 @@ import {
     type NotesPanelFooterState,
 } from '@/modules/candidates/components/CandidateNotesPanel';
 import { BestMatchNotesCell } from '@/modules/jobs/components/BestMatchNotesCell';
+import { useBulkNotesPreview } from '@/modules/notes/hooks/useBulkNotesPreview';
 import { candidateKeys, invalidateCandidatePipelineCaches } from '@/modules/candidates/queryKeys';
 import { PHONE_EXAMPLE_PLACEHOLDER } from '@/modules/candidates/validation/candidateValidation';
-import { WhatsAppBrandIcon } from '@/brand';
 import { InstantHoverTooltip } from '@/components/ui/InstantHoverTooltip';
 import { toast } from 'sonner';
+import { downloadCandidateResumes } from '@/modules/candidates/utils/resumeDownload';
+import { BulkEmailModal } from '@/modules/bulk-email/components/BulkEmailModal';
+import type { BulkEmailLaunchConfig } from '@/modules/bulk-email/types';
+import {
+    buildJobContextFromJob,
+    createLaunchConfig,
+    recipientInputsFromCandidates,
+    resolveSelectedCandidatesForJob,
+} from '@/modules/bulk-email/utils/recipients';
 
 const PAGE_SIZE = 10;
 const INTERVIEW_ROUNDS = ['', 'HR', 'L1', 'L2', 'Manager', 'Final'] as const;
@@ -399,7 +410,7 @@ type CandidateScreeningPanelProps = {
     dirty: boolean;
     onDetailChange: (patch: Partial<NonNullable<ScreeningOverviewRow['interview_detail']>>) => void;
     onWorksheetChange: (patch: Partial<ScreeningWorksheet>) => void;
-    onSave: () => void;
+    onSave: () => void | Promise<void>;
     onFooterStateChange?: (state: ScreeningPanelFooterState | null) => void;
 };
 
@@ -415,7 +426,11 @@ function screeningHistoryPreview(
     return body ? `${header} — ${body}` : header;
 }
 
-function CandidateScreeningPanel({
+function CandidateScreeningPanel(props: CandidateScreeningPanelProps) {
+    return <CandidateScreeningPanelInner key={props.row?.candidate_id ?? 'none'} {...props} />;
+}
+
+function CandidateScreeningPanelInner({
     row,
     loading,
     error,
@@ -438,17 +453,10 @@ function CandidateScreeningPanel({
     );
     const hasContent = row ? hasScreeningContent(row) : false;
 
-    useEffect(() => {
+    const handlePanelSave = useCallback(async () => {
+        await onSave();
         setScreeningMode('view');
-    }, [row?.candidate_id]);
-
-    const wasSavingRef = useRef(false);
-    useEffect(() => {
-        if (wasSavingRef.current && !saving && !dirty) {
-            setScreeningMode('view');
-        }
-        wasSavingRef.current = saving;
-    }, [dirty, saving]);
+    }, [onSave]);
 
     const startEdit = useCallback(() => {
         setScreeningMode('edit');
@@ -473,10 +481,13 @@ function CandidateScreeningPanel({
     const canEdit = hasContent && screeningMode === 'view';
     const canDelete = hasContent && screeningMode === 'view';
 
-    const onSaveRef = useRef(onSave);
+    const onSaveRef = useRef(handlePanelSave);
     const onFooterStateChangeRef = useRef(onFooterStateChange);
-    onSaveRef.current = onSave;
-    onFooterStateChangeRef.current = onFooterStateChange;
+
+    useEffect(() => {
+        onSaveRef.current = handlePanelSave;
+        onFooterStateChangeRef.current = onFooterStateChange;
+    }, [handlePanelSave, onFooterStateChange]);
 
     useEffect(() => {
         onFooterStateChangeRef.current?.({
@@ -515,7 +526,7 @@ function CandidateScreeningPanel({
             <button
                 type="button"
                 disabled={!canSave || saving}
-                onClick={onSave}
+                onClick={() => void handlePanelSave()}
                 className={EMBEDDED_SAVE_BTN}
                 aria-label="Save screening"
                 aria-busy={saving || undefined}
@@ -831,8 +842,11 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     const [selectAllError, setSelectAllError] = useState('');
     const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
     const [selectingAllMatches, setSelectingAllMatches] = useState(false);
+    const [isDownloadingResumes, setIsDownloadingResumes] = useState(false);
     const [shareFeedback, setShareFeedback] = useState<string | null>(null);
-    const [sendMenuOpen, setSendMenuOpen] = useState(false);
+    const [showBulkEmailModal, setShowBulkEmailModal] = useState(false);
+    const [bulkEmailLaunch, setBulkEmailLaunch] = useState<BulkEmailLaunchConfig | null>(null);
+    const [openingBulkEmail, setOpeningBulkEmail] = useState(false);
     const [expandedCandidateId, setExpandedCandidateId] = useState<number | null>(null);
     const [expandedDetailTab, setExpandedDetailTab] = useState<ExpandedDetailTab>('screening');
     const [draftsByCandidate, setDraftsByCandidate] = useState<Record<number, ScreeningOverviewRow>>({});
@@ -857,7 +871,6 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     } | null>(null);
     const headerCheckboxRef = useRef<HTMLInputElement>(null);
     const selectedCandidateLabelsRef = useRef<Map<number, string>>(new Map());
-    const sendMenuRef = useRef<HTMLDivElement>(null);
     const queryClient = useQueryClient();
     const patchCandidate = usePatchCandidate();
     const [inlineEditingCell, setInlineEditingCell] = useState<{
@@ -895,6 +908,15 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     });
 
     const candidates = listQuery.data?.rows ?? [];
+    const candidateIds = useMemo(
+        () =>
+            candidates
+                .map((candidate) => candidateNumericId(candidate))
+                .filter((id): id is number => id !== null),
+        [candidates],
+    );
+    const { previewById: candidateNotesPreviewById, isLoading: candidateNotesPreviewLoading } =
+        useBulkNotesPreview('candidate', candidateIds);
     const totalCount = listQuery.data?.count ?? 0;
     const loading = listQuery.isLoading || listQuery.isFetching;
     const listFetchError =
@@ -932,7 +954,6 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
             setPage(1);
             setSelectingAllMatches(false);
             setShareFeedback(null);
-            setSendMenuOpen(false);
             setSelectAllError('');
             setExpandedCandidateId(null);
             setExpandedDetailTab('screening');
@@ -1152,6 +1173,10 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         if (!open) return;
         const onKeyDown = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
+                if (showBulkEmailModal) {
+                    event.preventDefault();
+                    return;
+                }
                 event.preventDefault();
                 onClose();
                 return;
@@ -1170,7 +1195,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [expandedCandidateId, expandedDetailTab, onClose, open]);
+    }, [expandedCandidateId, expandedDetailTab, onClose, open, showBulkEmailModal]);
 
     useEffect(() => {
         setExpandedCandidateId(null);
@@ -1578,32 +1603,6 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         return () => window.clearTimeout(t);
     }, [shareFeedback]);
 
-    useEffect(() => {
-        if (!sendMenuOpen) return;
-        const onPointerDown = (event: MouseEvent) => {
-            if (!sendMenuRef.current?.contains(event.target as Node)) {
-                setSendMenuOpen(false);
-            }
-        };
-        const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') {
-                setSendMenuOpen(false);
-            }
-        };
-        document.addEventListener('mousedown', onPointerDown);
-        window.addEventListener('keydown', onKeyDown);
-        return () => {
-            document.removeEventListener('mousedown', onPointerDown);
-            window.removeEventListener('keydown', onKeyDown);
-        };
-    }, [sendMenuOpen]);
-
-    useEffect(() => {
-        if (selectedIds.size === 0 && sendMenuOpen) {
-            setSendMenuOpen(false);
-        }
-    }, [selectedIds, sendMenuOpen]);
-
     const shareSelected = useCallback(async () => {
         if (!job || selectedIds.size === 0) return;
         const roleTitle = job.client_job_designation ?? job.industry_designation ?? 'Role';
@@ -1634,10 +1633,52 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         }
     }, [job, selectedIds]);
 
-    const openSendPlaceholder = useCallback((channel: 'Email' | 'WhatsApp') => {
-        setSendMenuOpen(false);
-        toast(`${channel} send functionality will be implemented in a future release.`);
-    }, []);
+    const downloadSelectedResumes = useCallback(async () => {
+        if (selectedIds.size === 0 || isDownloadingResumes) return;
+        setIsDownloadingResumes(true);
+        try {
+            await downloadCandidateResumes(selectedIds);
+        } catch (err) {
+            toast.error(getApiError(err) || 'Could not download selected resumes.');
+        } finally {
+            setIsDownloadingResumes(false);
+        }
+    }, [isDownloadingResumes, selectedIds]);
+
+    const openSendChannel = useCallback(
+        async (channel: 'Email' | 'WhatsApp') => {
+            if (channel === 'WhatsApp') {
+                toast('WhatsApp send functionality will be implemented in a future release.');
+                return;
+            }
+            if (!job || selectedIds.size === 0) return;
+
+            setOpeningBulkEmail(true);
+            try {
+                const selectedCandidates = await resolveSelectedCandidatesForJob(
+                    jobIdNum,
+                    selectedIds,
+                    candidates,
+                    totalCount,
+                    ordering,
+                    PAGE_SIZE,
+                );
+                const jobContext = buildJobContextFromJob(jobDetailQuery.data ?? job);
+                const launch = createLaunchConfig(
+                    recipientInputsFromCandidates(selectedCandidates, jobContext),
+                    'shortlisted',
+                    jobContext,
+                );
+                setBulkEmailLaunch(launch);
+                setShowBulkEmailModal(true);
+            } catch (err) {
+                toast.error(getApiError(err) || 'Could not prepare bulk email recipients.');
+            } finally {
+                setOpeningBulkEmail(false);
+            }
+        },
+        [candidates, job, jobDetailQuery.data, jobIdNum, ordering, selectedIds, totalCount],
+    );
 
     if (!open || !job) return null;
 
@@ -1719,7 +1760,9 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     return (
         <div
             className="fixed inset-y-0 left-0 right-0 z-[70] flex items-stretch justify-stretch overflow-hidden bg-black/35 p-0 lg:left-[10.5rem] lg:bg-transparent"
-            onClick={onClose}
+            onClick={() => {
+                if (!showBulkEmailModal) onClose();
+            }}
         >
             <div
                 ref={modalRef}
@@ -1753,9 +1796,25 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                             Short Listed
                         </h2>
                         <div className="mt-0.5 space-y-0.5 text-xs text-gray-600">
-                            <p className="font-medium text-gray-800">
-                                {displayJob.lead?.company_name?.trim() || 'Company'} - {title}
-                            </p>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <p className="font-medium text-gray-800">
+                                    {displayJob.lead?.company_name?.trim() || 'Company'} - {title}
+                                </p>
+                                {displayJob.jd_description && (
+                                    <span data-no-drag="true">
+                                        <DocumentOpenButton
+                                            href={displayJob.jd_description}
+                                            savedHref={displayJob.jd_description}
+                                            previewFetchHref={API_ROUTES.jobs.jdFile(displayJob.id)}
+                                            title="Open job description"
+                                            className="h-6 gap-1 rounded-md border border-purple-200 bg-purple-50 px-2 text-[11px] font-semibold text-purple-700 hover:bg-purple-100"
+                                        >
+                                            <FileText className="h-3.5 w-3.5" aria-hidden />
+                                            <span>View JD</span>
+                                        </DocumentOpenButton>
+                                    </span>
+                                )}
+                            </div>
                             <p>
                                 Job owner -{' '}
                                 <span className="font-medium text-gray-800">
@@ -1773,22 +1832,6 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                         </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-0.5">
-                        <InstantHoverTooltip content="Coming soon">
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                data-no-drag="true"
-                                className="h-8 gap-1.5 text-xs font-semibold text-gray-900 hover:text-gray-900"
-                                aria-label="Report (coming soon)"
-                                onClick={() => {
-                                    // TODO: Implement candidate/job report generation.
-                                }}
-                            >
-                                <BarChart2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                                Report
-                            </Button>
-                        </InstantHoverTooltip>
                         <button
                             type="button"
                             data-no-drag="true"
@@ -1867,48 +1910,12 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                 <div className="flex flex-wrap items-center gap-2">
                                     {selectedIds.size > 0 && (
                                         <>
-                                            <div className="relative" ref={sendMenuRef}>
-                                                <Button
-                                                    type="button"
-                                                    variant="outline"
-                                                    size="sm"
-                                                    disabled={loading || selectingAllMatches}
-                                                    onClick={() => setSendMenuOpen((openState) => !openState)}
-                                                    className="h-7 gap-1 text-xs text-blue-600 border-blue-200 hover:bg-blue-50"
-                                                    aria-label="Send selected candidates"
-                                                    aria-expanded={sendMenuOpen}
-                                                    aria-haspopup="menu"
-                                                >
-                                                    <Send className="h-3.5 w-3.5 shrink-0 text-blue-600" />
-                                                    Send
-                                                </Button>
-                                                {sendMenuOpen && (
-                                                    <div
-                                                        role="menu"
-                                                        aria-label="Send options"
-                                                        className="absolute right-0 top-full z-50 mt-1 min-w-[11rem] rounded-lg border border-gray-200 bg-white p-1.5 shadow-lg"
-                                                    >
-                                                        <button
-                                                            type="button"
-                                                            role="menuitem"
-                                                            onClick={() => openSendPlaceholder('Email')}
-                                                            className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs font-medium text-gray-700 transition hover:bg-gray-50"
-                                                        >
-                                                            <Mail className="h-4 w-4 text-slate-500" />
-                                                            Email
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            role="menuitem"
-                                                            onClick={() => openSendPlaceholder('WhatsApp')}
-                                                            className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs font-medium text-gray-700 transition hover:bg-gray-50"
-                                                        >
-                                                            <WhatsAppBrandIcon className="h-4 w-4" />
-                                                            WhatsApp
-                                                        </button>
-                                                    </div>
-                                                )}
-                                            </div>
+                                            <SendChannelMenu
+                                                disabled={loading || selectingAllMatches}
+                                                emailDisabled={openingBulkEmail}
+                                                onEmail={() => void openSendChannel('Email')}
+                                                onWhatsApp={() => void openSendChannel('WhatsApp')}
+                                            />
                                             <Button
                                                 type="button"
                                                 variant="outline"
@@ -1921,8 +1928,39 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                 <Share2 className="h-3.5 w-3.5 shrink-0 text-blue-600" />
                                                 Share
                                             </Button>
+                                            <Button
+                                                type="button"
+                                                variant="primary"
+                                                size="sm"
+                                                disabled={loading || selectingAllMatches || isDownloadingResumes}
+                                                onClick={() => void downloadSelectedResumes()}
+                                                className="h-auto gap-1.5 rounded-lg bg-purple-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-purple-700 disabled:cursor-not-allowed disabled:opacity-60"
+                                                aria-label="Download selected resumes"
+                                            >
+                                                {isDownloadingResumes ? (
+                                                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />
+                                                ) : (
+                                                    <Download className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                                                )}
+                                                Download Resumes
+                                            </Button>
                                         </>
                                     )}
+                                    <InstantHoverTooltip content="Coming soon">
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-7 gap-1.5 text-xs font-semibold text-gray-900 hover:text-gray-900"
+                                            aria-label="Report (coming soon)"
+                                            onClick={() => {
+                                                // TODO: Implement candidate/job report generation.
+                                            }}
+                                        >
+                                            <BarChart2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                            Report
+                                        </Button>
+                                    </InstantHoverTooltip>
                                     <Button
                                         type="button"
                                         variant="outline"
@@ -1947,13 +1985,13 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                     </Button>
                                     <Button
                                         type="button"
-                                        variant="ghost"
+                                        variant="outline"
                                         size="sm"
-                                        disabled={selectedIds.size === 0}
+                                        disabled={selectedIds.size === 0 || isDownloadingResumes}
                                         onClick={clearSelection}
-                                        className="h-7 text-xs text-gray-600"
+                                        className="h-auto rounded-lg border border-purple-200 bg-white px-3 py-1.5 text-xs font-semibold text-purple-700 transition hover:bg-purple-50 disabled:cursor-not-allowed disabled:opacity-60"
                                     >
-                                        Clear
+                                        Clear Selection
                                     </Button>
                                 </div>
                             </div>
@@ -2422,6 +2460,8 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                 <BestMatchNotesCell
                                                     candidateId={c.id}
                                                     candidateName={c.full_name}
+                                                    preview={candidateNotesPreviewById.get(String(c.id)) ?? ''}
+                                                    isLoading={candidateNotesPreviewLoading}
                                                     isNotesExpanded={isExpanded && expandedDetailTab === 'notes'}
                                                     onOpenNotes={
                                                         nid !== null
@@ -2568,6 +2608,16 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                     if (removingCandidateId === null) setRemoveConfirmCandidate(null);
                 }}
                 onConfirm={() => void handleConfirmRemoveFromShortlist()}
+            />
+            <BulkEmailModal
+                open={showBulkEmailModal}
+                onOpenChange={(nextOpen) => {
+                    setShowBulkEmailModal(nextOpen);
+                    if (!nextOpen) {
+                        window.setTimeout(() => setBulkEmailLaunch(null), 180);
+                    }
+                }}
+                launch={bulkEmailLaunch}
             />
         </div>
     );

@@ -43,6 +43,15 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BulkImportModal } from '@/modules/candidates/bulk';
 import { useResumeUploadLimits } from '@/hooks/useResumeUploadLimits';
 import { filterResumeFilesWithinLimit } from '@/modules/candidates/utils/resumeUploadValidation';
+import { downloadCandidateResumes } from '@/modules/candidates/utils/resumeDownload';
+import { BulkEmailModal } from '@/modules/bulk-email/components/BulkEmailModal';
+import { SendChannelMenu } from '@/components/SendChannelMenu';
+import { toast } from 'sonner';
+import {
+    createLaunchConfig,
+    recipientInputsFromCandidates,
+} from '@/modules/bulk-email/utils/recipients';
+import type { BulkEmailLaunchConfig } from '@/modules/bulk-email/types';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 const AVATAR_COLORS = [
@@ -94,7 +103,7 @@ const SOURCE_OPTIONS = [
     { value: 'other', label: 'Other' },
 ];
 
-const CANDIDATES_TABLE_COL_COUNT = 23;
+const CANDIDATES_TABLE_COL_COUNT = 24;
 
 function summarizeListItems(items: string[] | undefined, maxShow = 2): { text: string; title: string } {
     if (!items?.length) return { text: '—', title: '' };
@@ -276,8 +285,13 @@ function CandidatesPageInner() {
     const PAGE_SIZE = 10;
     const [showBulkImport, setShowBulkImport] = useState(false);
     const [bulkFiles, setBulkFiles] = useState<File[] | null>(null);
+    const [selectedCandidateIds, setSelectedCandidateIds] = useState<Set<number>>(new Set());
+    const [isDownloadingResumes, setIsDownloadingResumes] = useState(false);
+    const [showBulkEmailModal, setShowBulkEmailModal] = useState(false);
+    const [bulkEmailLaunch, setBulkEmailLaunch] = useState<BulkEmailLaunchConfig | null>(null);
     const drawerRowRef = useRef<HTMLDivElement>(null);
     const tableCardRef = useRef<HTMLDivElement>(null);
+    const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
 
     const listParams = useMemo(
         () => buildCandidateApiParams(textCommitted, rangeFilters, statusFilter, currentPage),
@@ -311,8 +325,16 @@ function CandidatesPageInner() {
         },
     });
 
-    const candidates = listQueryData?.data ?? [];
+    const candidates = useMemo(() => listQueryData?.data ?? [], [listQueryData?.data]);
     const totalCount = listQueryData?.total ?? 0;
+    const visibleCandidateIds = useMemo(
+        () => candidates.map((candidate) => candidate.id).filter((id): id is number => typeof id === 'number'),
+        [candidates],
+    );
+    const selectedCount = selectedCandidateIds.size;
+    const allVisibleSelected =
+        visibleCandidateIds.length > 0 && visibleCandidateIds.every((id) => selectedCandidateIds.has(id));
+    const someVisibleSelected = visibleCandidateIds.some((id) => selectedCandidateIds.has(id));
 
     useEffect(() => {
         if (!activeCandidate) return;
@@ -323,9 +345,84 @@ function CandidatesPageInner() {
         }
     }, [candidates, activeCandidate]);
 
+    useEffect(() => {
+        setSelectedCandidateIds((previous) => {
+            const visible = new Set(visibleCandidateIds);
+            const next = new Set([...previous].filter((id) => visible.has(id)));
+            return next.size === previous.size ? previous : next;
+        });
+    }, [visibleCandidateIds]);
+
+    useEffect(() => {
+        if (selectAllCheckboxRef.current) {
+            selectAllCheckboxRef.current.indeterminate = someVisibleSelected && !allVisibleSelected;
+        }
+    }, [allVisibleSelected, someVisibleSelected]);
+
     const openContactPanel = useCallback((candidate: Candidate, initialTab: ContactPanelTab = 'email') => {
         setActiveCandidate(candidate);
         setSelectedCandidate({ candidate, initialTab });
+    }, []);
+
+    const toggleCandidateSelection = useCallback((candidateId: number) => {
+        setSelectedCandidateIds((previous) => {
+            const next = new Set(previous);
+            if (next.has(candidateId)) {
+                next.delete(candidateId);
+            } else {
+                next.add(candidateId);
+            }
+            return next;
+        });
+    }, []);
+
+    const toggleVisibleSelection = useCallback(() => {
+        setSelectedCandidateIds((previous) => {
+            if (visibleCandidateIds.length === 0) return previous;
+            const next = new Set(previous);
+            const shouldSelectAll = !visibleCandidateIds.every((id) => next.has(id));
+            visibleCandidateIds.forEach((id) => {
+                if (shouldSelectAll) {
+                    next.add(id);
+                } else {
+                    next.delete(id);
+                }
+            });
+            return next;
+        });
+    }, [visibleCandidateIds]);
+
+    const clearSelection = useCallback(() => {
+        setSelectedCandidateIds(new Set<number>());
+    }, []);
+
+    const downloadSelectedResumes = useCallback(async () => {
+        if (selectedCandidateIds.size === 0 || isDownloadingResumes) return;
+        setIsDownloadingResumes(true);
+        try {
+            await downloadCandidateResumes(selectedCandidateIds);
+        } catch (error) {
+            alert(getApiError(error) || 'Could not download selected resumes.');
+        } finally {
+            setIsDownloadingResumes(false);
+        }
+    }, [isDownloadingResumes, selectedCandidateIds]);
+
+    const openBulkEmailModal = useCallback(() => {
+        if (selectedCandidateIds.size === 0) return;
+        const selected = candidates.filter(
+            (candidate) => typeof candidate.id === 'number' && selectedCandidateIds.has(candidate.id),
+        );
+        const launch = createLaunchConfig(
+            recipientInputsFromCandidates(selected),
+            'candidates',
+        );
+        setBulkEmailLaunch(launch);
+        setShowBulkEmailModal(true);
+    }, [candidates, selectedCandidateIds]);
+
+    const openWhatsAppPlaceholder = useCallback(() => {
+        toast('WhatsApp send functionality will be implemented in a future release.');
     }, []);
 
     useEffect(() => {
@@ -903,11 +1000,59 @@ function CandidatesPageInner() {
                                 ) : null}
                             </div>
 
+                    {selectedCount > 0 ? (
+                        <div className="mx-4 mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-purple-100 bg-purple-50 px-3 py-2">
+                            <span className="text-sm font-semibold text-purple-800">
+                                {selectedCount} candidate{selectedCount === 1 ? '' : 's'} selected
+                            </span>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={downloadSelectedResumes}
+                                    disabled={isDownloadingResumes}
+                                    className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-purple-700 disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                    {isDownloadingResumes ? (
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                                    ) : (
+                                        <Download className="h-3.5 w-3.5" aria-hidden />
+                                    )}
+                                    Download Resumes
+                                </button>
+                                <SendChannelMenu
+                                    disabled={isDownloadingResumes}
+                                    onEmail={openBulkEmailModal}
+                                    onWhatsApp={openWhatsAppPlaceholder}
+                                />
+                                <button
+                                    type="button"
+                                    onClick={clearSelection}
+                                    disabled={isDownloadingResumes}
+                                    className="rounded-lg border border-purple-200 bg-white px-3 py-1.5 text-xs font-semibold text-purple-700 transition hover:bg-purple-50 disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                    Clear Selection
+                                </button>
+                            </div>
+                        </div>
+                    ) : null}
+
                     {/* Table — fills remaining card height (same vertical band as contact panel) */}
                     <div className="min-h-0 min-w-0 flex-1 overflow-auto">
                         <table className="w-full text-sm text-left table-auto min-w-[2200px]">
                             <thead className="sticky top-0 z-10 bg-gray-50/95 backdrop-blur-sm">
                                 <tr className="border-b border-gray-100">
+                                    <th className={`${TH} min-w-[44px] text-center`}>
+                                        <input
+                                            ref={selectAllCheckboxRef}
+                                            type="checkbox"
+                                            checked={allVisibleSelected}
+                                            aria-checked={allVisibleSelected ? 'true' : someVisibleSelected ? 'mixed' : 'false'}
+                                            disabled={visibleCandidateIds.length === 0}
+                                            onChange={toggleVisibleSelection}
+                                            className="h-4 w-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
+                                            title="Select visible candidates"
+                                        />
+                                    </th>
                                     <th className={`${TH} min-w-[180px]`}>Full Name</th>
                                     <th className={`${TH} min-w-[100px]`}>Status</th>
                                     <th className={`${TH} min-w-[120px]`}>Job Applied For</th>
@@ -966,6 +1111,8 @@ function CandidatesPageInner() {
                                         const color = getAvatarColor(candidate.full_name);
                                         const initials = getInitials(candidate.full_name);
                                         const rowKey = candidate.id ?? `${candidate.primary_email}-${idx}`;
+                                        const candidateId = typeof candidate.id === 'number' ? candidate.id : null;
+                                        const isSelected = candidateId != null && selectedCandidateIds.has(candidateId);
                                         const isAnyInlineEditing =
                                             inlineEditingCell?.id === String(candidate.id);
                                         const isRowActive =
@@ -987,6 +1134,18 @@ function CandidatesPageInner() {
                                                     setActiveCandidate(candidate);
                                                 }}
                                             >
+                                                <td className={`${CP} text-center`} onClick={(e) => e.stopPropagation()}>
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={isSelected}
+                                                        disabled={candidateId == null}
+                                                        onChange={() => {
+                                                            if (candidateId != null) toggleCandidateSelection(candidateId);
+                                                        }}
+                                                        className="h-4 w-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
+                                                        aria-label={`Select ${candidate.full_name || 'candidate'}`}
+                                                    />
+                                                </td>
                                                 {/* Full Name + Avatar */}
                                                 <td
                                                     className={cn(CP, EDITABLE_CELL)}
@@ -1594,6 +1753,16 @@ function CandidatesPageInner() {
             </div>
 
         {/* Modals */}
+            <BulkEmailModal
+                open={showBulkEmailModal}
+                onOpenChange={(nextOpen) => {
+                    setShowBulkEmailModal(nextOpen);
+                    if (!nextOpen) {
+                        window.setTimeout(() => setBulkEmailLaunch(null), 180);
+                    }
+                }}
+                launch={bulkEmailLaunch}
+            />
             {showBulkImport && bulkFiles && bulkFiles.length > 0 && (
                 <BulkImportModal
                     open={showBulkImport}

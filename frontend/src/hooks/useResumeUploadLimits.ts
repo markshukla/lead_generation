@@ -1,19 +1,24 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import {
-    fetchResumeUploadLimits,
-    type ResumeUploadLimits,
-} from '@/services/uploadConfigService';
+import { fetchUploadLimits, type UploadLimits } from '@/services/uploadConfigService';
 
-export const resumeUploadLimitsQueryKey = ['public-config', 'resume-upload-limits'] as const;
+export const uploadLimitsQueryKey = ['public-config', 'upload-limits'] as const;
 
-export function useResumeUploadLimits() {
-    return useQuery<ResumeUploadLimits>({
-        queryKey: resumeUploadLimitsQueryKey,
-        queryFn: fetchResumeUploadLimits,
+/** @deprecated Use uploadLimitsQueryKey */
+export const resumeUploadLimitsQueryKey = uploadLimitsQueryKey;
+
+export function useUploadLimits() {
+    return useQuery<UploadLimits>({
+        queryKey: uploadLimitsQueryKey,
+        queryFn: fetchUploadLimits,
         staleTime: 5 * 60_000,
         gcTime: 30 * 60_000,
         retry: 2,
     });
+}
+
+/** @deprecated Use useUploadLimits */
+export function useResumeUploadLimits() {
+    return useUploadLimits();
 }

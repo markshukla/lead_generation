@@ -7,21 +7,80 @@ Three-tier strategy:
   - JobDescriptionCreateUpdateSerializer → write with validation
 """
 
+import os
+import zipfile
+
 from rest_framework import serializers
 
 from django.contrib.auth import get_user_model
 
 from core import enums
-from apps.candidates.services import resume_service
 from apps.companies.validators import validate_assignable_company_member
 from apps.leads import selectors as lead_selectors
 from apps.jobs import selectors as job_selectors
+from apps.jobs.job_refer_link_validation import (
+    MAX_JOB_REFER_LINK_LENGTH,
+    validate_job_refer_links_list,
+)
 from apps.jobs.models import JobDescription
 from apps.leads.models import Lead
-from core.s3_helper import build_private_file_url, list_storage_file_basename
+from core.upload_limits import validate_jd_file_size
+from core.s3_helper import build_private_file_url
 from core.serializers import UserMiniSerializer
 
 User = get_user_model()
+
+
+def _validate_jd_file_integrity(uploaded_file) -> None:
+    """Reject files whose extension does not match readable PDF/DOCX/TXT bytes."""
+    validate_jd_file_size(uploaded_file)
+    name = getattr(uploaded_file, "name", "") or ""
+    ext = os.path.splitext(name)[1].lower()
+    if ext not in {".pdf", ".docx", ".txt"}:
+        raise serializers.ValidationError("Unsupported job description format. Please use PDF, DOCX, or TXT.")
+
+    try:
+        uploaded_file.seek(0)
+        head = uploaded_file.read(8)
+        uploaded_file.seek(0)
+    except Exception as exc:
+        raise serializers.ValidationError("Could not read this job description file.") from exc
+
+    if ext == ".pdf" and not head.startswith(b"%PDF-"):
+        raise serializers.ValidationError("This file is not a valid PDF document.")
+
+    if ext == ".docx":
+        try:
+            with zipfile.ZipFile(uploaded_file) as zf:
+                names = set(zf.namelist())
+                if "[Content_Types].xml" not in names or "word/document.xml" not in names:
+                    raise serializers.ValidationError("This file is not a valid DOCX document.")
+        except zipfile.BadZipFile as exc:
+            raise serializers.ValidationError("This file is not a valid DOCX document.") from exc
+        finally:
+            try:
+                uploaded_file.seek(0)
+            except Exception:
+                pass
+
+    if ext == ".txt":
+        try:
+            sample = uploaded_file.read(4096)
+            if isinstance(sample, bytes):
+                for encoding in ("utf-8", "utf-8-sig", "latin-1"):
+                    try:
+                        sample.decode(encoding)
+                        break
+                    except UnicodeDecodeError:
+                        continue
+            uploaded_file.seek(0)
+        except UnicodeDecodeError as exc:
+            raise serializers.ValidationError("This file is not a readable TXT document.") from exc
+        except Exception:
+            try:
+                uploaded_file.seek(0)
+            except Exception:
+                pass
 
 
 class ArchivedByMiniSerializer(serializers.ModelSerializer):
@@ -80,6 +139,7 @@ class JobDescriptionListSerializer(serializers.ModelSerializer):
             "experience_min", "experience_max",
             "job_location", "job_type", "status", "jd_description", "tags",
             "mandatory_skills", "optional_skills", "key_responsibilities",
+            "job_refer_links",
             "is_archived", "archived_at", "archived_by",
             "created_at", "updated_at",
         ]
@@ -89,8 +149,7 @@ class JobDescriptionListSerializer(serializers.ModelSerializer):
         ]
 
     def get_jd_description(self, obj):
-        # List: avoid per-row S3 presign; edit/detail use jd-file or retrieve.
-        return list_storage_file_basename(obj.jd_description)
+        return build_private_file_url(obj.jd_description, request=self.context.get("request"))
 
 
 class JobDescriptionDetailSerializer(serializers.ModelSerializer):
@@ -118,7 +177,7 @@ class JobDescriptionCreateUpdateSerializer(serializers.ModelSerializer):
     """Write serializer with validation. Delegates create/update to service via view."""
 
     lead = serializers.PrimaryKeyRelatedField(
-        queryset=lead_selectors.get_lead_write_queryset(),
+        queryset=Lead.objects.none(),
         required=True,
     )
     owner = UserMiniSerializer(read_only=True)
@@ -162,6 +221,11 @@ class JobDescriptionCreateUpdateSerializer(serializers.ModelSerializer):
         required=False,
         allow_empty=True,
     )
+    job_refer_links = serializers.ListField(
+        child=serializers.CharField(max_length=MAX_JOB_REFER_LINK_LENGTH, trim_whitespace=True),
+        required=False,
+        allow_empty=True,
+    )
 
     class Meta:
         model = JobDescription
@@ -172,7 +236,25 @@ class JobDescriptionCreateUpdateSerializer(serializers.ModelSerializer):
             "experience_min", "experience_max",
             "job_location", "job_type", "status", "jd_description", "tags",
             "mandatory_skills", "optional_skills", "key_responsibilities",
+            "job_refer_links",
         ]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        request = self.context.get("request")
+        user = getattr(request, "user", None) if request else None
+        self.fields["lead"].queryset = lead_selectors.get_lead_write_queryset(user=user)
+
+    def validate_job_refer_links(self, value: list) -> list:
+        try:
+            return validate_job_refer_links_list(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
+    def validate_jd_description(self, value):
+        if value is not None:
+            _validate_jd_file_integrity(value)
+        return value
 
     def validate_owner_id(self, value: User | None) -> User | None:
         return _validate_job_owner(owner=value, request=self.context.get("request"))
@@ -251,11 +333,5 @@ class JobDescriptionParseUploadSerializer(serializers.Serializer):
     jd_description = serializers.FileField(required=True, allow_null=False)
 
     def validate_jd_description(self, value):
-        name = getattr(value, "name", "") or ""
-        try:
-            resume_service.validate_supported_extension(name)
-        except resume_service.ResumeParseError as exc:
-            raise serializers.ValidationError(
-                str(exc).replace("resume", "job description")
-            ) from exc
+        _validate_jd_file_integrity(value)
         return value

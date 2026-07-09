@@ -8,8 +8,6 @@ import logging
 import os
 from typing import Callable, Iterable, Optional
 
-import pandas as pd
-
 from apps.email_sync.constants import LINKEDIN_ATTACHMENT_EXTENSIONS
 from apps.email_sync.models import LinkedInRawData
 from core.s3_helper import ALLOWED_ATTACHMENT_TYPES, mark_attachment_uploaded, upload_attachment_to_s3
@@ -184,6 +182,8 @@ class AttachmentParserService:
         logger.info(f"📊 Parsing LinkedIn data: {file_name} (EmailLog ID: {email_log.id})")
 
         try:
+            import pandas as pd
+
             df = AttachmentParserService._load_dataframe(file_content, file_name)
             if df is None:
                 return 0
@@ -214,8 +214,10 @@ class AttachmentParserService:
             return 0
 
     @staticmethod
-    def _load_dataframe(file_content: bytes, file_name: str) -> Optional[pd.DataFrame]:
+    def _load_dataframe(file_content: bytes, file_name: str):
         """Load DataFrame from CSV or Excel bytes"""
+        import pandas as pd
+
         try:
             if file_name.endswith('.csv'):
                 try:

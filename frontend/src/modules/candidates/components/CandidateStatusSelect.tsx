@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { StatusDropdown, type StatusDropdownOption } from '@/components/ui/StatusDropdown';
 import { CANDIDATE_STATUS_OPTIONS, statusConfigForApiValue } from '@/modules/candidates/candidateStatus';
@@ -36,15 +36,12 @@ export function CandidateStatusSelect({
 }: CandidateStatusSelectProps) {
     const { mutate, isPending } = usePatchCandidate();
     const [optimistic, setOptimistic] = useState<string | null>(null);
-    const displayValue = optimistic ?? status;
+    const displayValue =
+        optimistic !== null && (status || '').toLowerCase() === optimistic.toLowerCase()
+            ? status
+            : (optimistic ?? status);
 
     const options = useMemo(() => CANDIDATE_DROPDOWN_OPTIONS, []);
-
-    useEffect(() => {
-        if (optimistic !== null && (status || '').toLowerCase() === optimistic.toLowerCase()) {
-            setOptimistic(null);
-        }
-    }, [status, optimistic]);
 
     return (
         <StatusDropdown
