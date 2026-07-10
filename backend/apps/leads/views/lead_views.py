@@ -22,6 +22,7 @@ from apps.leads.api_descriptions import (
     LeadViewSet_id_PATCH,
     LeadViewSet_id_DELETE,
 )
+from core import custom_pagination
 from core.mixins import PermissionBaseViewSet
 
 
@@ -44,6 +45,7 @@ class LeadViewSet(PermissionBaseViewSet):
     """
     
     permission_basename = "lead"
+    pagination_class = custom_pagination.CustomPagination
 
     filter_backends = [SearchFilter, OrderingFilter]
     search_fields   = [

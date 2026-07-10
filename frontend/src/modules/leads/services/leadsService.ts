@@ -40,10 +40,37 @@ export type LeadsListPayload =
     | LeadListItem[]
     | { count?: number; results?: LeadListItem[]; next?: string | null; previous?: string | null };
 
+const LEADS_MAX_PAGES = 20;
+const LEADS_PAGE_SIZE = 100;
+
+function isPaginatedLeadsPayload(
+    payload: LeadsListPayload,
+): payload is { count?: number; results?: LeadListItem[]; next?: string | null; previous?: string | null } {
+    return !Array.isArray(payload) && typeof payload === 'object' && payload !== null && 'results' in payload;
+}
+
 export const leadsService = {
+    /** Fetch all lead pages so older clients (e.g. KPRO) are not hidden behind default page size. */
     getLeads: async () => {
-        const response = await apiClient.get(API_ROUTES.leads.list);
-        return unwrapApiResponse<LeadsListPayload>(response.data);
+        const aggregated: LeadListItem[] = [];
+        for (let page = 1; page <= LEADS_MAX_PAGES; page += 1) {
+            const response = await apiClient.get(API_ROUTES.leads.list, {
+                params: { page, size: LEADS_PAGE_SIZE },
+            });
+            const payload = unwrapApiResponse<LeadsListPayload>(response.data);
+            if (Array.isArray(payload)) {
+                return payload;
+            }
+            if (!isPaginatedLeadsPayload(payload)) {
+                return aggregated;
+            }
+            const batch = payload.results ?? [];
+            aggregated.push(...batch);
+            if (!payload.next || batch.length === 0) {
+                break;
+            }
+        }
+        return aggregated;
     },
 
     getLead: async (id: number | string) => {
