@@ -414,10 +414,7 @@ function PostNewJobModal({
         async function loadLeads() {
             setLeadsLoading(true);
             try {
-                const res = await leadsService.getLeads();
-                const list: LeadOption[] = Array.isArray(res)
-                    ? res
-                    : res.results ?? [];
+                const list = await leadsService.getLeads();
                 setLeads(list);
             } catch {
                 setLeads([]);

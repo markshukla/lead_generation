@@ -286,18 +286,7 @@ function LeadsPageInner() {
         if (!silent) setIsLoading(true);
         setError('');
         try {
-            const response = await leadsService.getLeads();
-            let data: LeadListItem[] = [];
-            if (Array.isArray(response)) {
-                data = response;
-            } else if (
-                response &&
-                typeof response === 'object' &&
-                'results' in response &&
-                Array.isArray((response as { results: unknown }).results)
-            ) {
-                data = (response as { results: LeadListItem[] }).results;
-            }
+            const data = await leadsService.getLeads();
             const rows: Lead[] = data.map((row) => ({
                 ...row,
                 email: row.email ?? '',

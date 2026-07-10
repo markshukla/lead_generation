@@ -51,7 +51,7 @@ function isPaginatedLeadsPayload(
 
 export const leadsService = {
     /** Fetch all lead pages so older clients (e.g. KPRO) are not hidden behind default page size. */
-    getLeads: async () => {
+    getLeads: async (): Promise<LeadListItem[]> => {
         const aggregated: LeadListItem[] = [];
         for (let page = 1; page <= LEADS_MAX_PAGES; page += 1) {
             const response = await apiClient.get(API_ROUTES.leads.list, {

@@ -50,9 +50,7 @@ export function DashboardContent() {
                     jobsService.getJobs(),
                 ]);
 
-                const totalLeads = Array.isArray(leadsData)
-                    ? leadsData.length
-                    : (leadsData as { count?: number }).count ?? 0;
+                const totalLeads = leadsData.length;
                 const totalCandidates = Array.isArray(candidatesData)
                     ? candidatesData.length
                     : (candidatesData as { count?: number }).count ?? 0;
@@ -60,9 +58,7 @@ export function DashboardContent() {
                     ? jobsData.length
                     : (jobsData as { count?: number }).count ?? 0;
 
-                const leads: Lead[] = Array.isArray((leadsData as { results?: unknown[] })?.results)
-                    ? (leadsData as { results: Lead[] }).results
-                    : Array.isArray(leadsData) ? (leadsData as Lead[]) : [];
+                const leads: Lead[] = leadsData;
                 const candidates: CandidateSummary[] = Array.isArray((candidatesData as { results?: unknown[] })?.results)
                     ? (candidatesData as { results: CandidateSummary[] }).results
                     : Array.isArray(candidatesData) ? (candidatesData as CandidateSummary[]) : [];
