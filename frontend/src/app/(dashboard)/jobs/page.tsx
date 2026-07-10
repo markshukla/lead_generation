@@ -49,8 +49,9 @@ import { syncActiveCompanyId } from '@/lib/companyContext';
 import { leadsService } from '@/modules/leads/services/leadsService';
 import { useProfile } from '@/hooks/useProfile';
 import { buildFormErrorsFromApiError, getApiError } from '@/lib/apiUtils';
-import { toast } from 'sonner';
+import { TablePagination } from '@/components/ui/TablePagination';
 import { cn } from '@/lib/utils';
+import { toast } from 'sonner';
 import { useBulkNotesPreview } from '@/modules/notes/hooks/useBulkNotesPreview';
 import { useUploadLimits } from '@/hooks/useResumeUploadLimits';
 import { validateJdFileSize } from '@/modules/jobs/utils/jdUploadValidation';
@@ -414,7 +415,7 @@ function PostNewJobModal({
         async function loadLeads() {
             setLeadsLoading(true);
             try {
-                const list = await leadsService.getLeads();
+                const list = await leadsService.getAllLeads();
                 setLeads(list);
             } catch {
                 setLeads([]);
@@ -1432,6 +1433,7 @@ function PostNewJobModal({
 function JobsPageInner() {
     const router = useRouter();
     const searchParams = useSearchParams();
+    const JOBS_PAGE_SIZE = 25;
     const [jobs, setJobs] = useState<Job[]>([]);
     const [totalCount, setTotalCount] = useState(0);
     const [stats, setStats] = useState({ companies: 0, openPositions: 0, totalApplicants: 0, totalJobs: 0 });
@@ -1474,9 +1476,16 @@ function JobsPageInner() {
     const [archiveSubmitting, setArchiveSubmitting] = useState(false);
     const { archiveJob, restoreJob, archiveJobs, restoreJobs } = useJobsArchiveActions();
 
-    // Debounce search input
+    // Debounce search input; reset page when the committed search term changes
     useEffect(() => {
-        const t = setTimeout(() => setSearchDebounced(searchQuery), 300);
+        const t = setTimeout(() => {
+            setSearchDebounced((prev) => {
+                if (prev !== searchQuery) {
+                    setPage(1);
+                }
+                return searchQuery;
+            });
+        }, 300);
         return () => clearTimeout(t);
     }, [searchQuery]);
 
@@ -1487,10 +1496,6 @@ function JobsPageInner() {
         'job_description',
         visibleJobIds,
     );
-
-    useEffect(() => {
-        setPage(1);
-    }, [showArchived]);
 
     /** Reopen Post New Job when returning from Clients with ?postJob=1&leadId= */
     useEffect(() => {
@@ -1516,7 +1521,7 @@ function JobsPageInner() {
             const res = await jobsService.getJobs({
                 search: searchDebounced || undefined,
                 page,
-                size: 25,
+                size: JOBS_PAGE_SIZE,
                 job_type: typeFilter && typeFilter !== 'all' ? typeFilter : undefined,
                 job_location: deptFilter && deptFilter !== 'all' ? deptFilter : undefined,
                 status: statusFilter && statusFilter !== 'all' ? statusFilter : undefined,
@@ -1533,7 +1538,7 @@ function JobsPageInner() {
         } finally {
             setIsLoading(false);
         }
-    }, [searchDebounced, page, typeFilter, deptFilter, statusFilter, showArchived]);
+    }, [searchDebounced, page, typeFilter, deptFilter, statusFilter, showArchived, JOBS_PAGE_SIZE]);
 
     const fetchStats = useCallback(async () => {
         setStatsLoading(true);
@@ -2464,7 +2469,10 @@ function JobsPageInner() {
                     <div className="flex flex-wrap items-center gap-2">
                         <select
                             value={statusFilter}
-                            onChange={(e) => setStatusFilter(e.target.value)}
+                            onChange={(e) => {
+                                setStatusFilter(e.target.value);
+                                setPage(1);
+                            }}
                             className="h-10 shrink-0 px-3 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
                         >
                             <option value="all">All Status</option>
@@ -2476,7 +2484,10 @@ function JobsPageInner() {
                         </select>
                         <select
                             value={deptFilter}
-                            onChange={(e) => setDeptFilter(e.target.value)}
+                            onChange={(e) => {
+                                setDeptFilter(e.target.value);
+                                setPage(1);
+                            }}
                             className="h-10 shrink-0 px-3 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
                         >
                             <option value="all">All Locations</option>
@@ -2488,7 +2499,10 @@ function JobsPageInner() {
                         </select>
                         <select
                             value={typeFilter}
-                            onChange={(e) => setTypeFilter(e.target.value)}
+                            onChange={(e) => {
+                                setTypeFilter(e.target.value);
+                                setPage(1);
+                            }}
                             className="h-10 shrink-0 px-3 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
                         >
                             <option value="all">All Types</option>
@@ -2502,7 +2516,10 @@ function JobsPageInner() {
                             <input
                                 type="checkbox"
                                 checked={showArchived}
-                                onChange={(e) => setShowArchived(e.target.checked)}
+                                onChange={(e) => {
+                                    setShowArchived(e.target.checked);
+                                    setPage(1);
+                                }}
                                 className="h-4 w-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
                             />
                             <span className="whitespace-nowrap font-medium">Show archived</span>
@@ -2728,6 +2745,15 @@ function JobsPageInner() {
                         </tbody>
                     </table>
                 </div>
+
+                <TablePagination
+                    currentPage={page}
+                    totalCount={totalCount}
+                    pageSize={JOBS_PAGE_SIZE}
+                    onPageChange={setPage}
+                    entityLabel="jobs"
+                    isLoading={isLoading}
+                />
             </div>
 
             {showAddModal && (

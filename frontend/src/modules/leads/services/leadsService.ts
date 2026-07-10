@@ -1,6 +1,7 @@
 import { apiClient } from '@/services/apiClient';
 import { API_ROUTES } from '@/services/apiRoutes';
 import { unwrapApiResponse } from '@/lib/apiUtils';
+import { DEFAULT_TABLE_PAGE_SIZE } from '@/lib/paginationUtils';
 
 /** Lead row from list / detail APIs */
 export interface LeadListItem {
@@ -35,13 +36,28 @@ export interface LeadWritePayload {
     report_to?: number | null;
 }
 
+export interface LeadsListParams {
+    page?: number;
+    size?: number;
+    search?: string;
+    status?: string;
+    ordering?: string;
+}
+
+export interface LeadsListResponse {
+    count: number;
+    next: string | null;
+    previous: string | null;
+    results: LeadListItem[];
+}
+
 /** Leads list API payload (paginated or list) */
 export type LeadsListPayload =
     | LeadListItem[]
     | { count?: number; results?: LeadListItem[]; next?: string | null; previous?: string | null };
 
-const LEADS_MAX_PAGES = 20;
-const LEADS_PAGE_SIZE = 100;
+const LEADS_ALL_MAX_PAGES = 20;
+const LEADS_ALL_PAGE_SIZE = 100;
 
 function isPaginatedLeadsPayload(
     payload: LeadsListPayload,
@@ -49,13 +65,55 @@ function isPaginatedLeadsPayload(
     return !Array.isArray(payload) && typeof payload === 'object' && payload !== null && 'results' in payload;
 }
 
+function normalizeLeadsListResponse(payload: LeadsListPayload): LeadsListResponse {
+    if (Array.isArray(payload)) {
+        return {
+            count: payload.length,
+            next: null,
+            previous: null,
+            results: payload,
+        };
+    }
+    return {
+        count: payload.count ?? payload.results?.length ?? 0,
+        next: payload.next ?? null,
+        previous: payload.previous ?? null,
+        results: payload.results ?? [],
+    };
+}
+
 export const leadsService = {
-    /** Fetch all lead pages so older clients (e.g. KPRO) are not hidden behind default page size. */
-    getLeads: async (): Promise<LeadListItem[]> => {
+    /** Paginated list for Clients table (search/status/page preserved server-side). */
+    getLeadsList: async (params?: LeadsListParams): Promise<LeadsListResponse> => {
+        const response = await apiClient.get(API_ROUTES.leads.list, {
+            params: {
+                page: params?.page ?? 1,
+                size: params?.size ?? DEFAULT_TABLE_PAGE_SIZE,
+                search: params?.search || undefined,
+                status: params?.status || undefined,
+                ordering: params?.ordering || undefined,
+            },
+        });
+        const payload = unwrapApiResponse<LeadsListPayload>(response.data);
+        return normalizeLeadsListResponse(payload);
+    },
+
+    /** Total count for stats cards (uses pagination metadata only). */
+    getLeadCount: async (params?: Pick<LeadsListParams, 'search' | 'status'>): Promise<number> => {
+        const list = await leadsService.getLeadsList({
+            ...params,
+            page: 1,
+            size: 1,
+        });
+        return list.count;
+    },
+
+    /** Fetch all lead pages for dropdowns / pickers (not for table pagination). */
+    getAllLeads: async (): Promise<LeadListItem[]> => {
         const aggregated: LeadListItem[] = [];
-        for (let page = 1; page <= LEADS_MAX_PAGES; page += 1) {
+        for (let page = 1; page <= LEADS_ALL_MAX_PAGES; page += 1) {
             const response = await apiClient.get(API_ROUTES.leads.list, {
-                params: { page, size: LEADS_PAGE_SIZE },
+                params: { page, size: LEADS_ALL_PAGE_SIZE },
             });
             const payload = unwrapApiResponse<LeadsListPayload>(response.data);
             if (Array.isArray(payload)) {

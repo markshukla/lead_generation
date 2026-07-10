@@ -28,6 +28,14 @@ export function Navbar() {
     const handleLogout = async () => {
         setIsDropdownOpen(false);
         await authService.logout();
+        console.info('[AUTH REDIRECT]', {
+            file: 'frontend/src/components/layout/Navbar.tsx',
+            function: 'handleLogout',
+            reason: 'explicit user logout completed',
+            target: '/login',
+            token: Boolean(localStorage.getItem('token')),
+            refresh: Boolean(localStorage.getItem('refresh_token')),
+        });
         router.push('/login');
     };
 

@@ -28,6 +28,15 @@ export const authService = {
 
     logout: async () => {
         const refresh = typeof window !== 'undefined' ? localStorage.getItem('refresh_token') : null;
+        if (typeof window !== 'undefined') {
+            console.info('[AUTH LOGOUT]', {
+                file: 'frontend/src/modules/auth/services/authService.ts',
+                function: 'authService.logout',
+                reason: 'explicit user logout',
+                token: Boolean(localStorage.getItem('token')),
+                refresh: Boolean(refresh),
+            });
+        }
         try {
             if (refresh) {
                 await apiClient.post(API_ROUTES.auth.logout, { refresh });

@@ -31,6 +31,8 @@ import {
 } from '@/modules/leads/leadFieldConfig';
 import { PHONE_EXAMPLE_PLACEHOLDER } from '@/modules/candidates/validation/candidateValidation';
 import { buildFormErrorsFromApiError, getApiError } from '@/lib/apiUtils';
+import { TablePagination } from '@/components/ui/TablePagination';
+import { DEFAULT_TABLE_PAGE_SIZE } from '@/lib/paginationUtils';
 import { cn } from '@/lib/utils';
 
 /** Table header cells — match candidates list */
@@ -265,9 +267,15 @@ function LeadsPageInner() {
     const searchParams = useSearchParams();
     const returnToRef = useRef<string | null>(null);
     const [leads, setLeads] = useState<Lead[]>([]);
+    const [totalCount, setTotalCount] = useState(0);
     const [isLoading, setIsLoading] = useState(true);
+    const [statsLoading, setStatsLoading] = useState(true);
+    const [leadStats, setLeadStats] = useState({ total: 0, new: 0, active: 0, blocked: 0 });
     const [searchTerm, setSearchTerm] = useState('');
+    const [searchDebounced, setSearchDebounced] = useState('');
     const [statusFilter, setStatusFilter] = useState<string>('All Status');
+    const [currentPage, setCurrentPage] = useState(1);
+    const PAGE_SIZE = DEFAULT_TABLE_PAGE_SIZE;
     const [error, setError] = useState('');
     const [showLeadModal, setShowLeadModal] = useState(false);
     const [editingLead, setEditingLead] = useState<Lead | null>(null);
@@ -282,48 +290,77 @@ function LeadsPageInner() {
     const inlineMutationSeqRef = useRef(0);
     const activeInlineEditKeyRef = useRef<string | null>(null);
 
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            setSearchDebounced((prev) => {
+                if (prev !== searchTerm) {
+                    setCurrentPage(1);
+                }
+                return searchTerm;
+            });
+        }, 300);
+        return () => clearTimeout(timer);
+    }, [searchTerm]);
+
+    const listStatusParam =
+        statusFilter !== 'All Status' ? statusFilter.toLowerCase() : undefined;
+
+    const loadStats = useCallback(async () => {
+        setStatsLoading(true);
+        try {
+            // Sequential count requests avoid a 401 refresh burst on page reload
+            // (parallel calls were racing the single-refresh-token rotation path).
+            const total = await leadsService.getLeadCount();
+            const newCount = await leadsService.getLeadCount({ status: 'new' });
+            const activeCount = await leadsService.getLeadCount({ status: 'active' });
+            const blockedCount = await leadsService.getLeadCount({ status: 'blocked' });
+            setLeadStats({ total, new: newCount, active: activeCount, blocked: blockedCount });
+        } catch {
+            setLeadStats({ total: 0, new: 0, active: 0, blocked: 0 });
+        } finally {
+            setStatsLoading(false);
+        }
+    }, []);
+
     const loadLeads = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
         if (!silent) setIsLoading(true);
         setError('');
         try {
-            const data = await leadsService.getLeads();
-            const rows: Lead[] = data.map((row) => ({
+            const response = await leadsService.getLeadsList({
+                page: currentPage,
+                size: PAGE_SIZE,
+                search: searchDebounced.trim() || undefined,
+                status: listStatusParam,
+            });
+            const rows: Lead[] = (response.results ?? []).map((row) => ({
                 ...row,
                 email: row.email ?? '',
                 status: row.status ?? '',
             }));
             setLeads(rows);
+            setTotalCount(response.count ?? 0);
         } catch (err) {
             setError(getApiError(err) || 'Failed to load clients.');
+            setLeads([]);
+            setTotalCount(0);
         } finally {
             if (!silent) setIsLoading(false);
         }
-    }, []);
+    }, [currentPage, PAGE_SIZE, searchDebounced, listStatusParam]);
 
     useEffect(() => {
-        void loadLeads();
-    }, [loadLeads]);
-
-    const filteredLeads = leads.filter((lead) => {
-        const fullName = `${lead.first_name || ''} ${lead.last_name || ''}`.trim().toLowerCase();
-        const term = searchTerm.toLowerCase();
-        const matchesSearch =
-            !term ||
-            fullName.includes(term) ||
-            lead.email.toLowerCase().includes(term) ||
-            (lead.company_name || '').toLowerCase().includes(term);
-
-        const matchesStatus =
-            statusFilter === 'All Status' ||
-            (lead.status || '').toLowerCase() === statusFilter.toLowerCase();
-
-        return matchesSearch && matchesStatus;
-    });
-
-    const totalLeads = leads.length;
-    const newLeads = leads.filter((l) => (l.status || '').toLowerCase() === 'new').length;
-    const activeLeads = leads.filter((l) => (l.status || '').toLowerCase() === 'active').length;
-    const blockedLeads = leads.filter((l) => (l.status || '').toLowerCase() === 'blocked').length;
+        let cancelled = false;
+        async function loadPageData() {
+            await loadLeads();
+            if (!cancelled) {
+                await loadStats();
+            }
+        }
+        void loadPageData();
+        return () => {
+            cancelled = true;
+        };
+    }, [loadLeads, loadStats]);
     const inlineInputCls = 'h-8 w-full min-w-0 max-w-full rounded-lg border border-purple-200 bg-white px-2.5 text-[12px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400';
 
     const openLeadEditor = (lead?: Lead | null) => {
@@ -449,6 +486,7 @@ function LeadsPageInner() {
             });
             cancelInlineEdit({ preserveDebug: true });
             void loadLeads({ silent: true });
+            void loadStats();
         } catch (err) {
             const next = buildFormErrorsFromApiError(err, 'Failed to update client.');
             if (inlineMutationSeqRef.current === mutationSeq) {
@@ -474,8 +512,9 @@ function LeadsPageInner() {
         setDeleting(true);
         try {
             await leadsService.deleteLead(showDeleteModal.id);
-            setLeads((prev) => prev.filter((l) => l.id !== showDeleteModal.id));
             setShowDeleteModal(null);
+            void loadLeads({ silent: true });
+            void loadStats();
         } catch (err) {
             alert(getApiError(err) || 'Failed to delete client.');
         } finally {
@@ -555,10 +594,10 @@ function LeadsPageInner() {
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <Card><CardContent className="p-5"><p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Total Clients</p><p className="mt-2 text-2xl font-semibold text-gray-900">{isLoading ? '—' : totalLeads}</p></CardContent></Card>
-                <Card><CardContent className="p-5"><p className="text-xs font-medium text-gray-500 uppercase tracking-wide">New Contacts</p><p className="mt-2 text-2xl font-semibold text-gray-900">{isLoading ? '—' : newLeads}</p></CardContent></Card>
-                <Card><CardContent className="p-5"><p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Active Clients</p><p className="mt-2 text-2xl font-semibold text-gray-900">{isLoading ? '—' : activeLeads}</p></CardContent></Card>
-                <Card><CardContent className="p-5"><p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Blocked / Spam</p><p className="mt-2 text-2xl font-semibold text-gray-900">{isLoading ? '—' : blockedLeads}</p></CardContent></Card>
+                <Card><CardContent className="p-5"><p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Total Clients</p><p className="mt-2 text-2xl font-semibold text-gray-900">{statsLoading ? '—' : leadStats.total}</p></CardContent></Card>
+                <Card><CardContent className="p-5"><p className="text-xs font-medium text-gray-500 uppercase tracking-wide">New Contacts</p><p className="mt-2 text-2xl font-semibold text-gray-900">{statsLoading ? '—' : leadStats.new}</p></CardContent></Card>
+                <Card><CardContent className="p-5"><p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Active Clients</p><p className="mt-2 text-2xl font-semibold text-gray-900">{statsLoading ? '—' : leadStats.active}</p></CardContent></Card>
+                <Card><CardContent className="p-5"><p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Blocked / Spam</p><p className="mt-2 text-2xl font-semibold text-gray-900">{statsLoading ? '—' : leadStats.blocked}</p></CardContent></Card>
             </div>
 
             <Card>
@@ -579,7 +618,10 @@ function LeadsPageInner() {
                                 <select
                                     className="appearance-none pl-3 pr-8 py-2 border border-gray-200 rounded-lg text-sm bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer"
                                     value={statusFilter}
-                                    onChange={(e) => setStatusFilter(e.target.value)}
+                                    onChange={(e) => {
+                                        setStatusFilter(e.target.value);
+                                        setCurrentPage(1);
+                                    }}
                                 >
                                     {STATUS_FILTERS.map((s) => <option key={s}>{s}</option>)}
                                 </select>
@@ -611,14 +653,14 @@ function LeadsPageInner() {
                                             ))}
                                         </TableRow>
                                     ))
-                                ) : filteredLeads.length === 0 ? (
+                                ) : leads.length === 0 ? (
                                     <TableRow>
                                         <TableCell colSpan={6} className="py-10 text-center text-sm text-gray-500">
                                             No clients found. Try adjusting your search.
                                         </TableCell>
                                     </TableRow>
                                 ) : (
-                                    filteredLeads.map((lead) => {
+                                    leads.map((lead) => {
                                         const fullName = `${lead.first_name || ''} ${lead.last_name || ''}`.trim();
                                         return (
                                             <TableRow key={lead.id}>
@@ -748,6 +790,15 @@ function LeadsPageInner() {
                             </TableBody>
                         </Table>
                     </div>
+
+                    <TablePagination
+                        currentPage={currentPage}
+                        totalCount={totalCount}
+                        pageSize={PAGE_SIZE}
+                        onPageChange={setCurrentPage}
+                        entityLabel="clients"
+                        isLoading={isLoading}
+                    />
                 </CardContent>
             </Card>
 
@@ -779,6 +830,8 @@ function LeadsPageInner() {
                             const exists = prev.some((item) => item.id === saved.id);
                             return exists ? prev.map((item) => (item.id === saved.id ? row : item)) : [row, ...prev];
                         });
+                        void loadLeads({ silent: true });
+                        void loadStats();
                         if (returnToRef.current === 'jobs' && saved.id) {
                             returnToRef.current = null;
                             router.replace(`/jobs?postJob=1&leadId=${saved.id}`);

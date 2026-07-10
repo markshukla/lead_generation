@@ -14,23 +14,44 @@ export const apiClient = axios.create({
 
 type RetryableConfig = InternalAxiosRequestConfig & { _retry?: boolean };
 
-let isRefreshing = false;
-let refreshQueue: Array<{
-    resolve: (token: string) => void;
-    reject: (err: unknown) => void;
-}> = [];
+let refreshInFlight: Promise<string> | null = null;
 
-function processRefreshQueue(error: unknown, token: string | null = null) {
-    refreshQueue.forEach(({ resolve, reject }) => {
-        if (error) reject(error);
-        else if (token) resolve(token);
-    });
-    refreshQueue = [];
+function getStoredAuthState() {
+    if (typeof window === 'undefined') {
+        return { token: false, refresh: false };
+    }
+    return {
+        token: Boolean(localStorage.getItem('token')),
+        refresh: Boolean(localStorage.getItem('refresh_token')),
+    };
 }
 
-function clearAuthAndRedirect() {
+function logAuthEvent(event: 'REQUEST' | 'REFRESH' | 'LOGOUT' | 'REDIRECT', details: Record<string, unknown>) {
+    console.info(`[AUTH ${event}]`, {
+        file: 'frontend/src/services/apiClient.ts',
+        ...details,
+        ...getStoredAuthState(),
+    });
+}
+
+function clearAuthStorageAndRedirect(reason: string) {
     if (typeof window === 'undefined') return;
-    localStorage.clear();
+    logAuthEvent('LOGOUT', {
+        function: 'clearAuthStorageAndRedirect',
+        reason,
+    });
+    localStorage.removeItem('token');
+    localStorage.removeItem('refresh_token');
+    localStorage.removeItem('user');
+    localStorage.removeItem('company_id');
+    console.info('[AUTH REDIRECT]', {
+        file: 'frontend/src/services/apiClient.ts',
+        function: 'clearAuthStorageAndRedirect',
+        reason,
+        target: '/login',
+        token: false,
+        refresh: false,
+    });
     window.location.replace('/login');
 }
 
@@ -48,6 +69,57 @@ function setAuthHeader(config: InternalAxiosRequestConfig, token: string) {
     config.headers.Authorization = `Bearer ${token}`;
 }
 
+function isRefreshAuthFailure(error: unknown): boolean {
+    const status = (error as AxiosError)?.response?.status;
+    return status === 401 || status === 403;
+}
+
+async function performTokenRefresh(): Promise<string> {
+    const refreshToken = localStorage.getItem('refresh_token');
+    logAuthEvent('REFRESH', {
+        function: 'performTokenRefresh',
+        reason: 'refresh invoked',
+        refreshTokenLoaded: Boolean(refreshToken),
+    });
+    if (!refreshToken) {
+        throw new Error('NO_REFRESH_TOKEN');
+    }
+
+    const response = await axios.post(
+        `${resolveApiBaseUrl()}${API_ROUTES.auth.tokenRefresh}`,
+        { refresh: refreshToken },
+        { headers: { 'Content-Type': 'application/json' }, timeout: 30_000 },
+    );
+
+    const payload = unwrapData<{ access: string; refresh?: string }>(response.data);
+    const access = payload?.access;
+    if (!access) {
+        throw new Error('INVALID_REFRESH_RESPONSE');
+    }
+
+    localStorage.setItem('token', access);
+    if (payload.refresh) {
+        localStorage.setItem('refresh_token', payload.refresh);
+    }
+    logAuthEvent('REFRESH', {
+        function: 'performTokenRefresh',
+        reason: 'refresh succeeded',
+        rotatedRefresh: Boolean(payload.refresh),
+    });
+
+    return access;
+}
+
+/** Single shared refresh promise so concurrent 401s issue exactly one refresh call. */
+function refreshAccessToken(): Promise<string> {
+    if (!refreshInFlight) {
+        refreshInFlight = performTokenRefresh().finally(() => {
+            refreshInFlight = null;
+        });
+    }
+    return refreshInFlight;
+}
+
 // Interceptor to add auth token and company ID
 apiClient.interceptors.request.use((config) => {
     config.baseURL = resolveApiBaseUrl();
@@ -56,6 +128,14 @@ apiClient.interceptors.request.use((config) => {
     }
     if (typeof window !== 'undefined') {
         const token = localStorage.getItem('token');
+        console.info('[AUTH REQUEST]', {
+            file: 'frontend/src/services/apiClient.ts',
+            function: 'request interceptor',
+            reason: 'token loaded for request',
+            url: config.url,
+            token: Boolean(token),
+            refresh: Boolean(localStorage.getItem('refresh_token')),
+        });
         if (token) {
             setAuthHeader(config, token);
         }
@@ -81,59 +161,32 @@ apiClient.interceptors.response.use(
             return Promise.reject(error);
         }
 
-        if (shouldSkipTokenRefresh(originalRequest.url) || originalRequest._retry) {
-            clearAuthAndRedirect();
+        if (shouldSkipTokenRefresh(originalRequest.url)) {
+            clearAuthStorageAndRedirect(`401 from auth endpoint: ${originalRequest.url ?? 'unknown'}`);
             return Promise.reject(error);
         }
 
-        const refreshToken = localStorage.getItem('refresh_token');
-        if (!refreshToken) {
-            clearAuthAndRedirect();
+        // Already retried once after a successful refresh — do not wipe the session.
+        if (originalRequest._retry) {
             return Promise.reject(error);
-        }
-
-        if (isRefreshing) {
-            return new Promise((resolve, reject) => {
-                refreshQueue.push({
-                    resolve: (token: string) => {
-                        setAuthHeader(originalRequest, token);
-                        resolve(apiClient(originalRequest));
-                    },
-                    reject,
-                });
-            });
         }
 
         originalRequest._retry = true;
-        isRefreshing = true;
 
         try {
-            const response = await axios.post(
-                `${resolveApiBaseUrl()}${API_ROUTES.auth.tokenRefresh}`,
-                { refresh: refreshToken },
-                { headers: { 'Content-Type': 'application/json' }, timeout: 30_000 }
-            );
-
-            const payload = unwrapData<{ access: string; refresh?: string }>(response.data);
-            const access = payload?.access;
-            if (!access) {
-                throw new Error('Invalid refresh response');
-            }
-
-            localStorage.setItem('token', access);
-            if (payload.refresh) {
-                localStorage.setItem('refresh_token', payload.refresh);
-            }
-
-            processRefreshQueue(null, access);
+            const access = await refreshAccessToken();
             setAuthHeader(originalRequest, access);
             return apiClient(originalRequest);
         } catch (refreshError) {
-            processRefreshQueue(refreshError, null);
-            clearAuthAndRedirect();
+            const message = refreshError instanceof Error ? refreshError.message : '';
+            if (
+                message === 'NO_REFRESH_TOKEN' ||
+                message === 'INVALID_REFRESH_RESPONSE' ||
+                isRefreshAuthFailure(refreshError)
+            ) {
+                clearAuthStorageAndRedirect(`refresh failed: ${message || (refreshError as AxiosError)?.response?.status || 'unknown'}`);
+            }
             return Promise.reject(refreshError);
-        } finally {
-            isRefreshing = false;
         }
-    }
+    },
 );

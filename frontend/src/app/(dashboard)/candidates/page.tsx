@@ -35,6 +35,8 @@ import {
     validateCandidateFormField,
     type CandidateFormFieldKey,
 } from '@/modules/candidates/validation/candidateValidation';
+import { TablePagination } from '@/components/ui/TablePagination';
+import { DEFAULT_TABLE_PAGE_SIZE, getPaginationRange } from '@/lib/paginationUtils';
 import { cn } from '@/lib/utils';
 import { AddCandidateModal } from './AddCandidateModal';
 import { DocumentOpenButton } from '@/modules/candidates/components/DocumentOpenButton';
@@ -282,7 +284,7 @@ function CandidatesPageInner() {
     const [inlineDraft, setInlineDraft] = useState<InlineCandidateDraft | null>(null);
     const [inlineSavingCellKey, setInlineSavingCellKey] = useState<string | null>(null);
     const [currentPage, setCurrentPage] = useState(1);
-    const PAGE_SIZE = 10;
+    const PAGE_SIZE = DEFAULT_TABLE_PAGE_SIZE;
     const [showBulkImport, setShowBulkImport] = useState(false);
     const [bulkFiles, setBulkFiles] = useState<File[] | null>(null);
     const [selectedCandidateIds, setSelectedCandidateIds] = useState<Set<number>>(new Set());
@@ -627,9 +629,7 @@ function CandidatesPageInner() {
         }
     };
 
-    const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
-    const rangeStart = totalCount === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
-    const rangeEnd = Math.min(currentPage * PAGE_SIZE, totalCount);
+    const { rangeStart, rangeEnd } = getPaginationRange(currentPage, PAGE_SIZE, totalCount);
 
     const updateRange = (patch: Partial<CandidateRangeFilters>) => {
         setRangeFilters((prev) => ({ ...prev, ...patch }));
@@ -1676,57 +1676,15 @@ function CandidatesPageInner() {
                     </div>
 
                     {/* Pagination inside card */}
-                    <div className="flex shrink-0 items-center justify-between border-t border-gray-100 bg-white px-4 py-3">
-                        <p className="text-[12px] text-gray-500">
-                            Showing{' '}
-                            <span className="font-semibold text-gray-700">
-                                {rangeStart}
-                                {totalCount > 0 ? `–${rangeEnd}` : ''}
-                            </span>{' '}
-                            of <span className="font-semibold text-gray-700">{totalCount}</span> candidates
-                        </p>
-                        <div className="flex items-center gap-1">
-                            <button
-                                type="button"
-                                disabled={currentPage === 1 || isLoading || isFetching}
-                                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                                className="h-7 rounded-lg border border-gray-200 bg-white px-3 text-[12px] font-semibold text-gray-600 transition-colors hover:bg-gray-50 disabled:opacity-40"
-                            >
-                                Previous
-                            </button>
-                            {(() => {
-                                const maxBtns = 7;
-                                let start = Math.max(1, currentPage - Math.floor(maxBtns / 2));
-                                const end = Math.min(totalPages, start + maxBtns - 1);
-                                if (end - start < maxBtns - 1) start = Math.max(1, end - maxBtns + 1);
-                                const pages: number[] = [];
-                                for (let p = start; p <= end; p++) pages.push(p);
-                                return pages.map((page) => (
-                                    <button
-                                        type="button"
-                                        key={page}
-                                        disabled={isLoading || isFetching}
-                                        onClick={() => setCurrentPage(page)}
-                                        className={`flex h-7 w-7 items-center justify-center rounded-lg text-[12px] font-bold transition-colors ${
-                                            page === currentPage
-                                                ? 'bg-[#7C3AED] text-white'
-                                                : 'border border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
-                                        }`}
-                                    >
-                                        {page}
-                                    </button>
-                                ));
-                            })()}
-                            <button
-                                type="button"
-                                disabled={currentPage === totalPages || isLoading || isFetching}
-                                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                                className="h-7 rounded-lg border border-gray-200 bg-white px-3 text-[12px] font-semibold text-gray-600 transition-colors hover:bg-gray-50 disabled:opacity-40"
-                            >
-                                Next
-                            </button>
-                        </div>
-                    </div>
+                    <TablePagination
+                        currentPage={currentPage}
+                        totalCount={totalCount}
+                        pageSize={PAGE_SIZE}
+                        onPageChange={setCurrentPage}
+                        entityLabel="candidates"
+                        isLoading={isLoading}
+                        isFetching={isFetching}
+                    />
                     </div>
                     </div>
                 </div>

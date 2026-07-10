@@ -45,12 +45,12 @@ export function DashboardContent() {
 
             try {
                 const [leadsData, candidatesData, jobsData] = await Promise.all([
-                    leadsService.getLeads(),
+                    leadsService.getLeadsList({ page: 1, size: 5 }),
                     candidateService.getCandidates(),
                     jobsService.getJobs(),
                 ]);
 
-                const totalLeads = leadsData.length;
+                const totalLeads = leadsData.count;
                 const totalCandidates = Array.isArray(candidatesData)
                     ? candidatesData.length
                     : (candidatesData as { count?: number }).count ?? 0;
@@ -58,7 +58,7 @@ export function DashboardContent() {
                     ? jobsData.length
                     : (jobsData as { count?: number }).count ?? 0;
 
-                const leads: Lead[] = leadsData;
+                const leads: Lead[] = leadsData.results ?? [];
                 const candidates: CandidateSummary[] = Array.isArray((candidatesData as { results?: unknown[] })?.results)
                     ? (candidatesData as { results: CandidateSummary[] }).results
                     : Array.isArray(candidatesData) ? (candidatesData as CandidateSummary[]) : [];
