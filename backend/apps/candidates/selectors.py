@@ -18,7 +18,8 @@ from typing import Any
 from django.conf import settings
 from django.contrib.postgres.search import TrigramSimilarity
 from django.db import connection
-from django.db.models import Count, OuterRef, Q, QuerySet, Subquery
+from django.db.models import Count, OuterRef, Q, QuerySet, Subquery, Case, When, Value, IntegerField
+from django.db.models.functions import Coalesce, Lower, Trim
 from django.utils.dateparse import parse_date
 
 from apps.candidates.choices import CandidateJobStage
@@ -406,6 +407,41 @@ def _get_skill_suggestions_sql(*, user, q: str, limit: int) -> list[str]:
     with connection.cursor() as cursor:
         cursor.execute(sql, params)
         return [row[0] for row in cursor.fetchall() if row and row[0]]
+
+
+def apply_candidate_list_ordering(qs: QuerySet[Candidate], ordering: str | None) -> QuerySet[Candidate]:
+    """
+    Apply list/export ordering after filters/unions.
+
+    ``current_location`` uses case-insensitive trimmed sort with empty values last
+    for both ascending and descending order.
+    """
+    if not ordering:
+        return qs
+
+    raw = str(ordering).strip()
+    if not raw:
+        return qs
+
+    desc = raw.startswith("-")
+    field = raw[1:] if desc else raw
+
+    if field == "current_location":
+        qs = qs.annotate(
+            _location_sort=Lower(Trim(Coalesce("current_location", Value("")))),
+        ).annotate(
+            _location_empty=Case(
+                When(_location_sort="", then=Value(1)),
+                default=Value(0),
+                output_field=IntegerField(),
+            ),
+        )
+        if desc:
+            return qs.order_by("_location_empty", "-_location_sort", "pk")
+        return qs.order_by("_location_empty", "_location_sort", "pk")
+
+    order_expr = f"-{field}" if desc else field
+    return qs.order_by(order_expr, "pk")
 
 
 # Backwards compatibility: visible candidates without list annotations (counts, simple lookups)

@@ -137,11 +137,19 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
                 job,
                 query_params_after_ordering=merged_qp,
             )
-            return selectors.annotate_job_ats_for_queryset(qs, job_id=jid)
+            qs = selectors.annotate_job_ats_for_queryset(qs, job_id=jid)
+            ordering = qp.get("ordering")
+            if ordering not in (None, ""):
+                qs = selectors.apply_candidate_list_ordering(qs, str(ordering))
+            return qs
 
         qp_list = qp.copy()
         qp_list.pop("designation_fuzzy", None)
-        return selectors.apply_candidate_filters(qs, qp_list)
+        qs = selectors.apply_candidate_filters(qs, qp_list)
+        ordering = qp.get("ordering")
+        if ordering not in (None, "") and str(ordering).lstrip("-") == "current_location":
+            qs = selectors.apply_candidate_list_ordering(qs, str(ordering))
+        return qs
 
     def get_serializer_class(self):
         if self.action == "list":

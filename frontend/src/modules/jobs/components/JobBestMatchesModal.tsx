@@ -34,6 +34,7 @@ import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { SendChannelMenu } from '@/components/SendChannelMenu';
 import { FormActionFooter } from '@/components/ui/FormActionFooter';
+import { TextOverflowTooltip } from '@/components/ui/TextOverflowTooltip';
 import { API_ROUTES } from '@/services/apiRoutes';
 import type { SaveStatus } from '@/components/ui/SaveStatusIndicator';
 import { CandidateStatusSelect } from '@/modules/candidates/components/CandidateStatusSelect';
@@ -75,12 +76,12 @@ type ResizeHandle = 'left' | 'right' | 'bottom' | 'bottom-left' | 'bottom-right'
 
 const WINDOW_MIN_WIDTH = 960;
 const WINDOW_MIN_HEIGHT = 520;
-const WINDOW_MAX_WIDTH_RATIO = 0.98;
+const WINDOW_MAX_WIDTH_RATIO = 1;
 const WINDOW_MAX_HEIGHT_RATIO = 0.96;
-const WINDOW_DEFAULT_WIDTH_RATIO = 0.97;
+const WINDOW_DEFAULT_WIDTH_RATIO = 1;
 const WINDOW_DEFAULT_HEIGHT_RATIO = 0.95;
-const WINDOW_VIEWPORT_PADDING = 20;
-const DASHBOARD_SIDEBAR_OFFSET_PX = 168;
+const WINDOW_VIEWPORT_PADDING = 10;
+const DASHBOARD_SIDEBAR_OFFSET_PX = 152;
 const DESKTOP_BREAKPOINT_PX = 1024;
 
 type Props = {
@@ -183,40 +184,34 @@ type BestMatchInlineDraft = {
 const BEST_MATCH_INLINE_INPUT =
     'h-9 w-full min-w-0 max-w-full rounded-lg border border-purple-200 bg-white px-3 text-[13px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400';
 const BEST_MATCH_EDITABLE_CELL = 'cursor-text min-w-0';
-const COL_FROM_LAPTOP = 'hidden min-[1440px]:table-cell';
-const COL_FROM_DESKTOP = 'hidden min-[1680px]:table-cell';
-const COL_FROM_WIDE_MODAL = 'hidden min-[1280px]:table-cell';
-const TABLE_COL_FROM_LAPTOP = 'hidden min-[1440px]:[display:table-column]';
-const TABLE_COL_FROM_DESKTOP = 'hidden min-[1680px]:[display:table-column]';
-const TABLE_COL_FROM_WIDE_MODAL = 'hidden min-[1280px]:[display:table-column]';
 const BEST_MATCH_COLUMNS = [
-    { width: 26 }, // expand
-    { width: 28 }, // checkbox
-    { width: 96 }, // name
-    { width: 104 }, // email
-    { width: 84 }, // phone
-    { width: 84 }, // status
-    { width: 148 }, // candidate coordinator
-    { width: 40 }, // ATS
-    { width: 62, className: TABLE_COL_FROM_WIDE_MODAL }, // title
-    { width: 66, className: TABLE_COL_FROM_WIDE_MODAL }, // exp. salary
-    { width: 92 }, // joining
-    { width: 66, className: TABLE_COL_FROM_DESKTOP }, // current CTC
-    { width: 54 }, // notice
-    { width: 74 }, // designation
-    { width: 72, className: TABLE_COL_FROM_DESKTOP }, // location
-    { width: 36, className: TABLE_COL_FROM_WIDE_MODAL }, // yrs exp
-    { width: 58 }, // notes
-    { width: 46 }, // resume
-    { width: 72 }, // actions
+    { width: '1.5%' }, // expand
+    { width: '1.5%' }, // checkbox
+    { width: '6.5%' }, // name
+    { width: '8.25%' }, // email
+    { width: '5.5%' }, // phone
+    { width: '5%' }, // status
+    { width: '10%' }, // candidate coordinator
+    { width: '3.5%' }, // ATS
+    { width: '5%' }, // title
+    { width: '5.5%' }, // exp. salary
+    { width: '6.5%' }, // joining
+    { width: '5.5%' }, // current CTC
+    { width: '4%' }, // notice
+    { width: '7%' }, // designation
+    { width: '6.5%' }, // location
+    { width: '3%' }, // yrs exp
+    { width: '6.25%' }, // notes
+    { width: '3%' }, // resume
+    { width: '4.5%' }, // actions
 ] as const;
 const BEST_MATCH_TABLE = 'w-full table-fixed border-collapse text-[13px] leading-normal';
 const BEST_MATCH_TH =
-    'px-1 py-2 text-center text-[10px] font-semibold uppercase tracking-wider text-blue-700 align-middle whitespace-nowrap';
+    'px-0.5 py-2 text-center text-[10px] font-semibold uppercase tracking-wider text-blue-700 align-middle whitespace-nowrap';
 const BEST_MATCH_TD =
-    'h-[60px] max-h-[64px] px-1.5 py-3 align-middle text-[13px] text-gray-600 overflow-hidden';
-const BEST_MATCH_TD_NAME = cn(BEST_MATCH_TD, 'whitespace-nowrap text-[14px] font-semibold text-gray-900');
-const BEST_MATCH_TD_EMAIL = cn(BEST_MATCH_TD, 'break-all text-[12px] leading-5 text-gray-600');
+    'h-[60px] max-h-[64px] px-1.5 py-2 align-middle text-[13px] text-gray-600 overflow-hidden';
+const BEST_MATCH_TD_NAME = cn(BEST_MATCH_TD, 'truncate whitespace-nowrap text-[14px] font-semibold text-gray-900');
+const BEST_MATCH_TD_EMAIL = cn(BEST_MATCH_TD, 'truncate whitespace-nowrap text-[12px] leading-5 text-gray-600');
 const BEST_MATCH_TD_PHONE = cn(BEST_MATCH_TD, 'whitespace-nowrap text-[13px] font-normal text-gray-700');
 const BEST_MATCH_TD_NUMERIC = cn(BEST_MATCH_TD, 'px-2 text-center text-[13px] tabular-nums whitespace-nowrap');
 const BEST_MATCH_TD_TRUNC = cn(BEST_MATCH_TD, 'truncate whitespace-nowrap');
@@ -227,13 +222,17 @@ function BestMatchColGroup() {
     return (
         <colgroup>
             {BEST_MATCH_COLUMNS.map((col, index) => (
-                <col
-                    key={index}
-                    className={'className' in col ? col.className : undefined}
-                    style={{ width: col.width }}
-                />
+                <col key={index} style={{ width: col.width }} />
             ))}
         </colgroup>
+    );
+}
+
+function PlainHeaderLabel({ label }: { label: string }) {
+    return (
+        <span className="block w-full min-w-0 truncate text-center" title={label}>
+            {label}
+        </span>
     );
 }
 
@@ -263,21 +262,29 @@ function SortHeader({
     sort,
     onSort,
     align = 'left',
+    alphabetical = false,
 }: {
     label: string;
     sortKey: SortKey;
     sort: SortState;
     onSort: (key: SortKey) => void;
     align?: 'left' | 'right' | 'center';
+    alphabetical?: boolean;
 }) {
     const active = sort?.key === sortKey;
     const direction = active ? sort.direction : null;
     const SortIcon = direction === 'asc' ? ArrowUp : direction === 'desc' ? ArrowDown : ArrowUpDown;
     const tooltip = !active
-        ? `Sort ${label}: high to low`
-        : direction === 'desc'
-          ? `Sorted high to low — click for low to high`
-          : `Sorted low to high — click to clear sort`;
+        ? alphabetical
+            ? `Sort ${label}: A to Z`
+            : `Sort ${label}: high to low`
+        : alphabetical
+          ? direction === 'asc'
+              ? 'Sorted A to Z - click for Z to A'
+              : 'Sorted Z to A - click for A to Z'
+          : direction === 'desc'
+            ? 'Sorted high to low - click for low to high'
+            : 'Sorted low to high - click to clear sort';
 
     return (
         <InstantHoverTooltip content={tooltip}>
@@ -285,7 +292,7 @@ function SortHeader({
                 type="button"
                 onClick={() => onSort(sortKey)}
                 className={cn(
-                    'group inline-flex w-full flex-col gap-0.5 leading-none hover:text-blue-900',
+                    'group inline-flex w-full min-w-0 flex-col gap-0.5 leading-none hover:text-blue-900',
                     align === 'right' && 'items-end text-right',
                     align === 'center' && 'items-center text-center',
                     align === 'left' && 'items-start text-left',
@@ -293,7 +300,7 @@ function SortHeader({
                 )}
                 aria-label={`Sort by ${label}${active ? `, ${direction === 'asc' ? 'ascending' : 'descending'}` : ''}`}
             >
-                <span className="max-w-full truncate">{label}</span>
+                <span className="block w-full min-w-0 truncate">{label}</span>
                 <span
                     className={cn(
                         'inline-flex items-center gap-0.5 rounded px-1 py-px',
@@ -1254,6 +1261,10 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     const toggleSort = useCallback((key: SortKey) => {
         setPage(1);
         setSort((prev) => {
+            if (key === 'current_location') {
+                if (!prev || prev.key !== key) return { key, direction: 'asc' };
+                return { key, direction: prev.direction === 'asc' ? 'desc' : 'asc' };
+            }
             if (!prev || prev.key !== key) return { key, direction: 'desc' };
             if (prev.direction === 'desc') return { key, direction: 'asc' };
             return null;
@@ -2040,7 +2051,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                     ) : !listQuery.isError && candidates.length === 0 ? (
                         <p className="flex flex-1 items-center justify-center text-sm text-gray-500">No matching candidates in your pool.</p>
                     ) : (
-                        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-0 pb-2 sm:px-1">
+                        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-0.5 pb-2">
                         <table className={BEST_MATCH_TABLE}>
                             <BestMatchColGroup />
                             <thead className="sticky top-0 z-20 bg-white shadow-[0_1px_0_0_rgb(243,244,246)]">
@@ -2059,32 +2070,41 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                             aria-label="Select all on this page"
                                         />
                                     </th>
-                                    <th className={BEST_MATCH_TH}>Name</th>
-                                    <th className={BEST_MATCH_TH}>Email</th>
-                                    <th className={BEST_MATCH_TH}>Phone</th>
-                                    <th className={BEST_MATCH_TH}>Status</th>
+                                    <th className={BEST_MATCH_TH}><PlainHeaderLabel label="Name" /></th>
+                                    <th className={BEST_MATCH_TH}><PlainHeaderLabel label="Email" /></th>
+                                    <th className={BEST_MATCH_TH}><PlainHeaderLabel label="Phone" /></th>
+                                    <th className={BEST_MATCH_TH}><PlainHeaderLabel label="Status" /></th>
                                     <th className={cn(BEST_MATCH_TH, 'normal-case')}>
-                                        Candidate coordinator
+                                        <PlainHeaderLabel label="Candidate coordinator" />
                                     </th>
-                                    <th className={BEST_MATCH_TH}>ATS</th>
-                                    <th className={cn(BEST_MATCH_TH, COL_FROM_WIDE_MODAL, 'normal-case')}>Title</th>
-                                    <th className={cn(BEST_MATCH_TH, COL_FROM_WIDE_MODAL, 'normal-case')}>
+                                    <th className={BEST_MATCH_TH}><PlainHeaderLabel label="ATS" /></th>
+                                    <th className={cn(BEST_MATCH_TH, 'normal-case')}><PlainHeaderLabel label="Title" /></th>
+                                    <th className={cn(BEST_MATCH_TH, 'normal-case')}>
                                         <SortHeader label="Exp. salary" sortKey="expected_ctc" sort={sort} onSort={toggleSort} align="center" />
                                     </th>
                                     <th className={cn(BEST_MATCH_TH, 'normal-case')}>
                                         <SortHeader label="Expected Joining" sortKey="expected_joining" sort={sort} onSort={toggleSort} align="center" />
                                     </th>
-                                    <th className={cn(BEST_MATCH_TH, COL_FROM_DESKTOP, 'normal-case')}>
+                                    <th className={cn(BEST_MATCH_TH, 'normal-case')}>
                                         <SortHeader label="Cur. CTC" sortKey="current_ctc" sort={sort} onSort={toggleSort} align="center" />
                                     </th>
                                     <th className={BEST_MATCH_TH}>
                                         <SortHeader label="Notice" sortKey="notice_period" sort={sort} onSort={toggleSort} align="center" />
                                     </th>
-                                    <th className={cn(BEST_MATCH_TH, 'normal-case')}>Designation</th>
-                                    <th className={cn(BEST_MATCH_TH, COL_FROM_DESKTOP, 'normal-case')}>
-                                        <SortHeader label="Location" sortKey="current_location" sort={sort} onSort={toggleSort} align="center" />
+                                    <th className={cn(BEST_MATCH_TH, 'normal-case')}>
+                                        <PlainHeaderLabel label="Designation" />
                                     </th>
-                                    <th className={cn(BEST_MATCH_TH, COL_FROM_WIDE_MODAL)}>
+                                    <th className={cn(BEST_MATCH_TH, 'normal-case')}>
+                                        <SortHeader
+                                            label="Location"
+                                            sortKey="current_location"
+                                            sort={sort}
+                                            onSort={toggleSort}
+                                            align="center"
+                                            alphabetical
+                                        />
+                                    </th>
+                                    <th className={BEST_MATCH_TH}>
                                         <SortHeader label="Yrs" sortKey="years_of_experience" sort={sort} onSort={toggleSort} align="center" />
                                     </th>
                                     <th className={BEST_MATCH_TH}>
@@ -2095,8 +2115,8 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                             </span>
                                         </span>
                                     </th>
-                                    <th className={BEST_MATCH_TH}>Resume</th>
-                                    <th className={BEST_MATCH_TH}>Actions</th>
+                                    <th className={BEST_MATCH_TH}><PlainHeaderLabel label="Resume" /></th>
+                                    <th className={BEST_MATCH_TH}><PlainHeaderLabel label="Actions" /></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -2224,7 +2244,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                         {renderInlineEditControls(c, 'primary_email')}
                                                     </div>
                                                 ) : (
-                                                    <span className="line-clamp-2">{c.primary_email || '—'}</span>
+                                                    <TextOverflowTooltip text={c.primary_email || ''} />
                                                 )}
                                             </td>
                                             <td
@@ -2264,9 +2284,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                 className={cn(BEST_MATCH_TD_TRUNC, 'group-hover:bg-purple-50')}
                                                 title={getJobOwnerDisplay(c.candidate_coordinator).compactLabel}
                                             >
-                                                <span className="block truncate">
-                                                    {getJobOwnerDisplay(c.candidate_coordinator).compactLabel}
-                                                </span>
+                                                <TextOverflowTooltip text={getJobOwnerDisplay(c.candidate_coordinator).compactLabel || ''} />
                                             </td>
                                             <td
                                                 className={cn(BEST_MATCH_TD_NUMERIC, 'group-hover:bg-purple-50')}
@@ -2291,7 +2309,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                 </InstantHoverTooltip>
                                             </td>
                                             <td
-                                                className={cn(BEST_MATCH_TD_TRUNC, COL_FROM_WIDE_MODAL, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
+                                                className={cn(BEST_MATCH_TD_TRUNC, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
                                                 title={c.current_title || ''}
                                                 onDoubleClick={(e) => {
                                                     e.stopPropagation();
@@ -2312,11 +2330,11 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                         {renderInlineEditControls(c, 'current_title')}
                                                     </div>
                                                 ) : (
-                                                    <span className="block truncate">{c.current_title || '—'}</span>
+                                                    <TextOverflowTooltip text={c.current_title || ''} />
                                                 )}
                                             </td>
                                             <td
-                                                className={cn(BEST_MATCH_TD_NUMERIC, COL_FROM_WIDE_MODAL, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
+                                                className={cn(BEST_MATCH_TD_NUMERIC, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
                                                 title={displayValue(c.expected_salary ?? c.expected_ctc)}
                                                 onDoubleClick={(e) => {
                                                     e.stopPropagation();
@@ -2362,11 +2380,11 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                         {renderInlineEditControls(c, 'expected_joining')}
                                                     </div>
                                                 ) : (
-                                                    <span className="block truncate">{formatDate(c.expected_joining_date ?? c.expected_joining)}</span>
+                                                    <TextOverflowTooltip text={formatDate(c.expected_joining_date ?? c.expected_joining)} />
                                                 )}
                                             </td>
                                             <td
-                                                className={cn(BEST_MATCH_TD_NUMERIC, COL_FROM_DESKTOP, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
+                                                className={cn(BEST_MATCH_TD_NUMERIC, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
                                                 title={displayValue(c.current_ctc)}
                                                 onDoubleClick={(e) => {
                                                     e.stopPropagation();
@@ -2413,7 +2431,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                         {renderInlineEditControls(c, 'notice_period')}
                                                     </div>
                                                 ) : (
-                                                    <span className="block truncate">{c.notice_period || '—'}</span>
+                                                    <TextOverflowTooltip text={c.notice_period || ''} />
                                                 )}
                                             </td>
                                             <td
@@ -2438,11 +2456,11 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                         {renderInlineEditControls(c, 'current_designation')}
                                                     </div>
                                                 ) : (
-                                                    <span className="block truncate">{c.current_designation || '—'}</span>
+                                                    <TextOverflowTooltip text={c.current_designation || ''} />
                                                 )}
                                             </td>
                                             <td
-                                                className={cn(BEST_MATCH_TD_TRUNC, COL_FROM_DESKTOP, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
+                                                className={cn(BEST_MATCH_TD_TRUNC, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
                                                 title={c.current_location || ''}
                                                 onDoubleClick={(e) => {
                                                     e.stopPropagation();
@@ -2463,11 +2481,11 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                         {renderInlineEditControls(c, 'current_location')}
                                                     </div>
                                                 ) : (
-                                                    <span className="block truncate">{c.current_location || '—'}</span>
+                                                    <TextOverflowTooltip text={c.current_location || ''} />
                                                 )}
                                             </td>
                                             <td
-                                                className={cn(BEST_MATCH_TD_NUMERIC, COL_FROM_WIDE_MODAL, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
+                                                className={cn(BEST_MATCH_TD_NUMERIC, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
                                                 onDoubleClick={(e) => {
                                                     e.stopPropagation();
                                                     startInlineEdit(c, 'years_of_experience');

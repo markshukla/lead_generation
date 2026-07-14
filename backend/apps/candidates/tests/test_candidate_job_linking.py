@@ -1359,7 +1359,34 @@ class CandidateBestMatchOrderingTests(APITestCase):
         )
 
     def test_best_match_list_accepts_new_ordering_fields(self):
-        for field in ("notice_period", "-notice_period", "current_location", "expected_joining"):
+        for field in ("notice_period", "-notice_period", "expected_joining"):
             ids = self._ordered_ids(field)
             self.assertEqual(len(ids), 2)
+
+    def test_best_match_list_orders_location_alphabetically(self):
+        ann = self._link_candidate(
+            full_name="Ann",
+            email="ann@example.com",
+            current_ctc=120_000,
+            current_location="Ann Arbor",
+            notice_period="30 Days",
+        )
+        empty = self._link_candidate(
+            full_name="Empty Loc",
+            email="empty@example.com",
+            current_ctc=90_000,
+            current_location="",
+            notice_period="Immediate",
+        )
+
+        asc_ids = self._ordered_ids("current_location")
+        self.assertEqual(
+            asc_ids,
+            [ann.pk, self.low_ctc.pk, self.high_ctc.pk, empty.pk],
+        )
+        desc_ids = self._ordered_ids("-current_location")
+        self.assertEqual(
+            desc_ids,
+            [self.high_ctc.pk, self.low_ctc.pk, ann.pk, empty.pk],
+        )
 
