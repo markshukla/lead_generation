@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { X, Loader2, ChevronDown, ChevronLeft, ChevronRight, Plus, Share2, Check, FileText, FileEdit, Info, UserMinus, BarChart2, Save, Trash2, Download } from 'lucide-react';
+import { X, Loader2, ChevronDown, ChevronLeft, ChevronRight, Plus, Share2, Check, FileText, FileEdit, Info, UserMinus, BarChart2, Save, Trash2, Download, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react';
 import {
     candidateService,
     type Candidate,
@@ -60,7 +60,13 @@ import {
 const PAGE_SIZE = 10;
 const INTERVIEW_ROUNDS = ['', 'HR', 'L1', 'L2', 'Manager', 'Final'] as const;
 const INTERVIEW_STATUSES = ['', 'scheduled', 'completed', 'rejected', 'selected'] as const;
-type SortKey = 'expected_ctc' | 'years_of_experience';
+type SortKey =
+    | 'expected_ctc'
+    | 'expected_joining'
+    | 'current_ctc'
+    | 'notice_period'
+    | 'current_location'
+    | 'years_of_experience';
 type SortState = { key: SortKey; direction: 'asc' | 'desc' } | null;
 type ExpandedDetailTab = 'screening' | 'notes';
 type DragPosition = { x: number; y: number };
@@ -265,21 +271,46 @@ function SortHeader({
     align?: 'left' | 'right' | 'center';
 }) {
     const active = sort?.key === sortKey;
-    const indicator = active ? (sort.direction === 'asc' ? ' ↑' : ' ↓') : '';
+    const direction = active ? sort.direction : null;
+    const SortIcon = direction === 'asc' ? ArrowUp : direction === 'desc' ? ArrowDown : ArrowUpDown;
+    const tooltip = !active
+        ? `Sort ${label}: high to low`
+        : direction === 'desc'
+          ? `Sorted high to low — click for low to high`
+          : `Sorted low to high — click to clear sort`;
+
     return (
-        <button
-            type="button"
-            onClick={() => onSort(sortKey)}
-            className={cn(
-                'inline-flex w-full items-center gap-0.5 hover:text-blue-800',
-                align === 'right' && 'justify-end text-right',
-                align === 'center' && 'justify-center text-center',
-            )}
-            aria-label={`Sort by ${label}`}
-        >
-            {label}
-            <span aria-hidden>{indicator}</span>
-        </button>
+        <InstantHoverTooltip content={tooltip}>
+            <button
+                type="button"
+                onClick={() => onSort(sortKey)}
+                className={cn(
+                    'group inline-flex w-full flex-col gap-0.5 leading-none hover:text-blue-900',
+                    align === 'right' && 'items-end text-right',
+                    align === 'center' && 'items-center text-center',
+                    align === 'left' && 'items-start text-left',
+                    active && 'text-blue-900',
+                )}
+                aria-label={`Sort by ${label}${active ? `, ${direction === 'asc' ? 'ascending' : 'descending'}` : ''}`}
+            >
+                <span className="max-w-full truncate">{label}</span>
+                <span
+                    className={cn(
+                        'inline-flex items-center gap-0.5 rounded px-1 py-px',
+                        direction === 'asc' && 'bg-emerald-50 text-emerald-700',
+                        direction === 'desc' && 'bg-rose-50 text-rose-700',
+                        !direction && 'text-blue-500 group-hover:text-blue-700',
+                    )}
+                >
+                    <SortIcon className="h-3.5 w-3.5 shrink-0 stroke-[2.5]" aria-hidden />
+                    {direction ? (
+                        <span className="text-[9px] font-bold uppercase tracking-wide">
+                            {direction === 'asc' ? 'Asc' : 'Desc'}
+                        </span>
+                    ) : null}
+                </span>
+            </button>
+        </InstantHoverTooltip>
     );
 }
 
@@ -2040,11 +2071,19 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                     <th className={cn(BEST_MATCH_TH, COL_FROM_WIDE_MODAL, 'normal-case')}>
                                         <SortHeader label="Exp. salary" sortKey="expected_ctc" sort={sort} onSort={toggleSort} align="center" />
                                     </th>
-                                    <th className={cn(BEST_MATCH_TH, 'normal-case')}>Expected Joining</th>
-                                    <th className={cn(BEST_MATCH_TH, COL_FROM_DESKTOP, 'normal-case')}>Cur. CTC</th>
-                                    <th className={BEST_MATCH_TH}>Notice</th>
+                                    <th className={cn(BEST_MATCH_TH, 'normal-case')}>
+                                        <SortHeader label="Expected Joining" sortKey="expected_joining" sort={sort} onSort={toggleSort} align="center" />
+                                    </th>
+                                    <th className={cn(BEST_MATCH_TH, COL_FROM_DESKTOP, 'normal-case')}>
+                                        <SortHeader label="Cur. CTC" sortKey="current_ctc" sort={sort} onSort={toggleSort} align="center" />
+                                    </th>
+                                    <th className={BEST_MATCH_TH}>
+                                        <SortHeader label="Notice" sortKey="notice_period" sort={sort} onSort={toggleSort} align="center" />
+                                    </th>
                                     <th className={cn(BEST_MATCH_TH, 'normal-case')}>Designation</th>
-                                    <th className={cn(BEST_MATCH_TH, COL_FROM_DESKTOP, 'normal-case')}>Location</th>
+                                    <th className={cn(BEST_MATCH_TH, COL_FROM_DESKTOP, 'normal-case')}>
+                                        <SortHeader label="Location" sortKey="current_location" sort={sort} onSort={toggleSort} align="center" />
+                                    </th>
                                     <th className={cn(BEST_MATCH_TH, COL_FROM_WIDE_MODAL)}>
                                         <SortHeader label="Yrs" sortKey="years_of_experience" sort={sort} onSort={toggleSort} align="center" />
                                     </th>

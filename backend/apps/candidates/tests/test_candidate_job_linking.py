@@ -1283,3 +1283,83 @@ class ArchivedClosedJobLinkLifecycleTests(APITestCase):
         self.assertEqual(r.status_code, status.HTTP_200_OK, r.data)
         self.assertEqual(_active_manual_import_links(cid).count(), 1)
 
+
+@override_settings(ENABLE_AUTO_SHORTLIST=False)
+class CandidateBestMatchOrderingTests(APITestCase):
+    """Short Listed list accepts ordering on compensation, joining, notice, and location fields."""
+
+    def setUp(self):
+        User = get_user_model()
+        self.user = User.objects.create_user(email="sort@example.com", password="x")
+        self.client.force_authenticate(user=self.user)
+        self.lead = Lead.objects.create(
+            owner=self.user,
+            first_name="Sort",
+            last_name="Co",
+            email="sort-co@example.com",
+            company_name="Sort Co",
+        )
+        self.job = JobDescription.objects.create(
+            lead=self.lead,
+            industry_designation="Data Engineer",
+            experience_min=None,
+            experience_max=None,
+        )
+        self.low_ctc = self._link_candidate(
+            full_name="Low CTC",
+            email="low@example.com",
+            current_ctc=100_000,
+            current_location="Bangalore",
+            notice_period="30 Days",
+        )
+        self.high_ctc = self._link_candidate(
+            full_name="High CTC",
+            email="high@example.com",
+            current_ctc=300_000,
+            current_location="Mumbai",
+            notice_period="Immediate",
+        )
+
+    def _link_candidate(self, *, full_name, email, current_ctc, current_location, notice_period):
+        candidate = Candidate.objects.create(
+            user=self.user,
+            full_name=full_name,
+            primary_email=email,
+            current_ctc=current_ctc,
+            current_location=current_location,
+            notice_period=notice_period,
+        )
+        CandidateJobCorelation.objects.create(
+            candidate=candidate,
+            job_description=self.job,
+            lead=self.lead,
+            stage=CandidateJobStage.MATCHED,
+            source=CandidateJobLinkSource.MANUAL,
+        )
+        return candidate
+
+    def _ordered_ids(self, ordering):
+        r = self.client.get(
+            "/candidates/candidates/",
+            {"best_match_job": str(self.job.pk), "ordering": ordering},
+            format="json",
+        )
+        self.assertEqual(r.status_code, status.HTTP_200_OK, r.data)
+        results = r.data["data"].get("results", r.data["data"])
+        return [row["id"] for row in results]
+
+    def test_best_match_list_orders_by_current_ctc(self):
+        self.assertEqual(
+            self._ordered_ids("current_ctc"),
+            [self.low_ctc.pk, self.high_ctc.pk],
+        )
+        self.assertEqual(
+            self._ordered_ids("-current_ctc"),
+            [self.high_ctc.pk, self.low_ctc.pk],
+        )
+
+    def test_best_match_list_accepts_new_ordering_fields(self):
+        for field in ("notice_period", "-notice_period", "current_location", "expected_joining"):
+            ids = self._ordered_ids(field)
+            self.assertEqual(len(ids), 2)
+

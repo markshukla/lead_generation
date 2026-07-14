@@ -93,7 +93,17 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
 
 
     filter_backends    = [OrderingFilter]
-    ordering_fields    = ["created_at", "full_name", "status", "years_of_experience", "expected_ctc"]
+    ordering_fields    = [
+        "created_at",
+        "full_name",
+        "status",
+        "years_of_experience",
+        "expected_ctc",
+        "expected_joining",
+        "current_ctc",
+        "notice_period",
+        "current_location",
+    ]
     ordering           = ["-created_at"]
 
     def get_queryset(self):
