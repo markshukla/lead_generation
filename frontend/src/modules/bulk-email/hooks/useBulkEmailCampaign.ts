@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { generateRequestKey } from '@/lib/generateRequestKey';
 import type {
     AttachmentOption,
     BulkEmailJobContext,
@@ -293,7 +294,7 @@ export function useBulkEmail({
             let uploadedIds = workingAttachments.filter((item) => item.id).map((item) => item.id as number);
 
             for (const file of Array.from(files)) {
-                const localKey = crypto.randomUUID();
+                const localKey = generateRequestKey();
                 const validation = validateCustomAttachmentFile(
                     file,
                     uploadConfig,

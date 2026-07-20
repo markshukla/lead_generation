@@ -10,6 +10,7 @@ import {
 } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Mail } from 'lucide-react';
+import { generateRequestKey } from '@/lib/generateRequestKey';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { BulkEmailReportDialog } from '@/modules/bulk-email/components/BulkEmailReportDialog';
@@ -266,7 +267,7 @@ export function BulkEmailPage({
                 merge_coordinator_id: mergePayload.merge_coordinator_id,
                 attachment_types: [...campaign.checkedAttachments],
                 custom_attachment_ids: customAttachmentIds,
-                request_key: crypto.randomUUID(),
+                request_key: generateRequestKey(),
                 recipients: readyRecipients.map((recipient) => ({
                     candidate_id: recipient.id,
                     coordinator_id: resolveRecipientCoordinatorId(recipient),
