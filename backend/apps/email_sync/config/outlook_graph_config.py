@@ -7,6 +7,9 @@ from __future__ import annotations
 from django.conf import settings
 
 from apps.email_sync.config.constants import OUTLOOK_GRAPH_REQUIRED_SETTINGS
+from apps.email_sync.config.outlook_graph_setting_validation import (
+    is_outlook_graph_placeholder_value,
+)
 
 
 class OutlookGraphEmailConfig:
@@ -17,7 +20,7 @@ class OutlookGraphEmailConfig:
         missing: list[str] = []
         for key in OUTLOOK_GRAPH_REQUIRED_SETTINGS:
             value = getattr(settings, key, None)
-            if not value or not str(value).strip():
+            if is_outlook_graph_placeholder_value(value):
                 missing.append(key)
         return missing
 
