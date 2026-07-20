@@ -84,6 +84,7 @@ class MicrosoftGraphClient(BaseMailProvider):
         method: str,
         path: str,
         *,
+        headers: dict[str, str] | None = None,
         params: dict | None = None,
         json: dict | None = None,
         expected_status: int | tuple[int, ...] = 200,
@@ -93,12 +94,14 @@ class MicrosoftGraphClient(BaseMailProvider):
         last_response: requests.Response | None = None
 
         for attempt in range(GRAPH_MAX_RETRIES):
-            headers = {"Authorization": f"Bearer {self.get_access_token()}"}
+            request_headers = {"Authorization": f"Bearer {self.get_access_token()}"}
+            if headers:
+                request_headers.update(headers)
             try:
                 response = requests.request(
                     method,
                     url,
-                    headers=headers,
+                    headers=request_headers,
                     params=params,
                     json=json,
                     timeout=GRAPH_REQUEST_TIMEOUT,
@@ -346,11 +349,18 @@ class MicrosoftGraphClient(BaseMailProvider):
             )
             return None
 
-    def send_mail(self, message: dict, *, save_to_sent: bool = True) -> None:
+    def send_mail(
+        self,
+        message: dict,
+        *,
+        save_to_sent: bool = True,
+        client_request_id: str | None = None,
+    ) -> requests.Response:
         """POST /users/{mailbox}/sendMail — returns 202 Accepted."""
         path = f"{self._user_prefix()}/sendMail"
         body = {"message": message, "saveToSentItems": save_to_sent}
-        self._request("POST", path, json=body, expected_status=(200, 202, 204))
+        headers = {"client-request-id": client_request_id} if client_request_id else None
+        return self._request("POST", path, headers=headers, json=body, expected_status=(200, 202, 204))
 
     def create_reply_draft(self, graph_message_id: str, *, reply_all: bool = False) -> str:
         action = "createReplyAll" if reply_all else "createReply"

@@ -1,3 +1,5 @@
+import type { JobOwner } from '@/modules/jobs/services/jobsService';
+
 export type RecipientStatus =
     | 'ready'
     | 'missing_email'
@@ -34,6 +36,8 @@ export type BulkEmailRecipientInput = {
     candidate_status?: string;
     resume?: string | null;
     shortlisted?: boolean;
+    candidate_coordinator?: JobOwner | null;
+    candidate_coordinator_id?: number | null;
 };
 
 export type BulkEmailLaunchConfig = {
@@ -56,6 +60,8 @@ export type BulkEmailRecipient = {
     email_valid: boolean;
     shortlisted: boolean;
     selected: boolean;
+    candidate_coordinator?: JobOwner | null;
+    candidate_coordinator_id?: number | null;
 };
 
 export type EmailTemplate = {
@@ -73,6 +79,35 @@ export type AttachmentOption = {
     id: string;
     label: string;
     sizeMb: number;
+};
+
+export type BulkEmailUploadConfig = {
+    max_file_size_mb: number;
+    max_total_size_mb: number;
+    max_file_size_bytes: number;
+    max_total_size_bytes: number;
+    allowed_extensions: string[];
+};
+
+export type BulkEmailCoordinatorOption = {
+    id: number;
+    first_name: string;
+    last_name: string;
+    email: string;
+    recruiter_name: string;
+    recruiter_email: string;
+    label: string;
+};
+
+export type CustomBulkEmailAttachment = {
+    id?: number;
+    localKey: string;
+    filename: string;
+    sizeBytes: number;
+    contentType: string;
+    uploadedAt?: string | null;
+    uploadProgress?: number | null;
+    errorMessage?: string | null;
 };
 
 export type MergeContext = {
@@ -102,5 +137,9 @@ export type CampaignStats = {
     invalidEmail: number;
     attachments: number;
     estimatedSizeMb: number;
+    customAttachmentCount: number;
+    customSizeMb: number;
+    totalAttachmentSizeMb: number;
+    maxTotalAttachmentSizeMb: number;
     willSend: number;
 };

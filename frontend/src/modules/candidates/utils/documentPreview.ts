@@ -4,6 +4,8 @@ import {
     requireResolvedDocumentLink,
     resolveDocumentLink,
 } from '@/modules/candidates/utils/documentLink';
+import { buildHtmlDocument } from '@/shared/html/buildHtmlDocument';
+import { escapeHtml } from '@/shared/html/escapeHtml';
 
 export {
     getApiBaseUrl,
@@ -178,13 +180,7 @@ export function documentPreviewKind(
     return 'other';
 }
 
-export function escapeHtml(text: string): string {
-    return text
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-}
+export { escapeHtml } from '@/shared/html/escapeHtml';
 
 export type DocumentDownloadAction = {
     href: string;
@@ -223,19 +219,26 @@ const DOCUMENT_PREVIEW_BASE_STYLES = `
       .doc-pdf-frame{display:block;width:100%;height:calc(100vh - 49px);border:0}
 `;
 
-/** Full HTML document for iframe / new-tab preview of DOCX (via mammoth) or TXT. */
 export function wrapDocumentPreviewHtmlDocument(
     innerBody: string,
     download?: DocumentDownloadAction,
 ): string {
     const toolbar = download ? buildDownloadToolbarMarkup(download) : '';
-    return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>${escapeHtml(download?.filename ?? 'Document preview')}</title><style>${DOCUMENT_PREVIEW_BASE_STYLES}</style></head><body>${toolbar}<div class="doc-content">${innerBody}</div></body></html>`;
+    return buildHtmlDocument({
+        title: download?.filename ?? 'Document preview',
+        bodyHtml: `${toolbar}<div class="doc-content">${innerBody}</div>`,
+        styles: DOCUMENT_PREVIEW_BASE_STYLES,
+    });
 }
 
 function wrapPdfPreviewHtmlDocument(pdfBlobUrl: string, download: DocumentDownloadAction): string {
     const toolbar = buildDownloadToolbarMarkup(download);
     const safePdfUrl = escapeHtml(pdfBlobUrl);
-    return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>${escapeHtml(download.filename)}</title><style>${DOCUMENT_PREVIEW_BASE_STYLES}</style></head><body>${toolbar}<iframe class="doc-pdf-frame" src="${safePdfUrl}" title="${escapeHtml(download.filename)}"></iframe></body></html>`;
+    return buildHtmlDocument({
+        title: download.filename,
+        bodyHtml: `${toolbar}<iframe class="doc-pdf-frame" src="${safePdfUrl}" title="${escapeHtml(download.filename)}"></iframe>`,
+        styles: DOCUMENT_PREVIEW_BASE_STYLES,
+    });
 }
 
 function filenameFromContentDisposition(header: string | null): string | null {

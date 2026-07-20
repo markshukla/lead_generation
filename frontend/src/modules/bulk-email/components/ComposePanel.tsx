@@ -1,14 +1,15 @@
 'use client';
 
 import { useCallback, useRef, useState } from 'react';
-import type { AttachmentOption, EmailTemplate } from '@/modules/bulk-email/types';
+import type { AttachmentOption, BulkEmailUploadConfig, CustomBulkEmailAttachment, EmailTemplate } from '@/modules/bulk-email/types';
 import { AttachmentPanel } from '@/modules/bulk-email/components/AttachmentPanel';
+import { EmailChipInput } from '@/modules/bulk-email/components/EmailChipInput';
 import { RichTextEditor, type RichTextEditorHandle } from '@/modules/bulk-email/components/RichTextEditor';
 import { TemplateSelector } from '@/modules/bulk-email/components/TemplateSelector';
 import { VariablePanel } from '@/modules/bulk-email/components/VariablePanel';
 import { fieldClass, labelClass, panelClass, panelHeaderClass } from '@/modules/bulk-email/components/shared';
 
-const SUBJECT_MAX = 120;
+const SUBJECT_MAX = 255;
 
 type Props = {
     templates: EmailTemplate[];
@@ -20,11 +21,24 @@ type Props = {
     fromAccountId: string;
     attachments: AttachmentOption[];
     checkedAttachments: Set<string>;
+    uploadConfig: BulkEmailUploadConfig | null;
+    customAttachments: CustomBulkEmailAttachment[];
+    isUploadingAttachments?: boolean;
     onTemplateChange: (templateId: string) => void;
     onSubjectChange: (value: string) => void;
     onBodyChange: (html: string) => void;
     onFromAccountChange: (id: string) => void;
     onToggleAttachment: (id: string) => void;
+    onAddCustomFiles: (files: FileList) => void;
+    onRemoveCustomAttachment: (localKey: string) => void;
+    senderEmail?: string;
+    ccAddresses: string[];
+    bccAddresses: string[];
+    maxCcRecipients: number;
+    maxBccRecipients: number;
+    onCcAddressesChange: (addresses: string[]) => void;
+    onBccAddressesChange: (addresses: string[]) => void;
+    disabled?: boolean;
 };
 
 export function ComposePanel({
@@ -37,11 +51,24 @@ export function ComposePanel({
     fromAccountId,
     attachments,
     checkedAttachments,
+    uploadConfig,
+    customAttachments,
+    isUploadingAttachments = false,
     onTemplateChange,
     onSubjectChange,
     onBodyChange,
     onFromAccountChange,
     onToggleAttachment,
+    onAddCustomFiles,
+    onRemoveCustomAttachment,
+    senderEmail,
+    ccAddresses,
+    bccAddresses,
+    maxCcRecipients,
+    maxBccRecipients,
+    onCcAddressesChange,
+    onBccAddressesChange,
+    disabled = false,
 }: Props) {
     const editorRef = useRef<RichTextEditorHandle>(null);
     const [highlightToken, setHighlightToken] = useState<string | null>(null);
@@ -79,6 +106,27 @@ export function ComposePanel({
                                 </option>
                             ))}
                         </select>
+                        {senderEmail ? (
+                            <p className="mt-1 text-[11px] text-gray-500">
+                                Sent from {senderEmail} (shared mailbox)
+                            </p>
+                        ) : null}
+                    </div>
+                    <div className="space-y-3">
+                        <EmailChipInput
+                            label="CC"
+                            addresses={ccAddresses}
+                            maxRecipients={maxCcRecipients}
+                            onChange={onCcAddressesChange}
+                            disabled={disabled}
+                        />
+                        <EmailChipInput
+                            label="BCC"
+                            addresses={bccAddresses}
+                            maxRecipients={maxBccRecipients}
+                            onChange={onBccAddressesChange}
+                            disabled={disabled}
+                        />
                     </div>
                     <div>
                         <div className="mb-1.5 flex items-center justify-between">
@@ -116,6 +164,11 @@ export function ComposePanel({
                         attachments={attachments}
                         checked={checkedAttachments}
                         onToggle={onToggleAttachment}
+                        uploadConfig={uploadConfig}
+                        customAttachments={customAttachments}
+                        onAddFiles={onAddCustomFiles}
+                        onRemoveCustom={onRemoveCustomAttachment}
+                        isUploading={isUploadingAttachments}
                     />
                 </div>
             </div>

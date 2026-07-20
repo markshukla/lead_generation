@@ -361,6 +361,64 @@ def sync_recruiter_job_links(
         )
 
 
+def reassign_candidate_job_coordinator(
+    *,
+    user,
+    candidate: Candidate,
+    job_description_id: int,
+    candidate_coordinator_id: int | None,
+    company_id: Optional[str] = None,
+    request=None,
+) -> CandidateJobCorelation:
+    """
+    Update the per-job candidate coordinator on an existing active link.
+
+    Does not alter other job links or candidate fields.
+    """
+    from apps.jobs import selectors as job_selectors
+    from apps.companies.validators import validate_assignable_company_member
+    from django.contrib.auth import get_user_model
+
+    job = (
+        job_selectors.get_job_queryset_for_user(user=user, company_id=company_id)
+        .filter(pk=job_description_id)
+        .first()
+    )
+    if job is None:
+        raise ValueError("Job not found or not accessible.")
+
+    link = CandidateJobCorelation.objects.filter(
+        candidate_id=candidate.pk,
+        job_description_id=job.pk,
+        is_active=True,
+    ).first()
+    if link is None:
+        raise ValueError("Candidate is not linked to this job.")
+
+    if candidate_coordinator_id is not None:
+        assignee = get_user_model().objects.filter(pk=candidate_coordinator_id).first()
+        if assignee is None:
+            raise ValueError("Invalid coordinator.")
+        from rest_framework import serializers as drf_serializers
+
+        try:
+            validated = validate_assignable_company_member(
+                assignee=assignee,
+                request=request,
+                field_label="Candidate coordinator",
+            )
+        except drf_serializers.ValidationError as exc:
+            detail = exc.detail
+            message = detail[0] if isinstance(detail, list) else str(detail)
+            raise ValueError(str(message)) from exc
+        link.candidate_coordinator_id = validated.pk if validated else None
+    else:
+        link.candidate_coordinator_id = None
+
+    link.save(update_fields=["candidate_coordinator", "updated_at"])
+    return link
+
+
 @transaction.atomic
 def remove_candidate_from_job_shortlist(
     *,

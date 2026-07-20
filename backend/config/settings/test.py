@@ -14,3 +14,10 @@ PASSWORD_HASHERS = [
 ]
 
 EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+
+# Outlook Graph — present in tests so bulk/send APIs pass factory checks; real Graph is mocked.
+AZURE_TENANT_ID = "test-tenant-id"
+AZURE_CLIENT_ID = "test-client-id"
+AZURE_CLIENT_SECRET = "test-client-secret"
+AZURE_AUTHORITY = f"https://login.microsoftonline.com/{AZURE_TENANT_ID}"
+OUTLOOK_MAILBOX = "shared@test.example.com"

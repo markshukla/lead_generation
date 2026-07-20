@@ -13,8 +13,8 @@ import { toDateInputValue } from '@/modules/candidates/candidateFormUtils';
 import { DocumentOpenButton } from '@/modules/candidates/components/DocumentOpenButton';
 import { usePatchCandidate } from '@/modules/candidates/hooks/usePatchCandidate';
 import { cn } from '@/lib/utils';
-import type { Job } from '@/modules/jobs/services/jobsService';
-import { getJobOwnerDisplay, getJobOwnerDisplayFromJob } from '@/modules/jobs/jobOwnerDisplay';
+import type { Job, JobOwner } from '@/modules/jobs/services/jobsService';
+import { getJobOwnerDisplayFromJob } from '@/modules/jobs/jobOwnerDisplay';
 import { jobsService } from '@/modules/jobs/services/jobsService';
 import {
     fetchInterviewStageChoices,
@@ -29,7 +29,7 @@ import {
     screeningWorksheetToQuestions,
     type ScreeningWorksheet,
 } from '@/modules/jobs/screeningWorksheetUtils';
-import { getApiError } from '@/lib/apiUtils';
+import { getApiError, isAbortError } from '@/lib/apiUtils';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { SendChannelMenu } from '@/components/SendChannelMenu';
@@ -38,6 +38,10 @@ import { TextOverflowTooltip } from '@/components/ui/TextOverflowTooltip';
 import { API_ROUTES } from '@/services/apiRoutes';
 import type { SaveStatus } from '@/components/ui/SaveStatusIndicator';
 import { CandidateStatusSelect } from '@/modules/candidates/components/CandidateStatusSelect';
+import {
+    CandidateJobCoordinatorSelect,
+    patchCandidateCoordinatorInList,
+} from '@/modules/candidates/components/CandidateJobCoordinatorSelect';
 import {
     CandidateNotesPanel,
     type NotesPanelFooterState,
@@ -51,12 +55,30 @@ import { toast } from 'sonner';
 import { downloadCandidateResumes } from '@/modules/candidates/utils/resumeDownload';
 import { BulkEmailModal } from '@/modules/bulk-email/components/BulkEmailModal';
 import type { BulkEmailLaunchConfig } from '@/modules/bulk-email/types';
+import { companiesService } from '@/modules/companies/services/companiesService';
+import { CandidatesListFilterToolbar } from '@/modules/candidates/components/CandidatesListFilterToolbar';
+import {
+    useCandidateListFilters,
+    withBestMatchJobParams,
+} from '@/modules/candidates/hooks/useCandidateListFilters';
+import { statusFiltersToParam } from '@/modules/candidates/utils/candidateListFilters';
+import { ColumnFilterPopover } from '@/shared/table';
+import {
+    SHORTLIST_STATUS_COLUMN_FILTER_OPTIONS,
+    shortlistStatusFilterChipLabel,
+} from '@/modules/jobs/constants/shortlistStatusColumnFilters';
 import {
     buildJobContextFromJob,
     createLaunchConfig,
     recipientInputsFromCandidates,
-    resolveSelectedCandidatesForJob,
 } from '@/modules/bulk-email/utils/recipients';
+import { resolveSelectedCandidatesForList } from '@/modules/candidates/utils/candidateListResolution';
+import { ShortlistStatusReportModal } from '@/modules/jobs/components/ShortlistStatusReportModal';
+import { SHORTLIST_EXCLUDED_CANDIDATE_STATUS_VALUES } from '@/modules/jobs/constants/shortlistCandidateStatuses';
+import {
+    buildShortlistStatusReportModel,
+    resolveShortlistReportCandidates,
+} from '@/modules/jobs/utils/shortlistReport';
 
 const PAGE_SIZE = 10;
 const INTERVIEW_ROUNDS = ['', 'HR', 'L1', 'L2', 'Manager', 'Final'] as const;
@@ -67,7 +89,8 @@ type SortKey =
     | 'current_ctc'
     | 'notice_period'
     | 'current_location'
-    | 'years_of_experience';
+    | 'years_of_experience'
+    | 'updated_at';
 type SortState = { key: SortKey; direction: 'asc' | 'desc' } | null;
 type ExpandedDetailTab = 'screening' | 'notes';
 type DragPosition = { x: number; y: number };
@@ -78,7 +101,7 @@ const WINDOW_MIN_WIDTH = 960;
 const WINDOW_MIN_HEIGHT = 520;
 const WINDOW_MAX_WIDTH_RATIO = 1;
 const WINDOW_MAX_HEIGHT_RATIO = 0.96;
-const WINDOW_DEFAULT_WIDTH_RATIO = 1;
+const WINDOW_DEFAULT_WIDTH_RATIO = 0.95;
 const WINDOW_DEFAULT_HEIGHT_RATIO = 0.95;
 const WINDOW_VIEWPORT_PADDING = 10;
 const DASHBOARD_SIDEBAR_OFFSET_PX = 152;
@@ -114,6 +137,19 @@ function formatDate(value: unknown): string {
     const date = new Date(String(value));
     if (Number.isNaN(date.getTime())) return String(value);
     return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function formatUpdatedAt(value: unknown): string {
+    if (!value) return '—';
+    const date = new Date(String(value));
+    if (Number.isNaN(date.getTime())) return String(value);
+    return date.toLocaleString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+    });
 }
 
 function formatJobAtsScore(value: unknown): string {
@@ -187,8 +223,7 @@ const BEST_MATCH_EDITABLE_CELL = 'cursor-text min-w-0';
 const BEST_MATCH_COLUMNS = [
     { width: '1.5%' }, // expand
     { width: '1.5%' }, // checkbox
-    { width: '6.5%' }, // name
-    { width: '8.25%' }, // email
+    { width: '12%' }, // name + email
     { width: '5.5%' }, // phone
     { width: '5%' }, // status
     { width: '10%' }, // candidate coordinator
@@ -203,6 +238,7 @@ const BEST_MATCH_COLUMNS = [
     { width: '3%' }, // yrs exp
     { width: '6.25%' }, // notes
     { width: '3%' }, // resume
+    { width: '6%' }, // updated
     { width: '4.5%' }, // actions
 ] as const;
 const BEST_MATCH_TABLE = 'w-full table-fixed border-collapse text-[13px] leading-normal';
@@ -210,8 +246,9 @@ const BEST_MATCH_TH =
     'px-0.5 py-2 text-center text-[10px] font-semibold uppercase tracking-wider text-blue-700 align-middle whitespace-nowrap';
 const BEST_MATCH_TD =
     'h-[60px] max-h-[64px] px-1.5 py-2 align-middle text-[13px] text-gray-600 overflow-hidden';
-const BEST_MATCH_TD_NAME = cn(BEST_MATCH_TD, 'truncate whitespace-nowrap text-[14px] font-semibold text-gray-900');
-const BEST_MATCH_TD_EMAIL = cn(BEST_MATCH_TD, 'truncate whitespace-nowrap text-[12px] leading-5 text-gray-600');
+const BEST_MATCH_TD_NAME = cn(BEST_MATCH_TD, 'min-w-0 text-left');
+const BEST_MATCH_TD_NAME_LINE = 'block truncate text-[14px] font-semibold leading-5 text-gray-900';
+const BEST_MATCH_TD_EMAIL_LINE = 'block truncate text-[12px] font-normal leading-5 text-gray-600';
 const BEST_MATCH_TD_PHONE = cn(BEST_MATCH_TD, 'whitespace-nowrap text-[13px] font-normal text-gray-700');
 const BEST_MATCH_TD_NUMERIC = cn(BEST_MATCH_TD, 'px-2 text-center text-[13px] tabular-nums whitespace-nowrap');
 const BEST_MATCH_TD_TRUNC = cn(BEST_MATCH_TD, 'truncate whitespace-nowrap');
@@ -375,13 +412,19 @@ function initialWindowRect(): WindowRect {
     const limits = windowLimits();
     const availableWidth = limits.rightBound - limits.leftBound;
     const availableHeight = limits.bottomBound - limits.topBound;
-    const width = limits.maxWidth;
-    const height = limits.maxHeight;
+    const width = Math.min(
+        limits.maxWidth,
+        Math.max(limits.minWidth, Math.floor(availableWidth * WINDOW_DEFAULT_WIDTH_RATIO)),
+    );
+    const height = Math.min(
+        limits.maxHeight,
+        Math.max(limits.minHeight, Math.floor(availableHeight * WINDOW_DEFAULT_HEIGHT_RATIO)),
+    );
     return clampWindowRect({
         width,
         height,
-        x: limits.leftBound,
-        y: limits.topBound,
+        x: limits.leftBound + Math.floor((availableWidth - width) / 2),
+        y: limits.topBound + Math.floor((availableHeight - height) / 2),
     });
 }
 
@@ -877,6 +920,25 @@ function isScreeningRowDirty(
 
 export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: Props) {
     const [page, setPage] = useState(1);
+    const candidateFilters = useCandidateListFilters(page, setPage);
+    const {
+        textDraft,
+        setTextDraft,
+        rangeFilters,
+        updateRange,
+        statusFilter,
+        setStatusFilter,
+        filtersPanelOpen,
+        setFiltersPanelOpen,
+        filterChips,
+        removeFilterChip,
+        clearAllFilters,
+        resetFilters,
+        applyPanelFilters,
+        snapshotPanelFilters,
+        emptyPanelDraft,
+        listParams: candidateListParams,
+    } = candidateFilters;
     const [selectAllError, setSelectAllError] = useState('');
     const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
     const [selectingAllMatches, setSelectingAllMatches] = useState(false);
@@ -885,6 +947,11 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     const [showBulkEmailModal, setShowBulkEmailModal] = useState(false);
     const [bulkEmailLaunch, setBulkEmailLaunch] = useState<BulkEmailLaunchConfig | null>(null);
     const [openingBulkEmail, setOpeningBulkEmail] = useState(false);
+    const [showShortlistReport, setShowShortlistReport] = useState(false);
+    const [shortlistReportModel, setShortlistReportModel] = useState<
+        ReturnType<typeof buildShortlistStatusReportModel> | null
+    >(null);
+    const [openingShortlistReport, setOpeningShortlistReport] = useState(false);
     const [expandedCandidateId, setExpandedCandidateId] = useState<number | null>(null);
     const [expandedDetailTab, setExpandedDetailTab] = useState<ExpandedDetailTab>('screening');
     const [draftsByCandidate, setDraftsByCandidate] = useState<Record<number, ScreeningOverviewRow>>({});
@@ -896,11 +963,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     const [isDragging, setIsDragging] = useState(false);
     const [isResizing, setIsResizing] = useState(false);
     const modalRef = useRef<HTMLDivElement>(null);
-    const dragRef = useRef<{
-        pointerId: number;
-        startPointer: DragPosition;
-        startRect: WindowRect;
-    } | null>(null);
+    const dragCleanupRef = useRef<(() => void) | null>(null);
     const resizeRef = useRef<{
         pointerId: number;
         handle: ResizeHandle;
@@ -924,6 +987,9 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     const saveScreeningRef = useRef<() => void>(() => {});
     const [removeConfirmCandidate, setRemoveConfirmCandidate] = useState<{ id: number; name: string } | null>(null);
     const [removingCandidateId, setRemovingCandidateId] = useState<number | null>(null);
+    const [coordinatorOptions, setCoordinatorOptions] = useState<JobOwner[]>([]);
+    const [coordinatorsLoading, setCoordinatorsLoading] = useState(false);
+    const [statusFilters, setStatusFilters] = useState<string[]>([]);
 
     const jobIdNum = job?.id != null ? Number(job.id) : 0;
     const jobDetailQuery = useQuery({
@@ -933,14 +999,49 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         staleTime: 30_000,
     });
     const ordering = sort ? `${sort.direction === 'desc' ? '-' : ''}${sort.key}` : undefined;
+    const handleStatusFiltersChange = useCallback(
+        (values: string[]) => {
+            setStatusFilters(values);
+            setPage(1);
+        },
+        [setPage],
+    );
+    const bestMatchListParams = useMemo(() => {
+        const base = withBestMatchJobParams(candidateListParams, jobIdNum, ordering);
+        const { status: _ignoredStatus, ...rest } = base;
+        const status = statusFiltersToParam(statusFilters);
+        return status ? { ...rest, status } : rest;
+    }, [candidateListParams, jobIdNum, ordering, statusFilters]);
+    const modalFilterChips = useMemo(() => {
+        const chips = filterChips.filter((chip) => chip.id !== 'status');
+        const statusLabel = shortlistStatusFilterChipLabel(statusFilters);
+        if (statusLabel) {
+            chips.push({ id: 'status', label: `Status: ${statusLabel}` });
+        }
+        return chips;
+    }, [filterChips, statusFilters]);
+    const modalActiveFilterCount = modalFilterChips.length;
+    const modalRemoveFilterChip = useCallback(
+        (chipId: string) => {
+            if (chipId === 'status') {
+                setStatusFilters([]);
+                setPage(1);
+                return;
+            }
+            removeFilterChip(chipId);
+        },
+        [removeFilterChip, setPage],
+    );
+    const modalClearAllFilters = useCallback(() => {
+        setStatusFilters([]);
+        clearAllFilters();
+    }, [clearAllFilters]);
+    const bestMatchQueryKey = candidateKeys.bestMatch(jobIdNum, bestMatchListParams);
     const listQuery = useQuery({
-        queryKey: candidateKeys.bestMatch(jobIdNum, page, PAGE_SIZE, ordering),
+        queryKey: bestMatchQueryKey,
         enabled: open && Number.isFinite(jobIdNum) && jobIdNum > 0,
         queryFn: async ({ signal }) => {
-            const res = await candidateService.getCandidates(
-                { best_match_job: jobIdNum, page, ordering },
-                { signal },
-            );
+            const res = await candidateService.getCandidates(bestMatchListParams, { signal });
             return parseListResponse(res);
         },
     });
@@ -960,6 +1061,38 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     const listFetchError =
         listQuery.isError && listQuery.error ? getApiError(listQuery.error) || 'Failed to load candidates.' : '';
     const error = listFetchError || selectAllError;
+
+    const handleCoordinatorUpdated = useCallback(
+        (candidateId: number, coordinator: JobOwner | null) => {
+            queryClient.setQueryData<{ rows: Candidate[]; count: number } | undefined>(
+                bestMatchQueryKey,
+                (current) => {
+                    if (!current) return current;
+                    return {
+                        ...current,
+                        rows: patchCandidateCoordinatorInList(current.rows, candidateId, coordinator),
+                    };
+                },
+            );
+            setBulkEmailLaunch((prev) => {
+                if (!prev) return prev;
+                return {
+                    ...prev,
+                    recipients: prev.recipients.map((recipient) =>
+                        recipient.id === candidateId
+                            ? {
+                                  ...recipient,
+                                  candidate_coordinator: coordinator,
+                                  candidate_coordinator_id: coordinator?.id ?? null,
+                              }
+                            : recipient,
+                    ),
+                };
+            });
+            void invalidateCandidatePipelineCaches(queryClient, { jobId: jobIdNum });
+        },
+        [bestMatchQueryKey, jobIdNum, queryClient],
+    );
 
     const stageChoicesQuery = useQuery({
         queryKey: ['interviewStageChoices'],
@@ -986,7 +1119,8 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
             setWindowRect(initialWindowRect());
             setIsDragging(false);
             setIsResizing(false);
-            dragRef.current = null;
+            dragCleanupRef.current?.();
+            dragCleanupRef.current = null;
             resizeRef.current = null;
             setSelectedIds(new Set());
             setPage(1);
@@ -1008,12 +1142,15 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
             selectedCandidateLabelsRef.current.clear();
             setRemoveConfirmCandidate(null);
             setRemovingCandidateId(null);
+            setStatusFilters([]);
+            resetFilters();
             return;
         }
         setWindowRect(initialWindowRect());
         setIsDragging(false);
         setIsResizing(false);
-        dragRef.current = null;
+        dragCleanupRef.current?.();
+        dragCleanupRef.current = null;
         resizeRef.current = null;
         setSelectedIds(new Set());
         setPage(1);
@@ -1032,7 +1169,32 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         setNotesFooterState(null);
         notesFooterStateRef.current = null;
         selectedCandidateLabelsRef.current.clear();
-    }, [open, job?.id]);
+        setStatusFilters([]);
+        resetFilters();
+    }, [open, job?.id, resetFilters]);
+
+    useEffect(() => {
+        if (!open) return;
+        const controller = new AbortController();
+        setCoordinatorsLoading(true);
+        void (async () => {
+            try {
+                const members = await companiesService.getMembers({ signal: controller.signal });
+                if (controller.signal.aborted) return;
+                setCoordinatorOptions(
+                    members
+                        .map((row) => row.user)
+                        .filter((user): user is JobOwner => Boolean(user?.id)),
+                );
+            } catch (error) {
+                if (controller.signal.aborted || isAbortError(error)) return;
+                setCoordinatorOptions([]);
+            } finally {
+                if (!controller.signal.aborted) setCoordinatorsLoading(false);
+            }
+        })();
+        return () => controller.abort();
+    }, [open]);
 
     const handleNotesFooterStateChange = useCallback((state: NotesPanelFooterState | null) => {
         notesFooterStateRef.current = state;
@@ -1211,6 +1373,12 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         if (!open) return;
         const onKeyDown = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
+                if (showShortlistReport) {
+                    event.preventDefault();
+                    setShowShortlistReport(false);
+                    window.setTimeout(() => setShortlistReportModel(null), 180);
+                    return;
+                }
                 if (showBulkEmailModal) {
                     event.preventDefault();
                     return;
@@ -1233,7 +1401,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [expandedCandidateId, expandedDetailTab, onClose, open, showBulkEmailModal]);
+    }, [expandedCandidateId, expandedDetailTab, onClose, open, showBulkEmailModal, showShortlistReport]);
 
     useEffect(() => {
         setExpandedCandidateId(null);
@@ -1271,46 +1439,59 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         });
     }, []);
 
+    useEffect(() => {
+        return () => {
+            dragCleanupRef.current?.();
+            dragCleanupRef.current = null;
+        };
+    }, []);
+
     const handleHeaderPointerDown = useCallback(
         (event: React.PointerEvent<HTMLDivElement>) => {
             if (event.button !== 0) return;
             const target = event.target as HTMLElement | null;
-            if (target?.closest('[data-no-drag="true"]')) return;
+            if (target?.closest('[data-no-drag="true"], button, a, input, select, textarea, [role="button"]')) {
+                return;
+            }
 
-            dragRef.current = {
-                pointerId: event.pointerId,
-                startPointer: { x: event.clientX, y: event.clientY },
-                startRect: windowRect,
-            };
-            event.currentTarget.setPointerCapture(event.pointerId);
+            event.preventDefault();
+            dragCleanupRef.current?.();
+
+            const startX = event.clientX;
+            const startY = event.clientY;
+            const startRect = windowRect;
+
             setIsDragging(true);
+            const previousUserSelect = document.body.style.userSelect;
+            document.body.style.userSelect = 'none';
+
+            const onPointerMove = (moveEvent: PointerEvent) => {
+                moveEvent.preventDefault();
+                setWindowRect(
+                    clampWindowRect({
+                        ...startRect,
+                        x: startRect.x + moveEvent.clientX - startX,
+                        y: startRect.y + moveEvent.clientY - startY,
+                    }),
+                );
+            };
+
+            const stopDragging = () => {
+                setIsDragging(false);
+                document.body.style.userSelect = previousUserSelect;
+                window.removeEventListener('pointermove', onPointerMove);
+                window.removeEventListener('pointerup', stopDragging);
+                window.removeEventListener('pointercancel', stopDragging);
+                dragCleanupRef.current = null;
+            };
+
+            dragCleanupRef.current = stopDragging;
+            window.addEventListener('pointermove', onPointerMove);
+            window.addEventListener('pointerup', stopDragging);
+            window.addEventListener('pointercancel', stopDragging);
         },
         [windowRect],
     );
-
-    const handleHeaderPointerMove = useCallback(
-        (event: React.PointerEvent<HTMLDivElement>) => {
-            const active = dragRef.current;
-            if (!active || active.pointerId !== event.pointerId) return;
-            event.preventDefault();
-            setWindowRect(
-                clampWindowRect({
-                    ...active.startRect,
-                    x: active.startRect.x + event.clientX - active.startPointer.x,
-                    y: active.startRect.y + event.clientY - active.startPointer.y,
-                }),
-            );
-        },
-        [],
-    );
-
-    const stopDragging = useCallback((event?: React.PointerEvent<HTMLDivElement>) => {
-        if (event && dragRef.current?.pointerId === event.pointerId && event.currentTarget.hasPointerCapture(event.pointerId)) {
-            event.currentTarget.releasePointerCapture(event.pointerId);
-        }
-        dragRef.current = null;
-        setIsDragging(false);
-    }, []);
 
     const handleResizePointerDown = useCallback(
         (handle: ResizeHandle) => (event: React.PointerEvent<HTMLDivElement>) => {
@@ -1614,9 +1795,8 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
             const merged = new Set(selectedIds);
             for (let p = 1; p <= totalPages; p++) {
                 const res = await candidateService.getCandidates({
-                    best_match_job: jid,
+                    ...bestMatchListParams,
                     page: p,
-                    ordering,
                 });
                 const { rows } = parseListResponse(res);
                 for (const c of rows) {
@@ -1633,7 +1813,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         } finally {
             setSelectingAllMatches(false);
         }
-    }, [job?.id, ordering, totalCount, selectedIds]);
+    }, [bestMatchListParams, job?.id, totalCount, selectedIds]);
 
     const clearSelection = useCallback(() => {
         setSelectedIds(new Set());
@@ -1687,6 +1867,47 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         }
     }, [isDownloadingResumes, selectedIds]);
 
+    const openShortlistReport = useCallback(async () => {
+        if (!job || totalCount === 0 || openingShortlistReport) return;
+
+        setOpeningShortlistReport(true);
+        try {
+            const { candidates: reportCandidates, selectionMode } = await resolveShortlistReportCandidates({
+                selectedIds,
+                visibleCandidates: candidates,
+                totalCount,
+                listParams: bestMatchListParams,
+                pageSize: PAGE_SIZE,
+            });
+            if (reportCandidates.length === 0) {
+                toast.error('No candidates available for report.');
+                return;
+            }
+            const displayJob = jobDetailQuery.data ?? job;
+            const model = buildShortlistStatusReportModel({
+                job: displayJob,
+                candidates: reportCandidates,
+                selectionMode,
+                selectedCount: selectionMode === 'selected' ? selectedIds.size : null,
+            });
+            setShortlistReportModel(model);
+            setShowShortlistReport(true);
+        } catch (err) {
+            toast.error(getApiError(err) || 'Could not generate shortlist report.');
+        } finally {
+            setOpeningShortlistReport(false);
+        }
+    }, [
+        bestMatchListParams,
+        candidates,
+        job,
+        jobDetailQuery.data,
+        jobIdNum,
+        openingShortlistReport,
+        selectedIds,
+        totalCount,
+    ]);
+
     const openSendChannel = useCallback(
         async (channel: 'Email' | 'WhatsApp') => {
             if (channel === 'WhatsApp') {
@@ -1697,13 +1918,14 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
 
             setOpeningBulkEmail(true);
             try {
-                const selectedCandidates = await resolveSelectedCandidatesForJob(
-                    jobIdNum,
+                const selectedCandidates = await resolveSelectedCandidatesForList(
                     selectedIds,
                     candidates,
                     totalCount,
-                    ordering,
-                    PAGE_SIZE,
+                    bestMatchListParams,
+                    {
+                        pageSize: PAGE_SIZE,
+                    },
                 );
                 const jobContext = buildJobContextFromJob(jobDetailQuery.data ?? job);
                 const launch = createLaunchConfig(
@@ -1719,7 +1941,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                 setOpeningBulkEmail(false);
             }
         },
-        [candidates, job, jobDetailQuery.data, jobIdNum, ordering, selectedIds, totalCount],
+        [bestMatchListParams, candidates, job, jobDetailQuery.data, jobIdNum, ordering, selectedIds, totalCount],
     );
 
     if (!open || !job) return null;
@@ -1829,9 +2051,6 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                         isDragging ? 'cursor-grabbing' : 'cursor-grab'
                     }`}
                     onPointerDown={handleHeaderPointerDown}
-                    onPointerMove={handleHeaderPointerMove}
-                    onPointerUp={stopDragging}
-                    onPointerCancel={stopDragging}
                 >
                     <div className="min-w-0 flex-1">
                         <h2 id="best-matches-title" className="text-base font-semibold text-gray-900">
@@ -1928,6 +2147,33 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                 ))}
 
                 <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                    <CandidatesListFilterToolbar
+                        compact
+                        filterPanelLayout="popover"
+                        boundaryRef={modalRef}
+                        repositionKey={`${windowRect.x}-${windowRect.y}-${windowRect.width}-${windowRect.height}`}
+                        panelId="short-listed-filter-panel"
+                        showFilterButton={false}
+                        textDraft={textDraft}
+                        setTextDraft={setTextDraft}
+                        rangeFilters={rangeFilters}
+                        updateRange={updateRange}
+                        statusFilter={statusFilter}
+                        onStatusChange={setStatusFilter}
+                        filtersPanelOpen={filtersPanelOpen}
+                        setFiltersPanelOpen={setFiltersPanelOpen}
+                        filterChips={modalFilterChips}
+                        activeFilterCount={modalActiveFilterCount}
+                        removeFilterChip={modalRemoveFilterChip}
+                        clearAllFilters={modalClearAllFilters}
+                        applyPanelFilters={applyPanelFilters}
+                        snapshotPanelFilters={snapshotPanelFilters}
+                        emptyPanelDraft={emptyPanelDraft}
+                        rangeStart={showingFrom}
+                        rangeEnd={showingTo}
+                        totalCount={totalCount}
+                        className="min-h-0 flex-1"
+                    >
                     {error && (
                         <div className="mx-3 mb-2 shrink-0 rounded-lg border border-red-100 bg-red-50 px-3 py-1.5 text-xs text-red-700 sm:mx-4">
                             {error}
@@ -1988,21 +2234,27 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                             </Button>
                                         </>
                                     )}
-                                    <InstantHoverTooltip content="Coming soon">
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="sm"
-                                            className="h-7 gap-1.5 text-xs font-semibold text-gray-900 hover:text-gray-900"
-                                            aria-label="Report (coming soon)"
-                                            onClick={() => {
-                                                // TODO: Implement candidate/job report generation.
-                                            }}
-                                        >
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        disabled={
+                                            loading ||
+                                            selectingAllMatches ||
+                                            isDownloadingResumes ||
+                                            openingShortlistReport
+                                        }
+                                        className="h-7 gap-1.5 text-xs font-semibold text-gray-900 hover:text-gray-900"
+                                        aria-label="Open shortlist status report"
+                                        onClick={() => void openShortlistReport()}
+                                    >
+                                        {openingShortlistReport ? (
+                                            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                                        ) : (
                                             <BarChart2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                                            Report
-                                        </Button>
-                                    </InstantHoverTooltip>
+                                        )}
+                                        Report
+                                    </Button>
                                     <Button
                                         type="button"
                                         variant="outline"
@@ -2071,9 +2323,20 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                         />
                                     </th>
                                     <th className={BEST_MATCH_TH}><PlainHeaderLabel label="Name" /></th>
-                                    <th className={BEST_MATCH_TH}><PlainHeaderLabel label="Email" /></th>
                                     <th className={BEST_MATCH_TH}><PlainHeaderLabel label="Phone" /></th>
-                                    <th className={BEST_MATCH_TH}><PlainHeaderLabel label="Status" /></th>
+                                    <th className={BEST_MATCH_TH}>
+                                        <ColumnFilterPopover
+                                            title="Status"
+                                            options={SHORTLIST_STATUS_COLUMN_FILTER_OPTIONS}
+                                            selectedValues={statusFilters}
+                                            onChange={handleStatusFiltersChange}
+                                            multiSelect
+                                            searchable
+                                            align="center"
+                                            panelId="short-listed-status-filter"
+                                            searchPlaceholder="Search status…"
+                                        />
+                                    </th>
                                     <th className={cn(BEST_MATCH_TH, 'normal-case')}>
                                         <PlainHeaderLabel label="Candidate coordinator" />
                                     </th>
@@ -2116,6 +2379,9 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                         </span>
                                     </th>
                                     <th className={BEST_MATCH_TH}><PlainHeaderLabel label="Resume" /></th>
+                                    <th className={cn(BEST_MATCH_TH, 'normal-case')}>
+                                        <SortHeader label="Updated" sortKey="updated_at" sort={sort} onSort={toggleSort} align="center" />
+                                    </th>
                                     <th className={BEST_MATCH_TH}><PlainHeaderLabel label="Actions" /></th>
                                 </tr>
                             </thead>
@@ -2194,58 +2460,65 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                     'group-hover:bg-purple-50',
                                                     isAnyInlineEditing && 'bg-purple-50',
                                                 )}
-                                                title={c.full_name || ''}
-                                                onDoubleClick={(e) => {
-                                                    e.stopPropagation();
-                                                    startInlineEdit(c, 'full_name');
-                                                }}
-                                            >
-                                                {isInlineEditingCell(c, 'full_name') && inlineDraft ? (
-                                                    <div className="min-w-0 max-w-full space-y-1" onClick={(e) => e.stopPropagation()}>
-                                                        <input
-                                                            type="text"
-                                                            value={inlineDraft.full_name}
-                                                            onChange={(e) => updateInlineDraft('full_name', e.target.value)}
-                                                            onKeyDown={(e) => void handleInlineKeyDown(e, c)}
-                                                            className={BEST_MATCH_INLINE_INPUT}
-                                                            placeholder="Full name"
-                                                        />
-                                                        {renderInlineEditControls(c, 'full_name')}
-                                                    </div>
-                                                ) : (
-                                                    <Link
-                                                        href={`/candidates/${String(c.id)}/contact`}
-                                                        className="block truncate text-purple-700 hover:underline"
-                                                        onClick={(e) => e.stopPropagation()}
-                                                    >
-                                                        {c.full_name || '—'}
-                                                    </Link>
-                                                )}
-                                            </td>
-                                            <td
-                                                className={cn(BEST_MATCH_TD_EMAIL, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
-                                                title={c.primary_email}
-                                                onDoubleClick={(e) => {
-                                                    e.stopPropagation();
-                                                    startInlineEdit(c, 'primary_email');
-                                                }}
                                                 onClick={(e) => e.stopPropagation()}
                                             >
-                                                {isInlineEditingCell(c, 'primary_email') && inlineDraft ? (
-                                                    <div className="min-w-0 max-w-full space-y-1" onClick={(e) => e.stopPropagation()}>
-                                                        <input
-                                                            type="email"
-                                                            value={inlineDraft.primary_email}
-                                                            onChange={(e) => updateInlineDraft('primary_email', e.target.value)}
-                                                            onKeyDown={(e) => void handleInlineKeyDown(e, c)}
-                                                            className={BEST_MATCH_INLINE_INPUT}
-                                                            placeholder="Email"
-                                                        />
-                                                        {renderInlineEditControls(c, 'primary_email')}
+                                                <div className="flex min-w-0 flex-col gap-0.5">
+                                                    <div
+                                                        title={c.full_name || ''}
+                                                        onDoubleClick={(e) => {
+                                                            e.stopPropagation();
+                                                            startInlineEdit(c, 'full_name');
+                                                        }}
+                                                    >
+                                                        {isInlineEditingCell(c, 'full_name') && inlineDraft ? (
+                                                            <div className="min-w-0 max-w-full space-y-1" onClick={(e) => e.stopPropagation()}>
+                                                                <input
+                                                                    type="text"
+                                                                    value={inlineDraft.full_name}
+                                                                    onChange={(e) => updateInlineDraft('full_name', e.target.value)}
+                                                                    onKeyDown={(e) => void handleInlineKeyDown(e, c)}
+                                                                    className={BEST_MATCH_INLINE_INPUT}
+                                                                    placeholder="Full name"
+                                                                />
+                                                                {renderInlineEditControls(c, 'full_name')}
+                                                            </div>
+                                                        ) : (
+                                                            <Link
+                                                                href={`/candidates/${String(c.id)}/contact`}
+                                                                className={cn(BEST_MATCH_TD_NAME_LINE, 'text-purple-700 hover:underline')}
+                                                                onClick={(e) => e.stopPropagation()}
+                                                            >
+                                                                {c.full_name || '—'}
+                                                            </Link>
+                                                        )}
                                                     </div>
-                                                ) : (
-                                                    <TextOverflowTooltip text={c.primary_email || ''} />
-                                                )}
+                                                    <div
+                                                        title={c.primary_email || ''}
+                                                        onDoubleClick={(e) => {
+                                                            e.stopPropagation();
+                                                            startInlineEdit(c, 'primary_email');
+                                                        }}
+                                                    >
+                                                        {isInlineEditingCell(c, 'primary_email') && inlineDraft ? (
+                                                            <div className="min-w-0 max-w-full space-y-1" onClick={(e) => e.stopPropagation()}>
+                                                                <input
+                                                                    type="email"
+                                                                    value={inlineDraft.primary_email}
+                                                                    onChange={(e) => updateInlineDraft('primary_email', e.target.value)}
+                                                                    onKeyDown={(e) => void handleInlineKeyDown(e, c)}
+                                                                    className={BEST_MATCH_INLINE_INPUT}
+                                                                    placeholder="Email"
+                                                                />
+                                                                {renderInlineEditControls(c, 'primary_email')}
+                                                            </div>
+                                                        ) : (
+                                                            <TextOverflowTooltip
+                                                                text={c.primary_email || ''}
+                                                                className={BEST_MATCH_TD_EMAIL_LINE}
+                                                            />
+                                                        )}
+                                                    </div>
+                                                </div>
                                             </td>
                                             <td
                                                 className={cn(BEST_MATCH_TD_PHONE, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
@@ -2277,14 +2550,23 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                     candidateId={c.id}
                                                     status={c.status || 'new'}
                                                     shortlistJobId={jobIdNum}
+                                                    excludeStatusValues={SHORTLIST_EXCLUDED_CANDIDATE_STATUS_VALUES}
                                                     className="w-full min-w-0 [&>button]:h-10 [&>button]:px-2 [&>button]:text-[13px] [&_span]:text-[13px]"
                                                 />
                                             </td>
                                             <td
                                                 className={cn(BEST_MATCH_TD_TRUNC, 'group-hover:bg-purple-50')}
-                                                title={getJobOwnerDisplay(c.candidate_coordinator).compactLabel}
+                                                onClick={(e) => e.stopPropagation()}
                                             >
-                                                <TextOverflowTooltip text={getJobOwnerDisplay(c.candidate_coordinator).compactLabel || ''} />
+                                                <CandidateJobCoordinatorSelect
+                                                    candidateId={c.id}
+                                                    jobId={jobIdNum}
+                                                    coordinator={c.candidate_coordinator ?? null}
+                                                    coordinatorOptions={coordinatorOptions}
+                                                    coordinatorsLoading={coordinatorsLoading}
+                                                    disabled={loading || selectingAllMatches}
+                                                    onUpdated={handleCoordinatorUpdated}
+                                                />
                                             </td>
                                             <td
                                                 className={cn(BEST_MATCH_TD_NUMERIC, 'group-hover:bg-purple-50')}
@@ -2532,6 +2814,12 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                     <FileText className="h-4 w-4" aria-hidden />
                                                 </DocumentOpenButton>
                                             </td>
+                                            <td
+                                                className={cn(BEST_MATCH_TD_TRUNC, 'text-center group-hover:bg-purple-50')}
+                                                title={formatUpdatedAt(c.updated_at)}
+                                            >
+                                                {formatUpdatedAt(c.updated_at)}
+                                            </td>
                                             <td className={cn(BEST_MATCH_TD_ACTIONS, 'group-hover:bg-purple-50')} onClick={(e) => e.stopPropagation()}>
                                                 {nid !== null ? (
                                                     <InstantHoverTooltip content="Remove from shortlist">
@@ -2644,6 +2932,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                         </table>
                         </div>
                     )}
+                    </CandidatesListFilterToolbar>
                 </div>
 
                 <FormActionFooter
@@ -2675,6 +2964,14 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                     }
                 }}
                 launch={bulkEmailLaunch}
+            />
+            <ShortlistStatusReportModal
+                open={showShortlistReport}
+                model={shortlistReportModel}
+                onClose={() => {
+                    setShowShortlistReport(false);
+                    window.setTimeout(() => setShortlistReportModel(null), 180);
+                }}
             />
         </div>
     );

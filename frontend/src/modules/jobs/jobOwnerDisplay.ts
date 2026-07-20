@@ -45,3 +45,11 @@ export function formatOwnerOptionLabel(owner: JobOwner): string {
     if (name && email) return `${name} (${email})`;
     return name || email || `User #${owner.id}`;
 }
+
+export function sortCoordinatorsAlphabetically(coordinators: JobOwner[]): JobOwner[] {
+    return [...coordinators].sort((a, b) =>
+        formatOwnerOptionLabel(a).localeCompare(formatOwnerOptionLabel(b), undefined, {
+            sensitivity: 'base',
+        }),
+    );
+}

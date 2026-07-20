@@ -13,7 +13,7 @@ from apps.email_sync.serializers.conversation_thread_serializer import (
     ThreadMessageSerializer,
 )
 from apps.email_sync.serializers.send_email_serializer import ReplyThreadSerializer
-from apps.email_sync.services.outlook_mail_sender import OutlookMailSender
+from apps.email_sync.config import EmailConfigurationError, EmailProviderFactory, email_not_configured_response
 from core.mixins import SuccessResponseEnvelopeMixin
 from core.pagination.cursor import clamp_limit
 
@@ -77,8 +77,8 @@ class ConversationThreadViewSet(SuccessResponseEnvelopeMixin, viewsets.GenericVi
         ser = ReplyThreadSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         try:
-            mailer = OutlookMailSender(user=request.user)
-            log = mailer.reply_to_thread(
+            sender = EmailProviderFactory.get_sender(user=request.user)
+            log = sender.reply_to_thread(
                 thread=thread,
                 candidate=candidate,
                 body_html=ser.validated_data.get("body_html", ""),
@@ -86,6 +86,8 @@ class ConversationThreadViewSet(SuccessResponseEnvelopeMixin, viewsets.GenericVi
                 reply_all=ser.validated_data.get("reply_all", False),
                 cc_addresses=ser.validated_data.get("cc") or [],
             )
+        except EmailConfigurationError as exc:
+            return email_not_configured_response(missing_settings=exc.missing_settings)
         except Exception as exc:
             return Response(
                 {

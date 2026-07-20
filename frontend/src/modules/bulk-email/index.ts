@@ -13,5 +13,8 @@ export {
     createLaunchConfig,
     recipientInputsFromCandidates,
     recipientsFromInputs,
-    resolveSelectedCandidatesForJob,
 } from '@/modules/bulk-email/utils/recipients';
+export {
+    fetchAllCandidatesForList,
+    resolveSelectedCandidatesForList,
+} from '@/modules/candidates/utils/candidateListResolution';

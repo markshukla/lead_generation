@@ -51,19 +51,15 @@ class OutlookClientCredentialsAuth:
         self.scope = scope or OUTLOOK_APP_SCOPE
 
     def _validate_config(self) -> None:
-        missing = []
-        if not self.client_id:
-            missing.append("AZURE_CLIENT_ID")
-        if not self.client_secret:
-            missing.append("AZURE_CLIENT_SECRET")
-        if not self.authority:
-            missing.append("AZURE_TENANT_ID")
-        if not getattr(settings, "OUTLOOK_MAILBOX", None):
-            missing.append("OUTLOOK_MAILBOX")
-        if missing:
+        from apps.email_sync.config.email_provider import EmailConfigurationError
+        from apps.email_sync.config.outlook_graph_config import OutlookGraphEmailConfig
+
+        try:
+            OutlookGraphEmailConfig.ensure_configured()
+        except EmailConfigurationError as exc:
             raise OutlookAuthenticationError(
-                f"{OUTLOOK_AUTH_CONFIG_MESSAGE} Missing: {', '.join(missing)}."
-            )
+                f"{OUTLOOK_AUTH_CONFIG_MESSAGE} Missing: {', '.join(exc.missing_settings)}."
+            ) from exc
 
     def _build_app(self) -> msal.ConfidentialClientApplication:
         return msal.ConfidentialClientApplication(

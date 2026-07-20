@@ -96,6 +96,11 @@ def combined_best_match_queryset(
         withdrawn = withdrawn_candidate_ids_for_job(job_id=job.pk)
         if withdrawn:
             qs = qs.exclude(pk__in=withdrawn)
+        if query_params_after_ordering is not None:
+            user_filters = query_params_after_ordering.copy()
+            for key in ("best_match_job", "ordering", "page", "page_size", "designation_fuzzy"):
+                user_filters.pop(key, None)
+            qs = candidate_selectors.apply_candidate_filters(qs, user_filters)
         return qs
 
     if query_params_after_ordering is not None:
@@ -112,4 +117,19 @@ def combined_best_match_queryset(
     withdrawn = withdrawn_candidate_ids_for_job(job_id=job.pk)
     if withdrawn:
         combined = combined.exclude(pk__in=withdrawn)
+
+    if query_params_after_ordering is not None:
+        user_filters = query_params_after_ordering.copy()
+        for key in (
+            "best_match_job",
+            "ordering",
+            "page",
+            "page_size",
+            "designation_fuzzy",
+        ):
+            user_filters.pop(key, None)
+        for key in rule_blob:
+            user_filters.pop(key, None)
+        combined = candidate_selectors.apply_candidate_filters(combined, user_filters)
+
     return combined

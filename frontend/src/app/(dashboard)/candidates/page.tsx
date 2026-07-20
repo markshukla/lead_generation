@@ -3,28 +3,17 @@
 import { useState, useEffect, Suspense, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
-    Search, Filter, Download, Eye, FileEdit, Trash2, Mail, Check,
+    Search, Download, Eye, FileEdit, Trash2, Mail, Check,
     X, Plus, Loader2, Upload, FileText, ScrollText
 } from 'lucide-react';
 import {
     candidateService,
     Candidate,
     CreateCandidatePayload,
-    type CandidateListQueryParams,
 } from '@/modules/candidates/services/candidateService';
-import {
-    CandidatesFilterFacets,
-    type CandidateTextFilters,
-    type CandidateRangeFilters,
-} from '@/modules/candidates/components/CandidatesFilterFacets';
+import { CandidatesListFilterToolbar } from '@/modules/candidates/components/CandidatesListFilterToolbar';
+import { useCandidateListFilters } from '@/modules/candidates/hooks/useCandidateListFilters';
 
-const TEXT_CHIP_LABELS: Record<keyof CandidateTextFilters, string> = {
-    search: 'Search',
-    full_name: 'Name',
-    designation: 'Designation',
-    skill: 'Skill',
-    notice_period: 'Notice',
-};
 import { ContactCandidatePanel, type ContactPanelTab } from '@/modules/candidates/components/ContactCandidatePanel';
 import { TextOverflowTooltip } from '@/components/ui/TextOverflowTooltip';
 import { extractValidationFieldErrors, getApiError } from '@/lib/apiUtils';
@@ -120,20 +109,6 @@ function formatTableCtc(value: number | undefined | null): string {
     return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(Number(value));
 }
 
-function formatFilterChipDate(iso: string): string {
-    const d = iso.trim().slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return iso.trim() || '—';
-    try {
-        return new Date(`${d}T12:00:00`).toLocaleDateString(undefined, {
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-        });
-    } catch {
-        return d;
-    }
-}
-
 function formatExpectedJoiningCell(raw: string | null | undefined): string {
     if (raw == null || raw === '') return '';
     const d = String(raw).slice(0, 10);
@@ -148,7 +123,6 @@ function formatExpectedJoiningCell(raw: string | null | undefined): string {
         return d;
     }
 }
-
 
 type InlineCandidateDraft = {
     full_name: string;
@@ -217,64 +191,28 @@ function buildInlineCandidateDraft(candidate: Candidate): InlineCandidateDraft {
     };
 }
 
-// ─── Main Page ────────────────────────────────────────────────────────────────
-function statusFilterToParam(statusFilter: string): string | undefined {
-    if (!statusFilter || statusFilter === 'All Status') return undefined;
-    return statusFilter.toLowerCase().replace(/\s+/g, '_');
-}
-
-function buildCandidateApiParams(
-    text: CandidateTextFilters,
-    range: CandidateRangeFilters,
-    statusFilter: string,
-    page: number,
-): CandidateListQueryParams {
-    const p: CandidateListQueryParams = { page };
-    const t = (s: string) => s.trim();
-    if (t(text.search)) p.search = t(text.search);
-    if (t(text.full_name)) p.full_name = t(text.full_name);
-    if (t(text.designation)) p.designation = t(text.designation);
-    if (t(text.skill)) p.skill = t(text.skill);
-    if (t(text.notice_period)) p.notice_period = t(text.notice_period);
-    if (t(range.years_exp_min)) p.years_exp_min = t(range.years_exp_min);
-    if (t(range.years_exp_max)) p.years_exp_max = t(range.years_exp_max);
-    if (t(range.current_ctc_min)) p.current_ctc_min = t(range.current_ctc_min);
-    if (t(range.current_ctc_max)) p.current_ctc_max = t(range.current_ctc_max);
-    if (t(range.expected_ctc_min)) p.expected_ctc_min = t(range.expected_ctc_min);
-    if (t(range.expected_ctc_max)) p.expected_ctc_max = t(range.expected_ctc_max);
-    if (t(range.expected_joining_from)) p.expected_joining_from = t(range.expected_joining_from).slice(0, 10);
-    if (t(range.expected_joining_to)) p.expected_joining_to = t(range.expected_joining_to).slice(0, 10);
-    const st = statusFilterToParam(statusFilter);
-    if (st) p.status = st;
-    return p;
-}
-
 function CandidatesPageInner() {
     const searchParams = useSearchParams();
     const router = useRouter();
     const queryClient = useQueryClient();
     const { data: resumeUploadLimits } = useResumeUploadLimits();
-    const [textDraft, setTextDraft] = useState<CandidateTextFilters>({
-        search: '',
-        full_name: '',
-        designation: '',
-        skill: '',
-        notice_period: '',
-    });
-    const [textCommitted, setTextCommitted] = useState<CandidateTextFilters>(textDraft);
-    const [rangeFilters, setRangeFilters] = useState<CandidateRangeFilters>({
-        years_exp_min: '',
-        years_exp_max: '',
-        current_ctc_min: '',
-        current_ctc_max: '',
-        expected_ctc_min: '',
-        expected_ctc_max: '',
-        expected_joining_from: '',
-        expected_joining_to: '',
-    });
-    const [filtersPanelOpen, setFiltersPanelOpen] = useState(false);
-    const [isOverlayFiltersMode, setIsOverlayFiltersMode] = useState(false);
-    const [statusFilter, setStatusFilter] = useState('All Status');
+    const [currentPage, setCurrentPage] = useState(1);
+    const PAGE_SIZE = DEFAULT_TABLE_PAGE_SIZE;
+    const {
+        textDraft,
+        setTextDraft,
+        rangeFilters,
+        updateRange,
+        statusFilter,
+        setStatusFilter,
+        filtersPanelOpen,
+        setFiltersPanelOpen,
+        filterChips,
+        activeFilterCount,
+        removeFilterChip,
+        clearAllFilters,
+        listParams,
+    } = useCandidateListFilters(currentPage, setCurrentPage);
     const [activeCandidate, setActiveCandidate] = useState<Candidate | null>(null);
     const [selectedCandidate, setSelectedCandidate] = useState<{ candidate: Candidate; initialTab: ContactPanelTab } | null>(null);
     const [showAddModal, setShowAddModal] = useState(false);
@@ -283,8 +221,6 @@ function CandidatesPageInner() {
     const [inlineEditingCell, setInlineEditingCell] = useState<{ id: string; field: InlineEditableField } | null>(null);
     const [inlineDraft, setInlineDraft] = useState<InlineCandidateDraft | null>(null);
     const [inlineSavingCellKey, setInlineSavingCellKey] = useState<string | null>(null);
-    const [currentPage, setCurrentPage] = useState(1);
-    const PAGE_SIZE = DEFAULT_TABLE_PAGE_SIZE;
     const [showBulkImport, setShowBulkImport] = useState(false);
     const [bulkFiles, setBulkFiles] = useState<File[] | null>(null);
     const [selectedCandidateIds, setSelectedCandidateIds] = useState<Set<number>>(new Set());
@@ -294,11 +230,6 @@ function CandidatesPageInner() {
     const drawerRowRef = useRef<HTMLDivElement>(null);
     const tableCardRef = useRef<HTMLDivElement>(null);
     const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
-
-    const listParams = useMemo(
-        () => buildCandidateApiParams(textCommitted, rangeFilters, statusFilter, currentPage),
-        [textCommitted, rangeFilters, statusFilter, currentPage],
-    );
 
     const {
         data: listQueryData,
@@ -426,22 +357,6 @@ function CandidatesPageInner() {
     const openWhatsAppPlaceholder = useCallback(() => {
         toast('WhatsApp send functionality will be implemented in a future release.');
     }, []);
-
-    useEffect(() => {
-        const handle = window.setTimeout(() => {
-            setTextCommitted((prev) => {
-                const same =
-                    prev.search === textDraft.search &&
-                    prev.full_name === textDraft.full_name &&
-                    prev.designation === textDraft.designation &&
-                    prev.skill === textDraft.skill &&
-                    prev.notice_period === textDraft.notice_period;
-                if (!same) setCurrentPage(1);
-                return same ? prev : textDraft;
-            });
-        }, 300);
-        return () => window.clearTimeout(handle);
-    }, [textDraft]);
 
     const openAddCandidateModal = () => {
         setEditingCandidateData(null);
@@ -631,145 +546,6 @@ function CandidatesPageInner() {
 
     const { rangeStart, rangeEnd } = getPaginationRange(currentPage, PAGE_SIZE, totalCount);
 
-    const updateRange = (patch: Partial<CandidateRangeFilters>) => {
-        setRangeFilters((prev) => ({ ...prev, ...patch }));
-        setCurrentPage(1);
-    };
-
-    const filterChips = useMemo(() => {
-        const chips: { id: string; label: string; onRemove: () => void }[] = [];
-        const trim = (s: string) => s.trim();
-        (Object.keys(TEXT_CHIP_LABELS) as (keyof CandidateTextFilters)[]).forEach((key) => {
-            const v = trim(textCommitted[key]);
-            if (!v) return;
-            const short = v.length > 40 ? `${v.slice(0, 40)}…` : v;
-            chips.push({
-                id: `text-${String(key)}`,
-                label: `${TEXT_CHIP_LABELS[key]}: ${short}`,
-                onRemove: () => {
-                    setTextDraft((d) => ({ ...d, [key]: '' }));
-                    setTextCommitted((c) => ({ ...c, [key]: '' }));
-                    setCurrentPage(1);
-                },
-            });
-        });
-
-        if (trim(rangeFilters.years_exp_min) || trim(rangeFilters.years_exp_max)) {
-            chips.push({
-                id: 'years_exp',
-                label: `Experience: ${trim(rangeFilters.years_exp_min) || '…'}–${trim(rangeFilters.years_exp_max) || '…'}`,
-                onRemove: () => {
-                    setRangeFilters((prev) => ({ ...prev, years_exp_min: '', years_exp_max: '' }));
-                    setCurrentPage(1);
-                },
-            });
-        }
-        if (trim(rangeFilters.current_ctc_min) || trim(rangeFilters.current_ctc_max)) {
-            chips.push({
-                id: 'current_ctc',
-                label: `Current CTC: ${trim(rangeFilters.current_ctc_min) || '…'}–${trim(rangeFilters.current_ctc_max) || '…'}`,
-                onRemove: () => {
-                    setRangeFilters((prev) => ({ ...prev, current_ctc_min: '', current_ctc_max: '' }));
-                    setCurrentPage(1);
-                },
-            });
-        }
-        if (trim(rangeFilters.expected_ctc_min) || trim(rangeFilters.expected_ctc_max)) {
-            chips.push({
-                id: 'expected_ctc',
-                label: `Expected CTC: ${trim(rangeFilters.expected_ctc_min) || '…'}–${trim(rangeFilters.expected_ctc_max) || '…'}`,
-                onRemove: () => {
-                    setRangeFilters((prev) => ({ ...prev, expected_ctc_min: '', expected_ctc_max: '' }));
-                    setCurrentPage(1);
-                },
-            });
-        }
-        if (trim(rangeFilters.expected_joining_from) || trim(rangeFilters.expected_joining_to)) {
-            const a = trim(rangeFilters.expected_joining_from);
-            const b = trim(rangeFilters.expected_joining_to);
-            chips.push({
-                id: 'expected_joining',
-                label: `Joining: ${a ? formatFilterChipDate(a) : '…'} – ${b ? formatFilterChipDate(b) : '…'}`,
-                onRemove: () => {
-                    setRangeFilters((prev) => ({
-                        ...prev,
-                        expected_joining_from: '',
-                        expected_joining_to: '',
-                    }));
-                    setCurrentPage(1);
-                },
-            });
-        }
-        if (statusFilter && statusFilter !== 'All Status') {
-            chips.push({
-                id: 'status',
-                label: `Status: ${statusFilter}`,
-                onRemove: () => {
-                    setStatusFilter('All Status');
-                    setCurrentPage(1);
-                },
-            });
-        }
-        return chips;
-    }, [textCommitted, rangeFilters, statusFilter]);
-
-    const activeFilterCount = filterChips.length;
-
-    const clearAllFilters = () => {
-        setTextDraft({
-            search: '',
-            full_name: '',
-            designation: '',
-            skill: '',
-            notice_period: '',
-        });
-        setTextCommitted({
-            search: '',
-            full_name: '',
-            designation: '',
-            skill: '',
-            notice_period: '',
-        });
-        setRangeFilters({
-            years_exp_min: '',
-            years_exp_max: '',
-            current_ctc_min: '',
-            current_ctc_max: '',
-            expected_ctc_min: '',
-            expected_ctc_max: '',
-            expected_joining_from: '',
-            expected_joining_to: '',
-        });
-        setStatusFilter('All Status');
-        setCurrentPage(1);
-    };
-
-    useEffect(() => {
-        if (!filtersPanelOpen) return;
-        const onKey = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') setFiltersPanelOpen(false);
-        };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
-    }, [filtersPanelOpen]);
-
-    useEffect(() => {
-        const mq = window.matchMedia('(max-width: 767px)');
-        const sync = () => setIsOverlayFiltersMode(mq.matches);
-        sync();
-        mq.addEventListener('change', sync);
-        return () => mq.removeEventListener('change', sync);
-    }, []);
-
-    useEffect(() => {
-        if (!filtersPanelOpen || !isOverlayFiltersMode) return;
-        const prev = document.body.style.overflow;
-        document.body.style.overflow = 'hidden';
-        return () => {
-            document.body.style.overflow = prev;
-        };
-    }, [filtersPanelOpen, isOverlayFiltersMode]);
-
     const BULK_FILE_ACCEPT =
         '.pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
@@ -790,12 +566,7 @@ function CandidatesPageInner() {
 
     const handleExportCsv = async () => {
         try {
-            const { page: _p, ...rest } = buildCandidateApiParams(
-                textCommitted,
-                rangeFilters,
-                statusFilter,
-                currentPage,
-            );
+            const { page: _page, ...rest } = listParams;
             const blob = await candidateService.exportCandidatesCsvBlob(rest);
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
@@ -870,136 +641,33 @@ function CandidatesPageInner() {
                     )}
                 >
                     <div className="flex min-h-0 flex-1 flex-row items-stretch overflow-hidden">
-                        {filtersPanelOpen ? (
-                            <>
-                                <div
-                                    className="fixed inset-0 z-[60] bg-black/40 md:hidden"
-                                    aria-hidden
-                                    onClick={() => setFiltersPanelOpen(false)}
-                                />
-                                <aside
-                                    id="candidates-filter-panel"
-                                    className={cn(
-                                        'flex min-h-0 flex-col border-gray-100 bg-[#FAFBFC]',
-                                        'fixed inset-y-0 left-0 z-[70] w-[min(100vw-1rem,320px)] border-r shadow-xl',
-                                        'md:relative md:inset-auto md:z-auto md:h-auto md:w-[260px] md:max-w-[min(260px,32vw)] md:shrink-0 md:shadow-none',
-                                    )}
+                        <CandidatesListFilterToolbar
+                            textDraft={textDraft}
+                            setTextDraft={setTextDraft}
+                            rangeFilters={rangeFilters}
+                            updateRange={updateRange}
+                            statusFilter={statusFilter}
+                            onStatusChange={setStatusFilter}
+                            filtersPanelOpen={filtersPanelOpen}
+                            setFiltersPanelOpen={setFiltersPanelOpen}
+                            filterChips={filterChips}
+                            activeFilterCount={activeFilterCount}
+                            removeFilterChip={removeFilterChip}
+                            clearAllFilters={clearAllFilters}
+                            rangeStart={rangeStart}
+                            rangeEnd={rangeEnd}
+                            totalCount={totalCount}
+                            extraActions={
+                                <button
+                                    type="button"
+                                    onClick={() => void handleExportCsv()}
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-[12px] font-medium text-gray-600 transition-colors hover:bg-gray-50"
                                 >
-                                    <div className="flex shrink-0 items-center justify-between border-b border-gray-100 px-3 py-2.5 sm:px-4">
-                                        <h2 className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                                            Filters
-                                        </h2>
-                                        <button
-                                            type="button"
-                                            className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100"
-                                            aria-label="Close filters"
-                                            onClick={() => setFiltersPanelOpen(false)}
-                                        >
-                                            <X className="h-4 w-4" />
-                                        </button>
-                                    </div>
-                                    <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2 sm:px-3">
-                                        <CandidatesFilterFacets
-                                            textDraft={textDraft}
-                                            setTextDraft={setTextDraft}
-                                            rangeFilters={rangeFilters}
-                                            updateRange={updateRange}
-                                            statusFilter={statusFilter}
-                                            onStatusChange={(v) => {
-                                                setStatusFilter(v);
-                                                setCurrentPage(1);
-                                            }}
-                                        />
-                                    </div>
-                                </aside>
-                            </>
-                        ) : null}
-                        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                            <div className="shrink-0 border-b border-gray-100 px-3 py-3 sm:px-4">
-                                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                                    <div className="relative min-w-0 flex-1 basis-[min(100%,12rem)] max-w-lg">
-                                        <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
-                                        <input
-                                            type="text"
-                                            placeholder="Search name, email, company, skills…"
-                                            className="h-8 w-full rounded-lg border border-gray-200 bg-gray-50 pl-8 pr-3 text-[12px] text-gray-900 placeholder:text-gray-400 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-purple-400"
-                                            value={textDraft.search}
-                                            onChange={(e) => setTextDraft((d) => ({ ...d, search: e.target.value }))}
-                                        />
-                                    </div>
-                                    <p className="hidden shrink-0 text-[12px] text-gray-500 lg:block">
-                                        Showing{' '}
-                                        <span className="font-semibold text-gray-700">
-                                            {rangeStart}
-                                            {totalCount > 0 ? `–${rangeEnd}` : ''}
-                                        </span>{' '}
-                                        of <span className="font-semibold text-gray-700">{totalCount}</span>
-                                    </p>
-                                    <div className="ml-auto flex shrink-0 items-center gap-2">
-                                        <button
-                                            type="button"
-                                            onClick={() => setFiltersPanelOpen((open) => !open)}
-                                            className={cn(
-                                                'inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors',
-                                                filtersPanelOpen
-                                                    ? 'border-purple-300 bg-purple-50 text-purple-800'
-                                                    : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50',
-                                            )}
-                                            aria-expanded={filtersPanelOpen}
-                                            aria-controls="candidates-filter-panel"
-                                            aria-haspopup={isOverlayFiltersMode ? 'dialog' : undefined}
-                                        >
-                                            <Filter className="h-3.5 w-3.5" />
-                                            Filters
-                                            {activeFilterCount > 0 ? (
-                                                <span className="min-w-[1.125rem] rounded-full bg-[#7C3AED] px-1 text-center text-[10px] font-bold leading-tight text-white">
-                                                    {activeFilterCount}
-                                                </span>
-                                            ) : null}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => void handleExportCsv()}
-                                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-[12px] font-medium text-gray-600 transition-colors hover:bg-gray-50"
-                                        >
-                                            <Download className="h-3.5 w-3.5" />
-                                            Export
-                                        </button>
-                                    </div>
-                                </div>
-                                {filterChips.length > 0 ? (
-                                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-dashed border-gray-100 pt-3">
-                                        <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">
-                                            Applied
-                                        </span>
-                                        {filterChips.map((chip) => (
-                                            <span
-                                                key={chip.id}
-                                                className="inline-flex max-w-full items-center gap-1 rounded-full border border-purple-200 bg-purple-50 pl-2.5 pr-1 py-0.5 text-[11px] font-medium text-purple-900"
-                                            >
-                                                <span className="min-w-0 truncate">{chip.label}</span>
-                                                <button
-                                                    type="button"
-                                                    className="shrink-0 rounded-full p-0.5 text-purple-600 hover:bg-purple-100"
-                                                    title={`Remove ${chip.label}`}
-                                                    aria-label={`Remove filter ${chip.label}`}
-                                                    onClick={() => chip.onRemove()}
-                                                >
-                                                    <X className="h-3 w-3" />
-                                                </button>
-                                            </span>
-                                        ))}
-                                        <button
-                                            type="button"
-                                            onClick={clearAllFilters}
-                                            className="text-[11px] font-semibold text-purple-600 hover:underline"
-                                        >
-                                            Clear all
-                                        </button>
-                                    </div>
-                                ) : null}
-                            </div>
-
+                                    <Download className="h-3.5 w-3.5" />
+                                    Export
+                                </button>
+                            }
+                        >
                     {selectedCount > 0 ? (
                         <div className="mx-4 mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-purple-100 bg-purple-50 px-3 py-2">
                             <span className="text-sm font-semibold text-purple-800">
@@ -1685,7 +1353,7 @@ function CandidatesPageInner() {
                         isLoading={isLoading}
                         isFetching={isFetching}
                     />
-                    </div>
+                        </CandidatesListFilterToolbar>
                     </div>
                 </div>
 

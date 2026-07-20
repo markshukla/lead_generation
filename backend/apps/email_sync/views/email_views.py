@@ -12,6 +12,7 @@ from drf_spectacular.utils import extend_schema_view
 from apps.email_sync.models import EmailLog, LinkedInRawData
 from apps.email_sync import selectors as email_selectors
 from apps.email_sync.channels.outlook_channel import OutlookChannel
+from apps.email_sync.config import EmailProviderFactory, email_not_configured_response
 from apps.email_sync.channels.gmail_channel import GmailChannel
 from apps.email_sync.services.sync_result import SyncResult
 from apps.email_sync.serializers import (
@@ -69,6 +70,9 @@ class EmailLogViewSet(
 
     def _run_outlook_sync(self, request, direction, folder: str):
         """Outlook delta sync — mode/page limits from .env only (see sync_options)."""
+        if not EmailProviderFactory.is_available():
+            return email_not_configured_response(missing_settings=EmailProviderFactory.missing_settings())
+
         mode, mode_error = get_outlook_sync_mode()
         if mode_error:
             return Response(

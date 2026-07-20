@@ -316,3 +316,410 @@ class OutlookAttachmentEnrichmentTests(TestCase):
         no_att = EmailLog.objects.get(message_id="graph-msg-no-att")
         self.assertEqual(no_att.attachments, [])
         self.service.client.list_message_attachments.assert_called_once_with("graph-msg-1")
+
+
+class BulkEmailApiTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from unittest.mock import patch
+
+        from apps.candidates.models import Candidate
+
+        self.User = get_user_model()
+        self.user = self.User.objects.create_user(email="bulk-email@example.com", password="x")
+        self.other = self.User.objects.create_user(email="other-bulk@example.com", password="x")
+        self.candidate_ready = Candidate.objects.create(
+            user=self.user,
+            full_name="Ready Candidate",
+            primary_email="ready@example.com",
+        )
+        self.candidate_missing = Candidate.objects.create(
+            user=self.user,
+            full_name="Missing Email",
+            primary_email="",
+        )
+        self.foreign_candidate = Candidate.objects.create(
+            user=self.other,
+            full_name="Foreign",
+            primary_email="foreign@example.com",
+        )
+        self.send_patcher = patch(
+            "apps.email_sync.services.outlook_mail_sender.OutlookMailSender.send_new_to_candidate",
+            side_effect=self._fake_send,
+        )
+        self.mock_send = self.send_patcher.start()
+
+    def tearDown(self):
+        self.send_patcher.stop()
+
+    def _fake_send(self, **kwargs):
+        from core.enums import EmailProviderChoice, DirectionChoice
+
+        candidate = kwargs["candidate"]
+        return EmailLog.objects.create(
+            user=self.user,
+            candidate=candidate,
+            provider=EmailProviderChoice.OUTLOOK,
+            message_id=f"bulk-test-{candidate.pk}",
+            sender="shared@example.com",
+            recipient=kwargs.get("to_addresses", ["x@y.com"])[0],
+            subject=kwargs.get("subject", "Subject"),
+            body_text=kwargs.get("body_html", ""),
+            sent_at=timezone.now(),
+            mailbox="shared@example.com",
+            direction=DirectionChoice.OUTBOUND,
+        )
+
+    def _payload(self, **overrides):
+        base = {
+            "subject": "Hello {{candidate_name}}",
+            "body_html": "<p>Hi {{candidate_name}}</p>",
+            "merge_mode": "selected_coordinator",
+            "merge_coordinator_id": self.user.pk,
+            "attachment_types": [],
+            "request_key": "req-1",
+            "recipients": [
+                {"candidate_id": self.candidate_ready.pk, "coordinator_id": None},
+                {"candidate_id": self.candidate_missing.pk, "coordinator_id": None},
+            ],
+        }
+        base.update(overrides)
+        return base
+
+    def test_create_batch_skips_missing_email_and_sends_ready(self):
+        from rest_framework.test import APIClient
+
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+        response = client.post("/emails/bulk-email/send/", self._payload(), format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        batch_id = response.data["data"]["batch_id"]
+        from apps.email_sync.services.bulk_email_batch_processor import BulkEmailBatchProcessor
+
+        BulkEmailBatchProcessor(user=self.user).process(batch_id=batch_id, limit=10)
+        detail = client.get(f"/emails/bulk-email/batches/{batch_id}/")
+        self.assertEqual(detail.status_code, 200)
+        data = detail.data["data"]
+        self.assertEqual(data["sent_count"], 1)
+        self.assertEqual(data["skipped_count"], 1)
+        self.assertEqual(data["status"], "partial")
+        self.mock_send.assert_called_once()
+
+    def test_request_key_is_idempotent(self):
+        from rest_framework.test import APIClient
+
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+        payload = self._payload(request_key="same-key", recipients=[{"candidate_id": self.candidate_ready.pk}])
+        first = client.post("/emails/bulk-email/send/", payload, format="json")
+        second = client.post("/emails/bulk-email/send/", payload, format="json")
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(second.status_code, 201)
+        self.assertEqual(first.data["data"]["batch_id"], second.data["data"]["batch_id"])
+
+    def test_foreign_candidate_rejected(self):
+        from rest_framework.test import APIClient
+
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+        response = client.post(
+            "/emails/bulk-email/send/",
+            self._payload(recipients=[{"candidate_id": self.foreign_candidate.pk}]),
+            format="json",
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_merge_service_replaces_tags(self):
+        from apps.email_sync.services.bulk_email_merge_service import apply_merge_tags, build_merge_context
+
+        context = build_merge_context(candidate=self.candidate_ready, job=None, coordinator=None)
+        merged = apply_merge_tags("Hi {{candidate_name}} from {{recruiter_name}}", context)
+        self.assertIn("Ready Candidate", merged)
+        self.assertIn("Recruitment Team", merged)
+
+    def test_config_endpoint_returns_sender_email(self):
+        from rest_framework.test import APIClient
+
+        with self.settings(OUTLOOK_MAILBOX="info@tech-beam.com"):
+            client = APIClient()
+            client.force_authenticate(user=self.user)
+            response = client.get("/emails/bulk-email/config/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["data"]["sender_email"], "info@tech-beam.com")
+
+
+class BulkEmailRegressionTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from unittest.mock import patch
+        from phonenumber_field.phonenumber import PhoneNumber
+
+        from apps.candidates.models import Candidate
+        from apps.email_sync.services.bulk_email_batch_service import BulkEmailBatchService
+
+        self.User = get_user_model()
+        self.user = self.User.objects.create_user(email="bulk-regression@example.com", password="x")
+        self.candidate_with_phone = Candidate.objects.create(
+            user=self.user,
+            full_name="Phone Candidate",
+            primary_email="phone.candidate@example.com",
+            phone=PhoneNumber.from_string("+919876543210", region="IN"),
+        )
+        self.candidate_fail = Candidate.objects.create(
+            user=self.user,
+            full_name="Fail Candidate",
+            primary_email="fail.candidate@example.com",
+        )
+        self.candidate_ok = Candidate.objects.create(
+            user=self.user,
+            full_name="Ok Candidate",
+            primary_email="ok.candidate@example.com",
+        )
+        self.send_patcher = patch(
+            "apps.email_sync.services.outlook_mail_sender.OutlookMailSender.send_new_to_candidate",
+            side_effect=self._fake_send,
+        )
+        self.mock_send = self.send_patcher.start()
+        self.BatchService = BulkEmailBatchService
+
+    def tearDown(self):
+        self.send_patcher.stop()
+
+    def _fake_send(self, **kwargs):
+        from core.enums import EmailProviderChoice, DirectionChoice
+
+        candidate = kwargs["candidate"]
+        if candidate.primary_email == "fail.candidate@example.com":
+            raise RuntimeError("Simulated Graph failure")
+        return EmailLog.objects.create(
+            user=self.user,
+            candidate=candidate,
+            provider=EmailProviderChoice.OUTLOOK,
+            message_id=f"bulk-regression-{candidate.pk}-{timezone.now().timestamp()}",
+            sender="info@tech-beam.com",
+            recipient=kwargs.get("to_addresses", ["x@y.com"])[0],
+            subject=kwargs.get("subject", "Subject"),
+            body_text=kwargs.get("body_html", ""),
+            sent_at=timezone.now(),
+            mailbox="info@tech-beam.com",
+            direction=DirectionChoice.OUTBOUND,
+        )
+
+    def test_merge_context_handles_phone_number_field(self):
+        from apps.email_sync.services.bulk_email_merge_service import build_merge_context
+
+        context = build_merge_context(
+            candidate=self.candidate_with_phone,
+            job=None,
+            coordinator=None,
+        )
+        self.assertEqual(context["candidate_phone"], "+919876543210")
+        self.assertEqual(context["candidate_name"], "Phone Candidate")
+
+    def test_worker_continues_after_one_failed_recipient(self):
+        from apps.email_sync.services.bulk_email_batch_processor import BulkEmailBatchProcessor
+
+        batch = self.BatchService.create_batch(
+            user=self.user,
+            subject="Hello {{candidate_name}}",
+            body_html="<p>Hi {{candidate_name}}</p>",
+            merge_mode="selected_coordinator",
+            merge_coordinator_id=self.user.pk,
+            attachment_types=[],
+            request_key="regression-partial",
+            recipients=[
+                {"candidate_id": self.candidate_fail.pk},
+                {"candidate_id": self.candidate_ok.pk},
+            ],
+        )
+        BulkEmailBatchProcessor(user=self.user).process(batch_id=batch.pk, limit=10)
+        batch.refresh_from_db()
+        rows = list(batch.recipients.order_by("id"))
+        self.assertEqual(batch.status, "partial")
+        self.assertEqual(batch.sent_count, 1)
+        self.assertEqual(batch.failed_count, 1)
+        self.assertEqual(rows[0].status, "failed")
+        self.assertEqual(rows[0].error_code, "UNKNOWN_ERROR")
+        self.assertTrue(rows[0].error_message)
+        self.assertNotIn("Traceback", rows[0].error_message)
+        self.assertNotIn("Simulated", rows[0].error_message)
+        self.assertEqual(rows[1].status, "sent")
+        self.assertIsNotNone(rows[1].email_log_id)
+        self.assertEqual(self.mock_send.call_count, 2)
+
+    def test_phone_number_candidate_reaches_completed_with_graph_and_email_log(self):
+        from rest_framework.test import APIClient
+        from apps.email_sync.services.bulk_email_batch_processor import BulkEmailBatchProcessor
+
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+        response = client.post(
+            "/emails/bulk-email/send/",
+            {
+                "subject": "Hello {{candidate_name}}",
+                "body_html": "<p>Phone: {{candidate_phone}}</p>",
+                "merge_mode": "selected_coordinator",
+                "merge_coordinator_id": self.user.pk,
+                "attachment_types": [],
+                "request_key": "regression-phone-complete",
+                "recipients": [{"candidate_id": self.candidate_with_phone.pk}],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        batch_id = response.data["data"]["batch_id"]
+        BulkEmailBatchProcessor(user=self.user).process(batch_id=batch_id, limit=10)
+
+        detail = client.get(f"/emails/bulk-email/batches/{batch_id}/")
+        self.assertEqual(detail.status_code, 200)
+        data = detail.data["data"]
+        self.assertEqual(data["status"], "completed")
+        self.assertEqual(data["sent_count"], 1)
+        self.assertEqual(data["recipients"][0]["status"], "sent")
+        self.assertIsNotNone(data["recipients"][0]["email_log_id"])
+        self.mock_send.assert_called_once()
+        self.assertTrue(
+            EmailLog.objects.filter(candidate_id=self.candidate_with_phone.pk).exists()
+        )
+
+    def test_recover_stale_sending_marks_failed_and_completes_batch(self):
+        from apps.email_sync.models import BulkEmailBatch, BulkEmailRecipient
+        from apps.email_sync.choices import BulkEmailRecipientStatus, BulkEmailBatchStatus
+
+        batch = BulkEmailBatch.objects.create(
+            created_by=self.user,
+            subject_template="Test",
+            body_html_template="<p>Test</p>",
+            status=BulkEmailBatchStatus.PROCESSING,
+            request_key="stale-recovery",
+            total_count=1,
+            started_at=timezone.now(),
+        )
+        BulkEmailRecipient.objects.create(
+            batch=batch,
+            candidate=self.candidate_ok,
+            resolved_to_email="ok.candidate@example.com",
+            resolved_from_mailbox="info@tech-beam.com",
+            status=BulkEmailRecipientStatus.SENDING,
+            attempts=1,
+        )
+        recovered = self.BatchService.recover_stale_sending_recipients(
+            batch_id=batch.pk,
+            force=True,
+        )
+        self.assertEqual(recovered, 1)
+        batch.refresh_from_db()
+        recipient = batch.recipients.get()
+        self.assertEqual(recipient.status, "failed")
+        self.assertEqual(recipient.error_code, "UNKNOWN_ERROR")
+        self.assertTrue(recipient.error_message)
+        self.assertEqual(batch.status, "failed")
+
+    def test_polling_returns_terminal_status_after_processing(self):
+        from rest_framework.test import APIClient
+        from apps.email_sync.services.bulk_email_batch_processor import BulkEmailBatchProcessor
+
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+        response = client.post(
+            "/emails/bulk-email/send/",
+            {
+                "subject": "Terminal {{candidate_name}}",
+                "body_html": "<p>Done</p>",
+                "merge_mode": "selected_coordinator",
+                "merge_coordinator_id": self.user.pk,
+                "attachment_types": [],
+                "request_key": "terminal-poll",
+                "recipients": [{"candidate_id": self.candidate_ok.pk}],
+            },
+            format="json",
+        )
+        batch_id = response.data["data"]["batch_id"]
+        BulkEmailBatchProcessor(user=self.user).process(batch_id=batch_id)
+        detail = client.get(f"/emails/bulk-email/batches/{batch_id}/")
+        self.assertIn(detail.data["data"]["status"], {"completed", "partial", "failed", "cancelled"})
+
+    def test_batch_detail_includes_structured_recipient_errors(self):
+        from rest_framework.test import APIClient
+        from apps.email_sync.choices import BulkEmailErrorCode
+        from apps.email_sync.providers.outlook_client import OutlookGraphAPIError
+        from apps.email_sync.services.bulk_email_batch_processor import BulkEmailBatchProcessor
+
+        self.mock_send.side_effect = OutlookGraphAPIError("Microsoft Graph API error 503: Service unavailable")
+
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+        response = client.post(
+            "/emails/bulk-email/send/",
+            {
+                "subject": "Structured error",
+                "body_html": "<p>Hi</p>",
+                "merge_mode": "selected_coordinator",
+                "merge_coordinator_id": self.user.pk,
+                "attachment_types": [],
+                "request_key": "structured-errors",
+                "recipients": [{"candidate_id": self.candidate_fail.pk}],
+            },
+            format="json",
+        )
+        batch_id = response.data["data"]["batch_id"]
+        BulkEmailBatchProcessor(user=self.user).process(batch_id=batch_id)
+        detail = client.get(f"/emails/bulk-email/batches/{batch_id}/")
+        recipient = detail.data["data"]["recipients"][0]
+        self.assertEqual(recipient["status"], "failed")
+        self.assertEqual(recipient["error_code"], BulkEmailErrorCode.GRAPH_TIMEOUT)
+        self.assertEqual(recipient["candidate_name"], "Fail Candidate")
+        self.assertNotIn("503", recipient["error_message"])
+
+    def test_retry_failed_recipients_requeues_only_failed(self):
+        from rest_framework.test import APIClient
+        from apps.email_sync.services.bulk_email_batch_processor import BulkEmailBatchProcessor
+
+        batch = self.BatchService.create_batch(
+            user=self.user,
+            subject="Retry test",
+            body_html="<p>Hi</p>",
+            merge_mode="selected_coordinator",
+            merge_coordinator_id=self.user.pk,
+            attachment_types=[],
+            request_key="retry-failed",
+            recipients=[
+                {"candidate_id": self.candidate_fail.pk},
+                {"candidate_id": self.candidate_ok.pk},
+            ],
+        )
+        BulkEmailBatchProcessor(user=self.user).process(batch_id=batch.pk, limit=10)
+        batch.refresh_from_db()
+        self.assertEqual(batch.failed_count, 1)
+        self.assertEqual(batch.sent_count, 1)
+
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+        retry = client.post(f"/emails/bulk-email/batches/{batch.pk}/retry/")
+        self.assertEqual(retry.status_code, 200)
+
+        def always_succeed(**kwargs):
+            from core.enums import EmailProviderChoice, DirectionChoice
+
+            candidate = kwargs["candidate"]
+            return EmailLog.objects.create(
+                user=self.user,
+                candidate=candidate,
+                provider=EmailProviderChoice.OUTLOOK,
+                message_id=f"bulk-retry-{candidate.pk}",
+                sender="info@tech-beam.com",
+                recipient=kwargs.get("to_addresses", ["x@y.com"])[0],
+                subject=kwargs.get("subject", "Subject"),
+                body_text=kwargs.get("body_html", ""),
+                sent_at=timezone.now(),
+                mailbox="info@tech-beam.com",
+                direction=DirectionChoice.OUTBOUND,
+            )
+
+        self.mock_send.side_effect = always_succeed
+        BulkEmailBatchProcessor(user=self.user).process(batch_id=batch.pk, limit=10)
+        batch.refresh_from_db()
+        self.assertEqual(batch.sent_count, 2)
+        self.assertEqual(batch.failed_count, 0)
+        sent_rows = batch.recipients.filter(status="sent").count()
+        self.assertEqual(sent_rows, 2)

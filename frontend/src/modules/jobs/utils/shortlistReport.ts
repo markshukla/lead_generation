@@ -1,0 +1,356 @@
+import type { Candidate } from '@/modules/candidates/services/candidateService';
+import type { CandidateListQueryParams } from '@/modules/candidates/services/candidateService';
+import {
+    DEFAULT_CANDIDATE_LIST_PAGE_SIZE,
+    fetchAllCandidatesForList,
+    resolveSelectedCandidatesForList,
+} from '@/modules/candidates/utils/candidateListResolution';
+import { getJobOwnerDisplay, getJobOwnerDisplayFromJob } from '@/modules/jobs/jobOwnerDisplay';
+import type { Job } from '@/modules/jobs/services/jobsService';
+
+export const SHORTLIST_REPORT_OVERFLOW_THRESHOLD = 35;
+
+export const SHORTLIST_REPORT_TITLE = 'Short Listed Candidate Status Report';
+
+export type ShortlistReportSelectionMode = 'selected' | 'all';
+
+export type ShortlistStatusSummaryRow = {
+    label: string;
+    count: number;
+};
+
+export type ShortlistCoordinatorBreakdownRow = {
+    label: string;
+    count: number;
+};
+
+export type ShortlistReportKpi = {
+    key: string;
+    label: string;
+    count: number;
+};
+
+export type ShortlistReportCandidateRow = {
+    id: number;
+    name: string;
+    status: string;
+    coordinator: string;
+    atsScore: string;
+    phone: string;
+    location: string;
+};
+
+export type ShortlistStatusReportModel = {
+    reportTitle: string;
+    companyName: string;
+    jobTitle: string;
+    jobOwnerLabel: string;
+    jobOwnerEmail: string | null;
+    jobId: number | null;
+    generatedAt: string;
+    generatedAtLabel: string;
+    scopeLabel: string;
+    totalCandidates: number;
+    statusSummary: ShortlistStatusSummaryRow[];
+    kpis: ShortlistReportKpi[];
+    coordinatorBreakdown: ShortlistCoordinatorBreakdownRow[];
+    assignedCoordinators: number;
+    unassignedCoordinators: number;
+    candidates: ShortlistReportCandidateRow[];
+    showOverflowWarning: boolean;
+    selectionMode: ShortlistReportSelectionMode;
+    selectedCount: number | null;
+};
+
+const STATUS_DISPLAY_ORDER = [
+    'New',
+    'Contacted',
+    'Screening',
+    'Shortlisted',
+    'Interview L1',
+    'Interview L2',
+    'Offer',
+    'Hired',
+    'Rejected',
+] as const;
+
+function normalizeStatusLabel(raw: string | null | undefined): string {
+    const trimmed = (raw ?? '').trim();
+    return trimmed || 'New';
+}
+
+function statusSortIndex(label: string): number {
+    const index = STATUS_DISPLAY_ORDER.indexOf(label as (typeof STATUS_DISPLAY_ORDER)[number]);
+    return index === -1 ? STATUS_DISPLAY_ORDER.length + 1 : index;
+}
+
+export function formatShortlistAtsScore(value: unknown): string {
+    if (value === null || value === undefined || value === '') return '—';
+    const numeric = typeof value === 'number' ? value : Number(String(value));
+    if (!Number.isFinite(numeric)) return '—';
+    return Number.isInteger(numeric) ? String(numeric) : numeric.toFixed(1);
+}
+
+export function formatShortlistCoordinatorLabel(candidate: Candidate): string {
+    const owner = getJobOwnerDisplay(candidate.candidate_coordinator ?? null);
+    return owner.compactLabel;
+}
+
+export function sortStatusSummary(rows: ShortlistStatusSummaryRow[]): ShortlistStatusSummaryRow[] {
+    return [...rows].sort((left, right) => {
+        const orderDiff = statusSortIndex(left.label) - statusSortIndex(right.label);
+        if (orderDiff !== 0) return orderDiff;
+        return left.label.localeCompare(right.label, undefined, { sensitivity: 'base' });
+    });
+}
+
+export function aggregateStatusSummary(candidates: Candidate[]): ShortlistStatusSummaryRow[] {
+    const counts = new Map<string, number>();
+    for (const candidate of candidates) {
+        const label = normalizeStatusLabel(candidate.status);
+        counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    return sortStatusSummary([...counts.entries()].map(([label, count]) => ({ label, count })));
+}
+
+export function aggregateCoordinatorCounts(candidates: Candidate[]): {
+    assignedCoordinators: number;
+    unassignedCoordinators: number;
+} {
+    let assignedCoordinators = 0;
+    let unassignedCoordinators = 0;
+    for (const candidate of candidates) {
+        const owner = getJobOwnerDisplay(candidate.candidate_coordinator ?? null);
+        if (owner.isUnassigned) {
+            unassignedCoordinators += 1;
+        } else {
+            assignedCoordinators += 1;
+        }
+    }
+    return { assignedCoordinators, unassignedCoordinators };
+}
+
+export function aggregateCoordinatorBreakdown(candidates: Candidate[]): ShortlistCoordinatorBreakdownRow[] {
+    const counts = new Map<string, number>();
+    for (const candidate of candidates) {
+        const label = formatShortlistCoordinatorLabel(candidate);
+        counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+
+    return [...counts.entries()]
+        .map(([label, count]) => ({ label, count }))
+        .sort((left, right) => {
+            const countDiff = right.count - left.count;
+            if (countDiff !== 0) return countDiff;
+            return left.label.localeCompare(right.label, undefined, { sensitivity: 'base' });
+        });
+}
+
+function countStatusTotal(statusSummary: ShortlistStatusSummaryRow[], labels: string[]): number {
+    const labelSet = new Set(labels.map((label) => label.toLowerCase()));
+    return statusSummary.reduce((total, row) => {
+        if (labelSet.has(row.label.toLowerCase())) {
+            return total + row.count;
+        }
+        return total;
+    }, 0);
+}
+
+export function buildReportKpis(input: {
+    totalCandidates: number;
+    statusSummary: ShortlistStatusSummaryRow[];
+    assignedCoordinators: number;
+    unassignedCoordinators: number;
+    selectionMode: ShortlistReportSelectionMode;
+    selectedCount: number | null;
+}): ShortlistReportKpi[] {
+    const kpis: ShortlistReportKpi[] = [
+        { key: 'total', label: 'Total Candidates', count: input.totalCandidates },
+        {
+            key: 'shortlisted',
+            label: 'Shortlisted',
+            count: countStatusTotal(input.statusSummary, ['Shortlisted']),
+        },
+        {
+            key: 'interview',
+            label: 'Interview',
+            count: countStatusTotal(input.statusSummary, ['Interview L1', 'Interview L2', 'Screening']),
+        },
+        {
+            key: 'rejected',
+            label: 'Rejected',
+            count: countStatusTotal(input.statusSummary, ['Rejected']),
+        },
+        {
+            key: 'new',
+            label: 'New',
+            count: countStatusTotal(input.statusSummary, ['New']),
+        },
+    ];
+
+    if (input.selectionMode === 'selected' && typeof input.selectedCount === 'number') {
+        kpis.push({ key: 'selected', label: 'Selected', count: input.selectedCount });
+    }
+
+    kpis.push(
+        { key: 'assigned', label: 'Assigned Coordinators', count: input.assignedCoordinators },
+        { key: 'unassigned', label: 'Unassigned Coordinators', count: input.unassignedCoordinators },
+    );
+
+    return kpis;
+}
+
+function buildScopeLabel(selectionMode: ShortlistReportSelectionMode, selectedCount: number | null): string {
+    if (selectionMode === 'selected' && typeof selectedCount === 'number') {
+        return `${selectedCount} selected candidate${selectedCount === 1 ? '' : 's'}`;
+    }
+    return 'All shortlisted candidates';
+}
+
+export function mapCandidateToReportRow(candidate: Candidate): ShortlistReportCandidateRow | null {
+    if (typeof candidate.id !== 'number') return null;
+    return {
+        id: candidate.id,
+        name: candidate.full_name?.trim() || `Candidate ${candidate.id}`,
+        status: normalizeStatusLabel(candidate.status),
+        coordinator: formatShortlistCoordinatorLabel(candidate),
+        atsScore: formatShortlistAtsScore(candidate.job_ats_score),
+        phone: candidate.phone?.trim() || '—',
+        location: candidate.current_location?.trim() || '—',
+    };
+}
+
+type ReportAggregation = {
+    reportRows: ShortlistReportCandidateRow[];
+    statusSummary: ShortlistStatusSummaryRow[];
+    coordinatorBreakdown: ShortlistCoordinatorBreakdownRow[];
+    assignedCoordinators: number;
+    unassignedCoordinators: number;
+};
+
+function aggregateReportData(candidates: Candidate[]): ReportAggregation {
+    const statusCounts = new Map<string, number>();
+    const coordinatorCounts = new Map<string, number>();
+    const reportRows: ShortlistReportCandidateRow[] = [];
+    let assignedCoordinators = 0;
+    let unassignedCoordinators = 0;
+
+    for (const candidate of candidates) {
+        const row = mapCandidateToReportRow(candidate);
+        if (!row) continue;
+
+        reportRows.push(row);
+
+        const statusLabel = row.status;
+        statusCounts.set(statusLabel, (statusCounts.get(statusLabel) ?? 0) + 1);
+
+        const coordinatorLabel = row.coordinator;
+        coordinatorCounts.set(coordinatorLabel, (coordinatorCounts.get(coordinatorLabel) ?? 0) + 1);
+
+        const owner = getJobOwnerDisplay(candidate.candidate_coordinator ?? null);
+        if (owner.isUnassigned) {
+            unassignedCoordinators += 1;
+        } else {
+            assignedCoordinators += 1;
+        }
+    }
+
+    const coordinatorBreakdown = [...coordinatorCounts.entries()]
+        .map(([label, count]) => ({ label, count }))
+        .sort((left, right) => {
+            const countDiff = right.count - left.count;
+            if (countDiff !== 0) return countDiff;
+            return left.label.localeCompare(right.label, undefined, { sensitivity: 'base' });
+        });
+
+    return {
+        reportRows,
+        statusSummary: sortStatusSummary(
+            [...statusCounts.entries()].map(([label, count]) => ({ label, count })),
+        ),
+        coordinatorBreakdown,
+        assignedCoordinators,
+        unassignedCoordinators,
+    };
+}
+
+export function buildShortlistStatusReportModel(input: {
+    job: Job;
+    candidates: Candidate[];
+    selectionMode: ShortlistReportSelectionMode;
+    selectedCount?: number | null;
+    generatedAt?: Date;
+}): ShortlistStatusReportModel {
+    const generatedAt = input.generatedAt ?? new Date();
+    const jobOwner = getJobOwnerDisplayFromJob(input.job);
+    const companyName = input.job.lead?.company_name?.trim() || 'Company';
+    const jobTitle = (input.job.client_job_designation ?? input.job.industry_designation ?? 'Open Role')
+        .replace(/,\s*$/, '')
+        .trim();
+    const { reportRows, statusSummary, coordinatorBreakdown, assignedCoordinators, unassignedCoordinators } =
+        aggregateReportData(input.candidates);
+    const selectedCount =
+        input.selectionMode === 'selected' && typeof input.selectedCount === 'number'
+            ? input.selectedCount
+            : null;
+
+    return {
+        reportTitle: SHORTLIST_REPORT_TITLE,
+        companyName,
+        jobTitle,
+        jobOwnerLabel: jobOwner.compactLabel,
+        jobOwnerEmail: jobOwner.email,
+        jobId: typeof input.job.id === 'number' ? input.job.id : null,
+        generatedAt: generatedAt.toISOString(),
+        generatedAtLabel: generatedAt.toLocaleString(undefined, {
+            dateStyle: 'medium',
+            timeStyle: 'short',
+        }),
+        scopeLabel: buildScopeLabel(input.selectionMode, selectedCount),
+        totalCandidates: reportRows.length,
+        statusSummary,
+        kpis: buildReportKpis({
+            totalCandidates: reportRows.length,
+            statusSummary,
+            assignedCoordinators,
+            unassignedCoordinators,
+            selectionMode: input.selectionMode,
+            selectedCount,
+        }),
+        coordinatorBreakdown,
+        assignedCoordinators,
+        unassignedCoordinators,
+        candidates: reportRows,
+        showOverflowWarning: reportRows.length > SHORTLIST_REPORT_OVERFLOW_THRESHOLD,
+        selectionMode: input.selectionMode,
+        selectedCount,
+    };
+}
+
+export async function resolveShortlistReportCandidates(input: {
+    selectedIds: Set<number>;
+    visibleCandidates: Candidate[];
+    totalCount: number;
+    listParams: CandidateListQueryParams;
+    pageSize?: number;
+    signal?: AbortSignal;
+}): Promise<{ candidates: Candidate[]; selectionMode: ShortlistReportSelectionMode }> {
+    const options = {
+        pageSize: input.pageSize ?? DEFAULT_CANDIDATE_LIST_PAGE_SIZE,
+        signal: input.signal,
+    };
+
+    if (input.selectedIds.size > 0) {
+        const candidates = await resolveSelectedCandidatesForList(
+            input.selectedIds,
+            input.visibleCandidates,
+            input.totalCount,
+            input.listParams,
+            options,
+        );
+        return { candidates, selectionMode: 'selected' };
+    }
+
+    const candidates = await fetchAllCandidatesForList(input.totalCount, input.listParams, options);
+    return { candidates, selectionMode: 'all' };
+}

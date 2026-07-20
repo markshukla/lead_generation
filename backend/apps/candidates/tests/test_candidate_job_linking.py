@@ -1031,6 +1031,98 @@ class CandidateCoordinatorTests(APITestCase):
         self.assertIsNone(posting["candidate_coordinator_id"])
         self.assertIsNone(posting["candidate_coordinator"])
 
+    def test_reassign_coordinator_endpoint_updates_job_link(self):
+        create = self.client.post(
+            "/candidates/candidates/",
+            {
+                "full_name": "Reassign Endpoint",
+                "primary_email": "reassign-endpoint@example.com",
+                "candidate_job_links": [
+                    {"job_description_id": self.job_a.pk, "candidate_coordinator_id": self.coordinator.pk},
+                ],
+            },
+            format="json",
+            HTTP_X_COMPANY_ID=str(self.company.pk),
+        )
+        cid = create.data["data"]["id"]
+
+        other = get_user_model().objects.create_user(
+            email="coord-reassign@example.com",
+            password="x",
+            first_name="Reassign",
+            last_name="Target",
+        )
+        from apps.companies.models import CompanyMember, Role
+
+        role = Role.objects.get(name="Recruiter")
+        CompanyMember.objects.create(
+            company=self.company,
+            user=other,
+            role=role,
+            is_active=True,
+        )
+
+        response = self.client.post(
+            f"/candidates/candidates/{cid}/reassign-coordinator/",
+            {
+                "job_description_id": self.job_a.pk,
+                "candidate_coordinator_id": other.pk,
+            },
+            format="json",
+            HTTP_X_COMPANY_ID=str(self.company.pk),
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        data = response.data["data"]
+        self.assertEqual(data["candidate_coordinator_id"], other.pk)
+        self.assertEqual(data["candidate_coordinator"]["email"], other.email)
+        link = CandidateJobCorelation.objects.get(candidate_id=cid, job_description_id=self.job_a.pk)
+        self.assertEqual(link.candidate_coordinator_id, other.pk)
+
+    def test_reassign_coordinator_rejects_foreign_member(self):
+        create = self.client.post(
+            "/candidates/candidates/",
+            {
+                "full_name": "Reassign Foreign",
+                "primary_email": "reassign-foreign@example.com",
+                "candidate_job_links": [
+                    {"job_description_id": self.job_a.pk, "candidate_coordinator_id": self.coordinator.pk},
+                ],
+            },
+            format="json",
+            HTTP_X_COMPANY_ID=str(self.company.pk),
+        )
+        cid = create.data["data"]["id"]
+
+        response = self.client.post(
+            f"/candidates/candidates/{cid}/reassign-coordinator/",
+            {
+                "job_description_id": self.job_a.pk,
+                "candidate_coordinator_id": self.foreign_coordinator.pk,
+            },
+            format="json",
+            HTTP_X_COMPANY_ID=str(self.company.pk),
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, response.data)
+
+    def test_reassign_coordinator_returns_404_when_not_linked(self):
+        from apps.candidates.models import Candidate
+
+        cand = Candidate.objects.create(
+            user=self.user,
+            full_name="Unlinked",
+            primary_email="unlinked-coord@example.com",
+        )
+        response = self.client.post(
+            f"/candidates/candidates/{cand.pk}/reassign-coordinator/",
+            {
+                "job_description_id": self.job_a.pk,
+                "candidate_coordinator_id": self.coordinator.pk,
+            },
+            format="json",
+            HTTP_X_COMPANY_ID=str(self.company.pk),
+        )
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND, response.data)
+
     def test_csv_export_includes_coordinator_name(self):
         from apps.candidates.models import Candidate
         from apps.candidates.services.candidate_service import export_candidates_csv
@@ -1358,6 +1450,18 @@ class CandidateBestMatchOrderingTests(APITestCase):
             [self.high_ctc.pk, self.low_ctc.pk],
         )
 
+    def test_best_match_list_orders_by_updated_at(self):
+        Candidate.objects.filter(pk=self.low_ctc.pk).update(updated_at="2026-01-01T10:00:00Z")
+        Candidate.objects.filter(pk=self.high_ctc.pk).update(updated_at="2026-06-01T10:00:00Z")
+        self.assertEqual(
+            self._ordered_ids("updated_at"),
+            [self.low_ctc.pk, self.high_ctc.pk],
+        )
+        self.assertEqual(
+            self._ordered_ids("-updated_at"),
+            [self.high_ctc.pk, self.low_ctc.pk],
+        )
+
     def test_best_match_list_accepts_new_ordering_fields(self):
         for field in ("notice_period", "-notice_period", "expected_joining"):
             ids = self._ordered_ids(field)
@@ -1389,4 +1493,38 @@ class CandidateBestMatchOrderingTests(APITestCase):
             desc_ids,
             [self.high_ctc.pk, self.low_ctc.pk, ann.pk, empty.pk],
         )
+
+    def test_best_match_list_filters_by_status(self):
+        from apps.candidates.choices import CandidateStatus
+
+        self.low_ctc.status = CandidateStatus.NEW
+        self.low_ctc.save(update_fields=["status", "updated_at"])
+        self.high_ctc.status = CandidateStatus.SHORTLISTED
+        self.high_ctc.save(update_fields=["status", "updated_at"])
+
+        r = self.client.get(
+            "/candidates/candidates/",
+            {"best_match_job": str(self.job.pk), "status": "new"},
+            format="json",
+        )
+        self.assertEqual(r.status_code, status.HTTP_200_OK, r.data)
+        ids = [row["id"] for row in r.data["data"]["results"]]
+        self.assertEqual(ids, [self.low_ctc.pk])
+
+    def test_best_match_list_filters_by_multiple_statuses(self):
+        from apps.candidates.choices import CandidateStatus
+
+        self.low_ctc.status = CandidateStatus.NEW
+        self.low_ctc.save(update_fields=["status", "updated_at"])
+        self.high_ctc.status = CandidateStatus.SHORTLISTED
+        self.high_ctc.save(update_fields=["status", "updated_at"])
+
+        r = self.client.get(
+            "/candidates/candidates/",
+            {"best_match_job": str(self.job.pk), "status": "new,shortlisted"},
+            format="json",
+        )
+        self.assertEqual(r.status_code, status.HTTP_200_OK, r.data)
+        ids = sorted(row["id"] for row in r.data["data"]["results"])
+        self.assertEqual(ids, sorted([self.low_ctc.pk, self.high_ctc.pk]))
 

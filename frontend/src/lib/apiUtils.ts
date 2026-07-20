@@ -30,6 +30,26 @@ type LooseHttpError = {
   request?: unknown;
 };
 
+/** Programmatic API error code when email provider env is not configured. */
+export const EMAIL_NOT_CONFIGURED_ERROR_CODE = 'EMAIL_NOT_CONFIGURED';
+
+/** User-facing text only — no config/provider details. */
+export const EMAIL_NOT_CONFIGURED_USER_MESSAGE = 'The service is temporarily unavailable.';
+
+function extractApiErrorCode(data: unknown): string | undefined {
+  if (!data || typeof data !== 'object') return undefined;
+  const error = (data as Record<string, unknown>).error;
+  if (!error || typeof error !== 'object' || error === null) return undefined;
+  const code = (error as Record<string, unknown>).code;
+  return typeof code === 'string' ? code : undefined;
+}
+
+function emailNotConfiguredUserMessage(data: unknown): string | undefined {
+  return extractApiErrorCode(data) === EMAIL_NOT_CONFIGURED_ERROR_CODE
+    ? EMAIL_NOT_CONFIGURED_USER_MESSAGE
+    : undefined;
+}
+
 /**
  * True when the request never got an HTTP response (server down, DNS, offline, CORS, etc.).
  */
@@ -102,6 +122,10 @@ export function getApiError(err: unknown): string {
 
   if (e.response) {
     const status = e.response.status;
+    const configuredMessage = emailNotConfiguredUserMessage(e.response.data);
+    if (configuredMessage) {
+      return configuredMessage;
+    }
     if (status === 413) {
       return resumeUploadTooLargeApiMessage();
     }

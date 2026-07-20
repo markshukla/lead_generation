@@ -5,9 +5,18 @@ type Props = {
     toLabel: string;
     subject: string;
     companyName?: string;
+    ccAddresses?: string[];
+    bccAddresses?: string[];
 };
 
-export function PreviewHeader({ fromLabel, toLabel, subject, companyName }: Props) {
+export function PreviewHeader({
+    fromLabel,
+    toLabel,
+    subject,
+    companyName,
+    ccAddresses = [],
+    bccAddresses = [],
+}: Props) {
     const initials = (companyName || 'Company')
         .split(/\s+/)
         .slice(0, 2)
@@ -37,13 +46,20 @@ export function PreviewHeader({ fromLabel, toLabel, subject, companyName }: Prop
                 </div>
                 <div className="flex gap-2">
                     <span className="w-12 shrink-0 font-semibold text-gray-500">CC</span>
-                    <span className="text-gray-400">—</span>
+                    <span className={ccAddresses.length > 0 ? 'truncate text-gray-800' : 'text-gray-400'}>
+                        {ccAddresses.length > 0 ? ccAddresses.join(', ') : '—'}
+                    </span>
+                </div>
+                <div className="flex gap-2">
+                    <span className="w-12 shrink-0 font-semibold text-gray-500">BCC</span>
+                    <span className={bccAddresses.length > 0 ? 'truncate text-gray-800' : 'text-gray-400'}>
+                        {bccAddresses.length > 0 ? bccAddresses.join(', ') : '—'}
+                    </span>
                 </div>
                 <div className="flex gap-2">
                     <span className="w-12 shrink-0 font-semibold text-gray-500">Subject</span>
                     <span className="font-medium text-gray-900">{subject || '(No subject)'}</span>
                 </div>
-                <p className="text-[10px] text-gray-400">Today, 2:30 PM</p>
             </div>
         </div>
     );

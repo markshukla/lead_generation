@@ -1,8 +1,7 @@
 'use client';
 
-import type { BulkEmailJobContext, BulkEmailRecipient } from '@/modules/bulk-email/types';
+import type { BulkEmailRecipient } from '@/modules/bulk-email/types';
 import { PreviewHeader } from '@/modules/bulk-email/components/PreviewHeader';
-import { applyMergeTags, defaultMergeContext } from '@/modules/bulk-email/utils/campaignUtils';
 import { panelClass, panelHeaderClass } from '@/modules/bulk-email/components/shared';
 
 type Props = {
@@ -10,11 +9,13 @@ type Props = {
     bodyHtml: string;
     fromLabel: string;
     recipient: BulkEmailRecipient | null;
-    jobContext?: BulkEmailJobContext | null;
     attachmentLabels: string[];
+    senderEmail?: string;
+    loading?: boolean;
+    errorMessage?: string | null;
+    ccAddresses?: string[];
+    bccAddresses?: string[];
 };
-
-const SIGNATURE = `<p style="margin-top:16px;color:#6b7280;font-size:13px;">Best regards,<br/><strong>Anita Sharma</strong><br/>Senior Recruiter · Talent Acquisition<br/>+91 98765 43210</p>`;
 
 const FALLBACK_RECIPIENT: BulkEmailRecipient = {
     id: 0,
@@ -36,13 +37,15 @@ export function EmailPreview({
     bodyHtml,
     fromLabel,
     recipient,
-    jobContext,
     attachmentLabels,
+    senderEmail,
+    loading = false,
+    errorMessage = null,
+    ccAddresses = [],
+    bccAddresses = [],
 }: Props) {
     const activeRecipient = recipient ?? FALLBACK_RECIPIENT;
-    const context = defaultMergeContext(activeRecipient, jobContext);
-    const mergedSubject = applyMergeTags(subject, context);
-    const mergedBody = applyMergeTags(bodyHtml || '<p class="text-gray-400">Start composing your email…</p>', context);
+    const previewFrom = senderEmail || fromLabel;
     const toLabel = activeRecipient.email || activeRecipient.full_name;
 
     return (
@@ -51,17 +54,26 @@ export function EmailPreview({
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4">
                 <div className="mx-auto flex h-full min-h-0 w-full max-w-full flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-md">
                     <PreviewHeader
-                        fromLabel={fromLabel}
+                        fromLabel={previewFrom}
                         toLabel={toLabel}
-                        subject={mergedSubject}
+                        subject={subject}
                         companyName={activeRecipient.company_name}
+                        ccAddresses={ccAddresses}
+                        bccAddresses={bccAddresses}
                     />
                     <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 text-sm leading-relaxed text-gray-800">
-                        <div
-                            className="prose prose-sm max-w-none [&_p]:mb-3"
-                            dangerouslySetInnerHTML={{ __html: mergedBody }}
-                        />
-                        <div dangerouslySetInnerHTML={{ __html: SIGNATURE }} />
+                        {loading ? (
+                            <p className="text-sm text-gray-400">Rendering preview…</p>
+                        ) : errorMessage ? (
+                            <p className="text-sm text-rose-600">{errorMessage}</p>
+                        ) : (
+                            <div
+                                className="prose prose-sm max-w-none [&_p]:mb-3"
+                                dangerouslySetInnerHTML={{
+                                    __html: bodyHtml || '<p class="text-gray-400">Start composing your email…</p>',
+                                }}
+                            />
+                        )}
                     </div>
                     {attachmentLabels.length > 0 ? (
                         <div className="shrink-0 border-t border-gray-100 px-4 py-3">

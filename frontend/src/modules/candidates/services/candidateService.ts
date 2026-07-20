@@ -179,6 +179,7 @@ export interface Candidate {
     interviews_count?: number;
     interview_schedule?: string;
     created_at?: string;
+    updated_at?: string;
     /** File URL from detail API (relative or absolute) */
     resume?: string | null;
     offer_letter?: string | null;
@@ -215,6 +216,17 @@ export type LinkedJobPosting = {
 export type CandidateJobLinkWrite = {
     job_description_id: number;
     candidate_coordinator_id?: number | null;
+};
+
+export type ReassignCandidateCoordinatorPayload = {
+    job_description_id: number;
+    candidate_coordinator_id: number | null;
+};
+
+export type ReassignCandidateCoordinatorResult = {
+    job_description_id: number;
+    candidate_coordinator_id: number | null;
+    candidate_coordinator: JobOwner | null;
 };
 
 /** Paginated list or plain array from list endpoint */
@@ -613,5 +625,13 @@ export const candidateService = {
             }
             throw error;
         }
+    },
+
+    async reassignCandidateCoordinator(
+        id: number | string,
+        payload: ReassignCandidateCoordinatorPayload,
+    ): Promise<ReassignCandidateCoordinatorResult> {
+        const response = await apiClient.post(API_ROUTES.candidates.reassignCoordinator(id), payload);
+        return unwrapApiResponse<ReassignCandidateCoordinatorResult>(response.data);
     },
 };

@@ -42,6 +42,7 @@ export const API_ROUTES = {
         emails: (id: string | number) => `/candidates/candidates/${id}/emails/`,
         emailThreads: (id: string | number) => `/candidates/candidates/${id}/email-threads/`,
         sendEmail: (id: string | number) => `/candidates/candidates/${id}/send-email/`,
+        reassignCoordinator: (id: string | number) => `/candidates/candidates/${id}/reassign-coordinator/`,
     },
     companies: {
         members: '/companies/members/',
@@ -49,6 +50,14 @@ export const API_ROUTES = {
     emails: {
         threadMessages: (threadId: string | number) => `/emails/threads/${threadId}/messages/`,
         threadReply: (threadId: string | number) => `/emails/threads/${threadId}/reply/`,
+        bulkEmailConfig: '/emails/bulk-email/config/',
+        bulkEmailPreview: '/emails/bulk-email/preview/',
+        bulkEmailSend: '/emails/bulk-email/send/',
+        bulkEmailBatch: (id: string | number) => `/emails/bulk-email/batches/${id}/`,
+        bulkEmailBatchCancel: (id: string | number) => `/emails/bulk-email/batches/${id}/cancel/`,
+        bulkEmailBatchRetry: (id: string | number) => `/emails/bulk-email/batches/${id}/retry/`,
+        bulkEmailAttachmentUpload: '/emails/bulk-email/attachments/',
+        bulkEmailAttachmentDelete: (id: string | number) => `/emails/bulk-email/attachments/${id}/`,
     },
     notes: {
         list: '/notes/notes/',

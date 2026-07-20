@@ -39,6 +39,8 @@ export type StatusDropdownProps = {
     align?: 'start' | 'end';
     maxMenuHeight?: number;
     autoFocus?: boolean;
+    /** Resolve display styling when `value` is not present in `options`. */
+    resolveOption?: (value: string) => StatusDropdownOption | undefined;
 };
 
 type MenuPosition = {
@@ -86,6 +88,7 @@ export function StatusDropdown({
     align = 'start',
     maxMenuHeight = DEFAULT_MAX_MENU_HEIGHT,
     autoFocus = false,
+    resolveOption,
 }: StatusDropdownProps) {
     const listboxId = useId();
     const rootRef = useRef<HTMLDivElement>(null);
@@ -98,6 +101,7 @@ export function StatusDropdown({
     const normalizedValue = (value || '').toLowerCase();
     const selected =
         options.find((o) => o.value.toLowerCase() === normalizedValue) ??
+        resolveOption?.(normalizedValue) ??
         options[0] ??
         ({ value: value || '', label: value || '—' } satisfies StatusDropdownOption);
 

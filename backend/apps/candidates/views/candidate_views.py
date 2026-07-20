@@ -61,10 +61,11 @@ from apps.email_sync.serializers import (
     SendCandidateEmailSerializer,
     ThreadMessageSerializer,
 )
-from apps.email_sync.services.outlook_mail_sender import OutlookMailSender
+from apps.email_sync.config import EmailConfigurationError, EmailProviderFactory, email_not_configured_response
 from core.enums import DirectionChoice
 from core.pagination.cursor import clamp_limit
 from core.mixins import SuccessResponseEnvelopeMixin
+from core.serializers import UserMiniSerializer
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +96,7 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
     filter_backends    = [OrderingFilter]
     ordering_fields    = [
         "created_at",
+        "updated_at",
         "full_name",
         "status",
         "years_of_experience",
@@ -290,6 +292,115 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
 
     @extend_schema(
         tags=["Candidates"],
+        description=(
+            "Reassign the candidate coordinator for a specific job link without "
+            "altering other job links or candidate fields."
+        ),
+        request={
+            "application/json": {
+                "type": "object",
+                "properties": {
+                    "job_description_id": {"type": "integer"},
+                    "candidate_coordinator_id": {"type": ["integer", "null"]},
+                },
+                "required": ["job_description_id"],
+            }
+        },
+    )
+    @action(detail=True, methods=["post"], url_path="reassign-coordinator")
+    def reassign_coordinator(self, request, pk=None):
+        candidate = self.get_object()
+        job_description_id = request.data.get("job_description_id")
+        if job_description_id in (None, ""):
+            return Response(
+                {
+                    "success": False,
+                    "error": {
+                        "code": "VALIDATION_ERROR",
+                        "message": "job_description_id is required.",
+                    },
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            job_description_id = int(job_description_id)
+        except (TypeError, ValueError):
+            return Response(
+                {
+                    "success": False,
+                    "error": {
+                        "code": "VALIDATION_ERROR",
+                        "message": "job_description_id must be an integer.",
+                    },
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        coordinator_raw = request.data.get("candidate_coordinator_id")
+        candidate_coordinator_id = None
+        if coordinator_raw not in (None, ""):
+            try:
+                candidate_coordinator_id = int(coordinator_raw)
+            except (TypeError, ValueError):
+                return Response(
+                    {
+                        "success": False,
+                        "error": {
+                            "code": "VALIDATION_ERROR",
+                            "message": "candidate_coordinator_id must be an integer or null.",
+                        },
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        try:
+            link = candidate_service.reassign_candidate_job_coordinator(
+                user=request.user,
+                candidate=candidate,
+                job_description_id=job_description_id,
+                candidate_coordinator_id=candidate_coordinator_id,
+                company_id=request.headers.get("X-Company-Id"),
+                request=request,
+            )
+        except DRFValidationError as exc:
+            detail = exc.detail
+            message = detail[0] if isinstance(detail, list) else str(detail)
+            return Response(
+                {
+                    "success": False,
+                    "error": {"code": "VALIDATION_ERROR", "message": str(message)},
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except ValueError as exc:
+            message = str(exc)
+            code = "NOT_FOUND" if "not linked" in message.lower() else "VALIDATION_ERROR"
+            status_code = status.HTTP_404_NOT_FOUND if code == "NOT_FOUND" else status.HTTP_400_BAD_REQUEST
+            return Response(
+                {
+                    "success": False,
+                    "error": {"code": code, "message": message},
+                },
+                status=status_code,
+            )
+
+        coordinator = link.candidate_coordinator
+        return Response(
+            {
+                "success": True,
+                "data": {
+                    "job_description_id": job_description_id,
+                    "candidate_coordinator_id": link.candidate_coordinator_id,
+                    "candidate_coordinator": (
+                        UserMiniSerializer(coordinator).data if coordinator else None
+                    ),
+                },
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @extend_schema(
+        tags=["Candidates"],
         description="List conversation threads for this candidate (DB only, cursor pagination).",
     )
     @action(detail=True, methods=["get"], url_path="email-threads")
@@ -323,8 +434,8 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
         ser = SendCandidateEmailSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         try:
-            mailer = OutlookMailSender(user=request.user)
-            log = mailer.send_new_to_candidate(
+            sender = EmailProviderFactory.get_sender(user=request.user)
+            log = sender.send_new_to_candidate(
                 candidate=candidate,
                 subject=ser.validated_data["subject"],
                 body_html=ser.validated_data.get("body_html", ""),
@@ -333,6 +444,8 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
                 cc_addresses=ser.validated_data.get("cc") or [],
                 bcc_addresses=ser.validated_data.get("bcc") or [],
             )
+        except EmailConfigurationError as exc:
+            return email_not_configured_response(missing_settings=exc.missing_settings)
         except Exception as exc:
             return Response(
                 {"success": False, "error": {"code": "SEND_FAILED", "message": str(exc)}},

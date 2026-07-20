@@ -157,7 +157,7 @@ def apply_candidate_filters(
       expected_ctc_min, expected_ctc_max — Decimal range
       notice_period — icontains
       expected_joining_from, expected_joining_to — date range (inclusive)
-      status — exact match (case-insensitive)
+      status — exact match (case-insensitive), or comma-separated values for OR filtering
       candidate_coordinator_id — active link assigned to this coordinator user id
     """
     # Broad search (legacy-friendly: `search` is DRF default; `q` alias)
@@ -272,7 +272,12 @@ def apply_candidate_filters(
 
     st = _get_param(params, "status")
     if st and st.lower() not in ("all", "all status", ""):
-        qs = qs.filter(status__iexact=st)
+        if "," in st:
+            status_values = [part.strip() for part in st.split(",") if part.strip()]
+            if status_values:
+                qs = qs.filter(status__in=status_values)
+        else:
+            qs = qs.filter(status__iexact=st)
 
     coord_raw = _get_param(params, "candidate_coordinator_id")
     if coord_raw not in (None, ""):

@@ -6,7 +6,15 @@ Read/query helpers for email sync models.
 
 from django.utils import timezone
 
-from apps.email_sync.models import ConversationThread, EmailLog, EmailSyncState, LinkedInRawData, TeamsChannelConfig
+from apps.email_sync.models import (
+    BulkEmailBatch,
+    BulkEmailRecipient,
+    ConversationThread,
+    EmailLog,
+    EmailSyncState,
+    LinkedInRawData,
+    TeamsChannelConfig,
+)
 from core.enums import DirectionChoice
 from core.pagination.cursor import paginate_queryset
 
@@ -166,3 +174,30 @@ def save_sync_cursor(
         ],
     )
     return state
+
+
+def get_bulk_email_batch_for_user(*, batch_id: int, user) -> BulkEmailBatch | None:
+    return (
+        BulkEmailBatch.objects.filter(pk=batch_id, created_by=user)
+        .select_related("job", "job__lead", "merge_coordinator", "created_by")
+        .first()
+    )
+
+
+def list_bulk_email_recipients(*, batch_id: int):
+    return (
+        BulkEmailRecipient.objects.filter(batch_id=batch_id)
+        .select_related("candidate", "coordinator", "email_log", "batch", "batch__merge_coordinator")
+        .order_by("id")
+    )
+
+
+def list_queued_bulk_email_batches(*, limit: int = 20):
+    from apps.email_sync.choices import BulkEmailBatchStatus
+
+    return (
+        BulkEmailBatch.objects.filter(status__in=[BulkEmailBatchStatus.QUEUED, BulkEmailBatchStatus.PROCESSING])
+        .select_related("created_by", "job", "job__lead", "merge_coordinator")
+        .order_by("created_at")
+        [:limit]
+    )

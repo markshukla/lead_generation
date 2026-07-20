@@ -14,6 +14,8 @@ export type CandidateStatusSelectProps = {
     disabled?: boolean;
     /** When set, shortlisted status restores membership for this job (clears withdrawn). */
     shortlistJobId?: number;
+    /** API status values to hide from the dropdown (current status still displays correctly). */
+    excludeStatusValues?: readonly string[];
 };
 
 const CANDIDATE_DROPDOWN_OPTIONS: StatusDropdownOption[] = CANDIDATE_STATUS_OPTIONS.map((o) => {
@@ -33,6 +35,7 @@ export function CandidateStatusSelect({
     className,
     disabled = false,
     shortlistJobId,
+    excludeStatusValues,
 }: CandidateStatusSelectProps) {
     const { mutate, isPending } = usePatchCandidate();
     const [optimistic, setOptimistic] = useState<string | null>(null);
@@ -41,13 +44,32 @@ export function CandidateStatusSelect({
             ? status
             : (optimistic ?? status);
 
-    const options = useMemo(() => CANDIDATE_DROPDOWN_OPTIONS, []);
+    const options = useMemo(() => {
+        if (!excludeStatusValues?.length) return CANDIDATE_DROPDOWN_OPTIONS;
+        const excluded = new Set(excludeStatusValues.map((value) => value.toLowerCase()));
+        return CANDIDATE_DROPDOWN_OPTIONS.filter((option) => !excluded.has(option.value.toLowerCase()));
+    }, [excludeStatusValues]);
+
+    const resolveOption = useMemo(
+        () => (value: string) => {
+            const cfg = statusConfigForApiValue(value);
+            return {
+                value: value.toLowerCase(),
+                label: cfg.label,
+                dot: cfg.dot,
+                bg: cfg.bg,
+                text: cfg.text,
+            };
+        },
+        [],
+    );
 
     return (
         <StatusDropdown
             className={cn(className)}
             value={(displayValue || 'new').toLowerCase()}
             options={options}
+            resolveOption={resolveOption}
             disabled={disabled}
             loading={isPending}
             ariaLabel="Candidate status"

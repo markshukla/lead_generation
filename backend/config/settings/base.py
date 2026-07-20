@@ -330,6 +330,8 @@ GMAIL_MESSAGE_PAGE_SIZE = env.int("GMAIL_MESSAGE_PAGE_SIZE", default=50)
 OUTLOOK_INBOX_FOLDER = env.str("OUTLOOK_INBOX_FOLDER", default="Inbox")
 OUTLOOK_SENT_FOLDER = env.str("OUTLOOK_SENT_FOLDER", default="SentItems")
 OUTLOOK_COMPANY_SENDER_LABEL = env.str("OUTLOOK_COMPANY_SENDER_LABEL", default="")
+EMAIL_MAX_CC_RECIPIENTS = env.int("EMAIL_MAX_CC_RECIPIENTS", default=20)
+EMAIL_MAX_BCC_RECIPIENTS = env.int("EMAIL_MAX_BCC_RECIPIENTS", default=20)
 EMAIL_SYNC_BACKFILL_CHUNK_SIZE = env.int("EMAIL_SYNC_BACKFILL_CHUNK_SIZE", default=50)
 CANDIDATE_MATCH_LINKEDIN_JSON_EMAIL_KEYS = env.list(
     "CANDIDATE_MATCH_LINKEDIN_JSON_EMAIL_KEYS",
@@ -531,6 +533,33 @@ RESUME_PARSE_CACHE_VERSION = env.str("RESUME_PARSE_CACHE_VERSION", default="v1")
 ENABLE_PARSE_LLM_ALWAYS = env.bool("ENABLE_PARSE_LLM_ALWAYS", default=False)
 MAX_RESUME_FILE_SIZE_MB = env.float("MAX_RESUME_FILE_SIZE_MB", default=10.0)
 MAX_JD_FILE_SIZE_MB = env.float("MAX_JD_FILE_SIZE_MB", default=10.0)
+
+# Bulk email custom attachment uploads (Compose screen)
+EMAIL_ATTACHMENT_MAX_FILE_SIZE_MB = env.int("EMAIL_ATTACHMENT_MAX_FILE_SIZE_MB", default=10)
+EMAIL_ATTACHMENT_MAX_TOTAL_SIZE_MB = env.int("EMAIL_ATTACHMENT_MAX_TOTAL_SIZE_MB", default=25)
+EMAIL_ATTACHMENT_ALLOWED_EXTENSIONS = [
+    ext.strip().lower().lstrip(".")
+    for ext in env.list(
+        "EMAIL_ATTACHMENT_ALLOWED_EXTENSIONS",
+        default=[
+            "pdf",
+            "doc",
+            "docx",
+            "xls",
+            "xlsx",
+            "csv",
+            "ppt",
+            "pptx",
+            "txt",
+            "jpg",
+            "jpeg",
+            "png",
+            "zip",
+        ],
+    )
+    if ext.strip()
+]
+
 MAX_RESUME_PAGES = env.int("MAX_RESUME_PAGES", default=20)
 MAX_EXTRACTION_TIME_SECONDS = env.float("MAX_EXTRACTION_TIME_SECONDS", default=8.0)
 MAX_OCR_PAGES = env.int("MAX_OCR_PAGES", default=3)

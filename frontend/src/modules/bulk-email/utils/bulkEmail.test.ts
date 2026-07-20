@@ -3,9 +3,8 @@ import {
     createLaunchConfig,
     recipientsFromInputs,
 } from '@/modules/bulk-email/utils/recipients';
-import { applyMergeTags, computeCampaignStats } from '@/modules/bulk-email/utils/campaignUtils';
-import { MOCK_EMAIL_TEMPLATES } from '@/modules/bulk-email/data/mockTemplates';
-import type { BulkEmailRecipientInput } from '@/modules/bulk-email/types';
+import { computeCampaignStats } from '@/modules/bulk-email/utils/campaignUtils';
+import type { AttachmentOption, BulkEmailRecipientInput } from '@/modules/bulk-email/types';
 
 describe('bulk email recipients', () => {
     it('marks duplicate emails and keeps only the first ready recipient', () => {
@@ -29,39 +28,26 @@ describe('bulk email recipients', () => {
 });
 
 describe('bulk email campaign utils', () => {
-    it('applies template merge tags for preview rendering', () => {
-        const template = MOCK_EMAIL_TEMPLATES.find((item) => item.id === 'shortlist');
-        expect(template).toBeDefined();
-        const merged = applyMergeTags(template!.subject, {
-            candidate_name: 'Jordan Lee',
-            candidate_email: 'jordan@example.com',
-            candidate_phone: '',
-            job_title: 'Backend Engineer',
-            job_location: 'Remote',
-            salary: '₹20 LPA',
-            company_name: 'Acme Corp',
-            company_website: 'https://acme.example.com',
-            recruiter_name: 'Anita Sharma',
-            recruiter_email: 'anita@acme.example.com',
-            interview_date: 'Apr 1, 2026',
-            interview_time: '2:00 PM',
-            meeting_link: 'https://meet.example.com',
-            joining_date: 'May 1, 2026',
-            offer_amount: '₹20 LPA',
-        });
-        expect(merged).toContain('Backend Engineer');
-        expect(merged).toContain('Acme Corp');
-        expect(merged).not.toContain('{{job_title}}');
-    });
-
     it('computes validation stats for selected recipients', () => {
         const recipients = recipientsFromInputs([
             { id: 1, full_name: 'Ready', primary_email: 'ready@example.com' },
             { id: 2, full_name: 'Missing', primary_email: null },
         ]);
-        const stats = computeCampaignStats(recipients, new Set());
+        const attachmentOptions: AttachmentOption[] = [
+            { id: 'resume', label: 'Resume', sizeMb: 1.2 },
+        ];
+        const stats = computeCampaignStats(recipients, attachmentOptions, new Set(['resume']), [], {
+            max_file_size_mb: 10,
+            max_total_size_mb: 25,
+            max_file_size_bytes: 10 * 1024 * 1024,
+            max_total_size_bytes: 25 * 1024 * 1024,
+            allowed_extensions: ['pdf'],
+        });
         expect(stats.selected).toBe(1);
         expect(stats.missingEmail).toBe(1);
         expect(stats.willSend).toBe(1);
+        expect(stats.attachments).toBe(1);
+        expect(stats.estimatedSizeMb).toBe(1.2);
+        expect(stats.customAttachmentCount).toBe(0);
     });
 });

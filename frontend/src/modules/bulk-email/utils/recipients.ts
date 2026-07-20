@@ -1,5 +1,4 @@
 import type { Candidate } from '@/modules/candidates/services/candidateService';
-import { candidateService } from '@/modules/candidates/services/candidateService';
 import type { Job } from '@/modules/jobs/services/jobsService';
 import type {
     BulkEmailJobContext,
@@ -9,6 +8,7 @@ import type {
     BulkEmailSource,
     RecipientStatus,
 } from '@/modules/bulk-email/types';
+import { resolveRecipientCoordinatorId } from '@/modules/bulk-email/utils/campaignUtils';
 
 function deriveStatus(email: string | null, seenEmails: Set<string>): RecipientStatus {
     if (!email) return 'missing_email';
@@ -59,6 +59,8 @@ export function recipientsFromInputs(
             email_valid: status === 'ready' || status === 'duplicate',
             shortlisted: row.shortlisted ?? true,
             selected: status === 'ready' || status === 'duplicate',
+            candidate_coordinator: row.candidate_coordinator ?? null,
+            candidate_coordinator_id: row.candidate_coordinator_id ?? row.candidate_coordinator?.id ?? null,
         };
     });
 }
@@ -84,6 +86,11 @@ export function recipientInputsFromCandidates(
             candidate_status: candidate.status,
             resume: candidate.resume ?? null,
             shortlisted: jobContext ? true : (candidate.status || '').toLowerCase() === 'shortlisted',
+            candidate_coordinator: candidate.candidate_coordinator ?? null,
+            candidate_coordinator_id: resolveRecipientCoordinatorId({
+                candidate_coordinator: candidate.candidate_coordinator ?? null,
+                candidate_coordinator_id: null,
+            }),
         }));
 }
 
@@ -100,60 +107,4 @@ export function createLaunchConfig(
         source,
         sessionKey,
     };
-}
-
-type ParseListResult = { rows: Candidate[]; count: number };
-
-function parseCandidateListResponse(res: unknown): ParseListResult {
-    if (Array.isArray(res)) {
-        return { rows: res, count: res.length };
-    }
-    if (res && typeof res === 'object' && 'results' in res && Array.isArray((res as { results: unknown }).results)) {
-        const paginated = res as { count?: number; results: Candidate[] };
-        return { rows: paginated.results, count: paginated.count ?? paginated.results.length };
-    }
-    return { rows: [], count: 0 };
-}
-
-export async function resolveSelectedCandidatesForJob(
-    jobId: number,
-    selectedIds: Set<number>,
-    visibleCandidates: Candidate[],
-    totalCount: number,
-    ordering?: string,
-    pageSize = 10,
-): Promise<Candidate[]> {
-    const selected = new Map<number, Candidate>();
-
-    for (const candidate of visibleCandidates) {
-        if (typeof candidate.id !== 'number' || !selectedIds.has(candidate.id)) continue;
-        selected.set(candidate.id, candidate);
-    }
-
-    if (selected.size >= selectedIds.size) {
-        return [...selectedIds]
-            .map((id) => selected.get(id))
-            .filter((candidate): candidate is Candidate => candidate != null);
-    }
-
-    const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
-
-    for (let page = 1; page <= totalPages; page += 1) {
-        const res = await candidateService.getCandidates({
-            best_match_job: jobId,
-            page,
-            ordering,
-        });
-        const { rows } = parseCandidateListResponse(res);
-        for (const candidate of rows) {
-            if (typeof candidate.id === 'number' && selectedIds.has(candidate.id)) {
-                selected.set(candidate.id, candidate);
-            }
-        }
-        if (selected.size >= selectedIds.size) break;
-    }
-
-    return [...selectedIds]
-        .map((id) => selected.get(id))
-        .filter((candidate): candidate is Candidate => candidate != null);
 }

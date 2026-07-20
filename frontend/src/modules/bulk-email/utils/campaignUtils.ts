@@ -1,37 +1,22 @@
-import type { BulkEmailJobContext, BulkEmailRecipient, CampaignStats, MergeContext } from '@/modules/bulk-email/types';
-import { MOCK_ATTACHMENTS } from '@/modules/bulk-email/data/mockAttachments';
+import type { BulkEmailCoordinatorOption } from '@/modules/bulk-email/types';
+import type {
+    AttachmentOption,
+    BulkEmailRecipient,
+    BulkEmailUploadConfig,
+    CampaignStats,
+    CustomBulkEmailAttachment,
+} from '@/modules/bulk-email/types';
 
-const MERGE_PATTERN = /\{\{(\w+)\}\}/g;
+export const BULK_EMAIL_FROM_AUTO = 'auto';
+export const BULK_EMAIL_FROM_AUTO_LABEL = 'Auto (Each Candidate Coordinator)';
 
-export function defaultMergeContext(
-    recipient: BulkEmailRecipient,
-    jobContext?: BulkEmailJobContext | null,
-): MergeContext {
-    return {
-        candidate_name: recipient.full_name,
-        candidate_email: recipient.email || '',
-        candidate_phone: recipient.phone || '',
-        job_title: jobContext?.jobTitle || recipient.job_title,
-        job_location: jobContext?.jobLocation || 'Bengaluru, India',
-        salary: '₹18–22 LPA',
-        company_name: jobContext?.companyName || recipient.company_name,
-        company_website: 'https://company.example.com',
-        recruiter_name: 'Anita Sharma',
-        recruiter_email: 'anita.sharma@company.com',
-        interview_date: 'March 18, 2026',
-        interview_time: '3:00 PM IST',
-        meeting_link: 'https://meet.example.com/interview',
-        joining_date: 'April 1, 2026',
-        offer_amount: '₹20 LPA',
-    };
-}
+export type BulkEmailMergeMode = 'per_candidate' | 'selected_coordinator';
 
-export function applyMergeTags(content: string, context: MergeContext): string {
-    return content.replace(MERGE_PATTERN, (_match, key: string) => {
-        const value = context[key as keyof MergeContext];
-        return value != null && String(value).trim() !== '' ? String(value) : _match;
-    });
-}
+export type FromAccountOption = {
+    id: string;
+    label: string;
+    coordinator?: BulkEmailCoordinatorOption;
+};
 
 export function stripHtml(html: string): string {
     return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -39,7 +24,10 @@ export function stripHtml(html: string): string {
 
 export function computeCampaignStats(
     recipients: BulkEmailRecipient[],
+    attachmentOptions: AttachmentOption[],
     checkedAttachmentIds: Set<string>,
+    customAttachments: CustomBulkEmailAttachment[] = [],
+    uploadConfig?: BulkEmailUploadConfig | null,
 ): CampaignStats {
     const selected = recipients.filter((r) => r.selected).length;
     const ready = recipients.filter((r) => r.selected && r.status === 'ready').length;
@@ -47,11 +35,15 @@ export function computeCampaignStats(
     const missingEmail = recipients.filter((r) => r.status === 'missing_email').length;
     const duplicate = recipients.filter((r) => r.status === 'duplicate').length;
     const invalidEmail = recipients.filter((r) => r.status === 'invalid_email').length;
-    const attachments = checkedAttachmentIds.size;
-    const estimatedSizeMb = MOCK_ATTACHMENTS.filter((a) => checkedAttachmentIds.has(a.id)).reduce(
-        (sum, item) => sum + item.sizeMb,
-        0,
-    );
+    const attachmentCount = checkedAttachmentIds.size;
+    const presetSizeMb = attachmentOptions
+        .filter((a) => checkedAttachmentIds.has(a.id))
+        .reduce((sum, item) => sum + item.sizeMb, 0);
+    const customBytes = customAttachments
+        .filter((item) => item.id && !item.errorMessage)
+        .reduce((sum, item) => sum + item.sizeBytes, 0);
+    const customSizeMb = Math.round((customBytes / (1024 * 1024)) * 10) / 10;
+    const totalAttachmentSizeMb = Math.round((presetSizeMb + customSizeMb) * 10) / 10;
     const willSend = recipients.filter((r) => r.selected && r.status === 'ready').length;
 
     return {
@@ -61,8 +53,12 @@ export function computeCampaignStats(
         missingEmail,
         duplicate,
         invalidEmail,
-        attachments,
-        estimatedSizeMb: Math.round(estimatedSizeMb * 10) / 10,
+        attachments: attachmentCount + customAttachments.filter((item) => item.id).length,
+        estimatedSizeMb: Math.round(presetSizeMb * 10) / 10,
+        customAttachmentCount: customAttachments.filter((item) => item.id).length,
+        customSizeMb,
+        totalAttachmentSizeMb,
+        maxTotalAttachmentSizeMb: uploadConfig?.max_total_size_mb ?? 0,
         willSend,
     };
 }
@@ -74,4 +70,65 @@ export function matchesRecipientFilter(
     if (filter === 'all') return true;
     if (filter === 'selected') return recipient.selected;
     return recipient.status === filter;
+}
+
+export function buildCoordinatorFromOptions(coordinators: BulkEmailCoordinatorOption[]): FromAccountOption[] {
+    const seen = new Set<number>();
+    const options: FromAccountOption[] = [];
+
+    for (const coordinator of coordinators) {
+        if (!coordinator?.id || seen.has(coordinator.id)) continue;
+        seen.add(coordinator.id);
+        options.push({
+            id: String(coordinator.id),
+            label: coordinator.label,
+            coordinator,
+        });
+    }
+
+    return options;
+}
+
+export function buildFromAccountOptions(coordinators: BulkEmailCoordinatorOption[]): FromAccountOption[] {
+    return [
+        { id: BULK_EMAIL_FROM_AUTO, label: BULK_EMAIL_FROM_AUTO_LABEL },
+        ...buildCoordinatorFromOptions(coordinators),
+    ];
+}
+
+export function isAutoFromSelection(fromAccountId: string): boolean {
+    return fromAccountId === BULK_EMAIL_FROM_AUTO;
+}
+
+export function resolveMergePayload(fromAccountId: string): {
+    merge_mode: BulkEmailMergeMode;
+    merge_coordinator_id: number | null;
+} {
+    if (isAutoFromSelection(fromAccountId)) {
+        return { merge_mode: 'per_candidate', merge_coordinator_id: null };
+    }
+    const coordinatorId = Number(fromAccountId);
+    return {
+        merge_mode: 'selected_coordinator',
+        merge_coordinator_id: Number.isFinite(coordinatorId) ? coordinatorId : null,
+    };
+}
+
+export function isValidFromSelection(
+    fromAccountId: string,
+    fromOptions: FromAccountOption[],
+): boolean {
+    if (!fromAccountId) return false;
+    if (isAutoFromSelection(fromAccountId)) return true;
+    return fromOptions.some((option) => option.id === fromAccountId);
+}
+
+export function resolveRecipientCoordinatorId(
+    recipient: Pick<BulkEmailRecipient, 'candidate_coordinator_id' | 'candidate_coordinator'>,
+): number | null {
+    return recipient.candidate_coordinator_id ?? recipient.candidate_coordinator?.id ?? null;
+}
+
+export function resolveDefaultFromAccountId(): string {
+    return BULK_EMAIL_FROM_AUTO;
 }
