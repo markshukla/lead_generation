@@ -41,6 +41,28 @@ describe('usePrint', () => {
         expect(onError).not.toHaveBeenCalled();
     });
 
+    it('awaits async body HTML providers', async () => {
+        const onError = vi.fn();
+        const { result } = renderHook(() =>
+            usePrint({
+                getBodyHtml: async () => '<article>Async report</article>',
+                title: 'Report',
+                onError,
+            }),
+        );
+
+        await act(async () => {
+            await result.current.print();
+        });
+
+        expect(printHtmlDocument).toHaveBeenCalledWith(
+            expect.objectContaining({
+                bodyHtml: '<article>Async report</article>',
+            }),
+        );
+        expect(onError).not.toHaveBeenCalled();
+    });
+
     it('reports error when body HTML is missing', async () => {
         const onError = vi.fn();
         const { result } = renderHook(() =>

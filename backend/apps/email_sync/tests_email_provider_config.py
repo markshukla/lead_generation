@@ -148,6 +148,37 @@ class EmailUnconfiguredApiTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertFalse(response.data["data"]["email_configured"])
 
+    @override_settings(
+        AZURE_TENANT_ID="CHANGE-ME",
+        AZURE_CLIENT_ID="CHANGE-ME",
+        AZURE_CLIENT_SECRET="CHANGE-ME",
+        OUTLOOK_MAILBOX="CHANGE-ME@yourcompany.com",
+    )
+    def test_bulk_send_returns_503_for_placeholder_settings(self):
+        from rest_framework.test import APIClient
+
+        from apps.email_sync.models import BulkEmailBatch
+
+        before = BulkEmailBatch.objects.count()
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+        response = client.post(
+            "/emails/bulk-email/send/",
+            {
+                "subject": "Hello",
+                "body_html": "<p>Hi</p>",
+                "merge_mode": "selected_coordinator",
+                "merge_coordinator_id": self.user.pk,
+                "attachment_types": [],
+                "request_key": "placeholder-req",
+                "recipients": [{"candidate_id": self.candidate.pk}],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.data["error"]["code"], EMAIL_ERROR_CODE_NOT_CONFIGURED)
+        self.assertEqual(BulkEmailBatch.objects.count(), before)
+
     def test_candidate_send_returns_503_when_email_not_configured(self):
         from rest_framework.test import APIClient
 

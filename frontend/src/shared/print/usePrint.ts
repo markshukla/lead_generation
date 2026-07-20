@@ -17,7 +17,7 @@ export function usePrint({
     const [error, setError] = useState<Error | null>(null);
 
     const print = useCallback(async () => {
-        const bodyHtml = getBodyHtml();
+        const bodyHtml = await Promise.resolve(getBodyHtml());
         if (!bodyHtml) {
             const missingContentError = new Error('Unable to prepare print preview.');
             setError(missingContentError);

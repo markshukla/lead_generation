@@ -87,3 +87,8 @@ frontend/npm-debug.log*
 frontend/yarn-debug.log*
 frontend/yarn-error.log*
 frontend/.pnpm-debug.log*
+
+# Shortlist print E2E artifacts (generated locally; not for commit)
+frontend/report-*.png
+frontend/test-artifacts/
+frontend/scripts/e2e/.shortlist-print-validation-bundle.js

@@ -15,6 +15,7 @@ import {
     SHORTLIST_REPORT_STYLES,
 } from '@/modules/jobs/styles/shortlistReportStyles';
 import { usePrint } from '@/shared/print';
+import { buildShortlistReportPrintHtml } from '@/modules/jobs/utils/buildShortlistReportPrintHtml';
 
 type Props = {
     open: boolean;
@@ -35,7 +36,10 @@ export function ShortlistStatusReportModal({ open, model, onClose }: Props) {
     const sheetRef = useRef<HTMLElement>(null);
     const previousFocusRef = useRef<HTMLElement | null>(null);
 
-    const getBodyHtml = useCallback(() => sheetRef.current?.outerHTML ?? null, []);
+    const getBodyHtml = useCallback(async () => {
+        if (!model) return null;
+        return buildShortlistReportPrintHtml(model);
+    }, [model]);
 
     const handlePrintError = useCallback((error: Error) => {
         toast.error(error.message || 'Unable to open print preview.');

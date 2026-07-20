@@ -10,14 +10,15 @@ describe('shortlist report styles', () => {
         expect(SHORTLIST_REPORT_PAGE_CONFIG).toEqual({
             size: 'A4',
             orientation: 'landscape',
-            marginMm: { top: 10, right: 12, bottom: 14, left: 12 },
+            marginMm: { top: 10, right: 12, bottom: 22, left: 12 },
         });
         expect(SHORTLIST_REPORT_STYLES).toContain('.shortlist-report-sheet');
         expect(SHORTLIST_REPORT_STYLES).toContain('print-color-adjust: exact');
         expect(SHORTLIST_REPORT_STYLES).toContain('.shortlist-report-insights');
         expect(SHORTLIST_REPORT_STYLES).toContain('.shortlist-report-kpi-card--total');
         expect(SHORTLIST_REPORT_STYLES).toContain('.shortlist-report-status-chip-dot');
-        expect(SHORTLIST_REPORT_STYLES).toContain('padding-bottom: 8mm');
+        expect(SHORTLIST_REPORT_STYLES).toContain('.shortlist-report-print-page');
+        expect(SHORTLIST_REPORT_STYLES).not.toContain('padding-bottom: 8mm');
         expect(SHORTLIST_REPORT_STYLES).not.toContain('@page');
     });
 

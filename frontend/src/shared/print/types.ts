@@ -28,7 +28,7 @@ export type PrintHtmlDocumentOptions = {
 };
 
 export type UsePrintOptions = {
-    getBodyHtml: () => string | null | undefined;
+    getBodyHtml: () => string | null | undefined | Promise<string | null | undefined>;
     title: string;
     styles?: string;
     page?: PrintPageConfig;

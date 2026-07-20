@@ -1,4 +1,5 @@
 import type { PrintPageConfig } from '@/shared/print/types';
+import { SHORTLIST_REPORT_PRINT_SHEET_RULES } from '@/modules/jobs/styles/shortlistReportPrintSheetRules';
 
 export const SHORTLIST_REPORT_PAGE_CONFIG: PrintPageConfig = {
     size: 'A4',
@@ -6,7 +7,7 @@ export const SHORTLIST_REPORT_PAGE_CONFIG: PrintPageConfig = {
     marginMm: {
         top: 10,
         right: 12,
-        bottom: 14,
+        bottom: 22,
         left: 12,
     },
 };
@@ -392,6 +393,8 @@ export const SHORTLIST_REPORT_STYLES = `
     table-layout: fixed;
     width: 100%;
     border-collapse: collapse;
+    page-break-inside: auto;
+    break-inside: auto;
 }
 
 .shortlist-report-table thead {
@@ -496,6 +499,21 @@ export const SHORTLIST_REPORT_STYLES = `
     line-height: 1.3;
 }
 
+.shortlist-report-page-indicator {
+    flex-shrink: 0;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    color: #64748b;
+    font-variant-numeric: tabular-nums;
+}
+
+.shortlist-report-continuation-label {
+    font-weight: 500;
+    text-transform: none;
+    letter-spacing: normal;
+    color: #64748b;
+}
+
 @media (max-width: 900px) {
     .shortlist-report-meta {
         grid-template-columns: 1fr;
@@ -512,211 +530,23 @@ export const SHORTLIST_REPORT_STYLES = `
         overflow: visible !important;
     }
 
-    .shortlist-report-sheet,
-    .shortlist-report-sheet * {
-        -webkit-print-color-adjust: exact !important;
-        print-color-adjust: exact !important;
-    }
-
-    .shortlist-report-sheet {
-        font-size: 8pt;
-        line-height: 1.25;
-        padding-bottom: 8mm;
-        overflow: visible;
-        height: auto;
-    }
-
-    .shortlist-report-header {
-        margin-bottom: 6px;
-        padding-bottom: 5px;
-    }
-
-    .shortlist-report-title-row {
-        margin-bottom: 5px;
-        gap: 6px;
-    }
-
-    .shortlist-report-title-icon {
-        width: 22px;
-        height: 22px;
-        border-radius: 4px;
-    }
-
-    .shortlist-report-title-icon-svg {
-        width: 12px;
-        height: 12px;
-    }
-
-    .shortlist-report-title {
-        font-size: 12pt;
-    }
-
-    .shortlist-report-meta {
-        gap: 3px 14px;
-        padding: 5px 8px;
-        border-radius: 4px;
-    }
-
-    .shortlist-report-meta dt {
-        font-size: 6pt;
-    }
-
-    .shortlist-report-meta dd {
-        font-size: 7.5pt;
-    }
-
-    .shortlist-report-meta-icon {
-        width: 9px;
-        height: 9px;
-    }
-
-    .shortlist-report-insights {
-        grid-template-columns: minmax(0, 1fr) 185px;
-        gap: 6px;
-        margin-bottom: 6px;
-        break-inside: avoid;
-        page-break-inside: avoid;
-    }
-
-    .shortlist-report-kpi-grid {
-        grid-template-columns: repeat(auto-fit, minmax(58px, 1fr));
-        gap: 3px;
-    }
-
-    .shortlist-report-kpi-card {
-        padding: 3px 4px;
-        gap: 3px;
-        border-radius: 4px;
-        box-shadow: none;
-        flex-direction: column;
-        align-items: flex-start;
-    }
-
-    .shortlist-report-kpi-icon {
-        width: 14px;
-        height: 14px;
-        border-radius: 3px;
-    }
-
-    .shortlist-report-kpi-icon-svg {
-        width: 8px;
-        height: 8px;
-    }
-
-    .shortlist-report-kpi-count {
-        font-size: 9pt;
-    }
-
-    .shortlist-report-kpi-label {
-        font-size: 5pt;
-        margin-top: 0;
-    }
-
-    .shortlist-report-coordinator-section {
-        padding: 5px 7px;
-        border-radius: 4px;
-    }
-
-    .shortlist-report-section-title,
-    .shortlist-report-section-title--table {
-        margin-bottom: 3px;
-        font-size: 6pt;
-    }
-
-    .shortlist-report-coordinator-item {
-        padding: 1px 0;
-        font-size: 7pt;
-    }
-
-    .shortlist-report-coordinator-avatar {
-        width: 14px;
-        height: 14px;
-    }
-
-    .shortlist-report-coordinator-avatar-icon {
-        width: 8px;
-        height: 8px;
-    }
-
-    .shortlist-report-coordinator-count {
-        font-size: 6pt;
-        padding: 0 4px;
-        min-width: 16px;
-    }
-
-    .shortlist-report-candidates {
-        break-inside: auto;
-        page-break-inside: auto;
-    }
-
-    .shortlist-report-table-wrap {
-        overflow: visible;
-        max-height: none;
-        box-shadow: none;
-        border-radius: 4px;
-    }
-
-    .shortlist-report-table {
-        font-size: 7pt;
-    }
-
-    .shortlist-report-table thead th {
-        padding: 3px 6px;
-        font-size: 6pt;
-    }
-
-    .shortlist-report-table tbody td {
-        padding: 2px 6px;
-        font-size: 7pt;
-    }
-
-    .shortlist-report-status-chip {
-        font-size: 6pt;
-        padding: 1px 5px 1px 4px;
-    }
-
-    .shortlist-report-status-chip-dot {
-        width: 4px;
-        height: 4px;
-    }
-
-    .shortlist-report-sheet--preview .shortlist-report-table thead th {
-        position: static;
-        box-shadow: none;
-    }
-
-    .shortlist-report-sheet--preview .shortlist-report-kpi-card:hover {
-        transform: none;
-    }
-
-    .shortlist-report-footer {
-        margin-top: 0 !important;
-        padding-top: 0 !important;
-        border-top: none !important;
-    }
-
-    .shortlist-report-footer.print-footer-fixed {
-        position: fixed;
-        bottom: 0;
-        left: 0;
-        right: 0;
+    .shortlist-report-print-document {
         margin: 0;
-        padding: 1.5mm 12mm 0;
-        background: #fff;
-        border-top: 1px solid #e2e8f0 !important;
-        z-index: 100;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        font-size: 6.5pt;
-        color: #64748b;
-        break-inside: avoid;
-        page-break-inside: avoid;
+        padding: 0;
     }
 
-    .shortlist-report-footer-meta {
-        font-size: 6.5pt;
-        gap: 2px 10px;
+    .shortlist-report-print-page {
+        break-after: page;
+        page-break-after: always;
+        box-sizing: border-box;
+        overflow: visible;
     }
+
+    .shortlist-report-print-page:last-child {
+        break-after: auto;
+        page-break-after: auto;
+    }
+
+    ${SHORTLIST_REPORT_PRINT_SHEET_RULES}
 }
 `;
