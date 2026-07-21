@@ -371,7 +371,7 @@ function pushPdfPreviewToNewTab(pdfBlobUrl: string, download: DocumentDownloadAc
     }
 }
 
-function createDownloadActionFromBytes(
+export function createDownloadActionFromBytes(
     arrayBuffer: ArrayBuffer,
     savedHref: string | null | undefined,
     file: File | null,
@@ -379,13 +379,9 @@ function createDownloadActionFromBytes(
     const filename = file?.name || savedHrefBasename(savedHref);
     const mime = file?.type || mimeTypeForSavedHref(savedHref) || 'application/octet-stream';
     const blob = new Blob([arrayBuffer], { type: mime });
-    const originalHref = savedHref && isAbsoluteHttpUrl(savedHref) ? savedHref : null;
-    if (originalHref) {
-        return {
-            href: originalHref,
-            filename,
-        };
-    }
+    // Always download from the bytes we already fetched. Linking to savedHref breaks when
+    // list/detail APIs return expiring S3 presigned URLs, and API-hosted URLs need auth headers
+    // that a plain <a download> cannot send.
     const blobUrl = URL.createObjectURL(blob);
     return {
         href: blobUrl,

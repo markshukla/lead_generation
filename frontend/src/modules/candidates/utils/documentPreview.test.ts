@@ -7,6 +7,7 @@ vi.mock('@/modules/candidates/utils/documentLink', () => ({
 }));
 
 import {
+    createDownloadActionFromBytes,
     documentPreviewKind,
     escapeHtml,
     fileToPdfPreviewBlob,
@@ -45,6 +46,43 @@ describe('document preview helpers', () => {
         });
         expect(html).toContain('&lt;script&gt;');
         expect(html).toContain('Download original file');
+    });
+
+    it('builds download links from fetched bytes instead of expiring presigned URLs', () => {
+        const action = createDownloadActionFromBytes(
+            new TextEncoder().encode('hello').buffer,
+            'https://bucket.s3.amazonaws.com/jd.txt?X-Amz-Expires=3600&X-Amz-Signature=abc',
+            null,
+        );
+        expect(action.href.startsWith('blob:')).toBe(true);
+        expect(action.filename).toBe('jd.txt');
+        expect(action.blobUrl).toBe(action.href);
+        expect(action.href).not.toContain('s3.amazonaws.com');
+    });
+
+    it('preserves filename and MIME type for fresh file uploads', () => {
+        const file = new File(['Role summary'], 'pasted-job-description.txt', { type: 'text/plain' });
+        const action = createDownloadActionFromBytes(
+            new TextEncoder().encode('Role summary').buffer,
+            null,
+            file,
+        );
+        expect(action.href.startsWith('blob:')).toBe(true);
+        expect(action.filename).toBe('pasted-job-description.txt');
+        expect(action.blobUrl).toBeTruthy();
+    });
+
+    it('embeds blob download href in preview HTML, never presigned S3 URLs', () => {
+        const action = createDownloadActionFromBytes(
+            new TextEncoder().encode('JD body').buffer,
+            'https://techbeamleadgeneration.s3.amazonaws.com/jd_descriptions/pasted-job-description.txt?X-Amz-Expires=3600',
+            null,
+        );
+        const html = wrapDocumentPreviewHtmlDocument('<pre>JD body</pre>', action);
+        expect(html).toContain('Download original file');
+        expect(html).toContain('download=');
+        expect(html).not.toContain('s3.amazonaws.com');
+        expect(html).not.toContain('X-Amz-Expires');
     });
 
     it('escapes HTML entities', () => {

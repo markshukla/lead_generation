@@ -160,6 +160,24 @@ class JobDescriptionJdFileApiTests(APITestCase):
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         )
 
+    def test_jd_file_streams_inline_txt(self):
+        self.job.jd_description.save(
+            "pasted-job-description.txt",
+            ContentFile(b"HR Intern role summary"),
+            save=True,
+        )
+        response = self.client.get(f"/jobs/job-descriptions/{self.job.pk}/jd-file/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("inline", response.get("Content-Disposition", "").lower())
+        self.assertIn("pasted-job-description.txt", response.get("Content-Disposition", ""))
+        self.assertEqual(response["Content-Type"].split(";")[0], "text/plain")
+        self.assertEqual(b"".join(response.streaming_content), b"HR Intern role summary")
+
+    def test_jd_file_requires_authentication(self):
+        self.client.force_authenticate(user=None)
+        response = self.client.get(f"/jobs/job-descriptions/{self.job.pk}/jd-file/")
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
     def test_create_rejects_invalid_docx_bytes(self):
         upload = SimpleUploadedFile(
             "broken.docx",

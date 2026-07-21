@@ -59,6 +59,7 @@ import {
     buildEmbeddedDocumentPreview,
     openDocumentInNewTab,
     pdfPreviewIframeSrc,
+    resolveMediaUrl,
 } from '@/modules/candidates/utils/documentPreview';
 
 /** Table header cells — match Short Listed / candidates list header typography */
@@ -675,6 +676,8 @@ function PostNewJobModal({
     };
 
     const savedJdHref = initialData?.jd_description && !clearSavedJd ? initialData.jd_description : null;
+    const savedJdFetchUrl =
+        initialData?.id && savedJdHref ? resolveMediaUrl(API_ROUTES.jobs.jdFile(initialData.id)) : null;
 
     const openJdPreview = useCallback(async () => {
         const hasSaved = Boolean(savedJdHref);
@@ -688,6 +691,7 @@ function PostNewJobModal({
             const preview = await buildEmbeddedDocumentPreview({
                 file: jdFile,
                 savedHref: savedJdHref,
+                savedAbsoluteUrl: savedJdFetchUrl ?? undefined,
             });
             jdPreviewRevokeRef.current = preview.revoke;
             setJdPreviewSandboxed(preview.sandboxed);
@@ -700,19 +704,20 @@ function PostNewJobModal({
         } finally {
             setJdPreviewLoading(false);
         }
-    }, [dismissJdPreview, jdFile, savedJdHref]);
+    }, [dismissJdPreview, jdFile, savedJdFetchUrl, savedJdHref]);
 
     const openJdInNewTabFallback = useCallback(() => {
         void openDocumentInNewTab({
             file: jdFile,
             savedHref: savedJdHref,
+            savedAbsoluteUrl: savedJdFetchUrl ?? undefined,
         }).catch((err) => {
             setErrors((p) => ({
                 ...p,
                 jd_description: getApiError(err) || 'Could not open this document.',
             }));
         });
-    }, [jdFile, savedJdHref]);
+    }, [jdFile, savedJdFetchUrl, savedJdHref]);
 
     useEffect(() => {
         if (jdInputMode !== 'paste') {
@@ -2241,6 +2246,10 @@ function JobsPageInner() {
                     savedHref={job.jd_description}
                     previewFetchHref={job.jd_description ? API_ROUTES.jobs.jdFile(job.id) : null}
                     title="Open job description"
+                    unavailableTitle="Job description unavailable"
+                    onUnavailable={() =>
+                        toast.error('Could not open this job description. Please sign in again or refresh the page.')
+                    }
                 >
                     <FileText className="h-4 w-4" aria-hidden />
                 </DocumentOpenButton>

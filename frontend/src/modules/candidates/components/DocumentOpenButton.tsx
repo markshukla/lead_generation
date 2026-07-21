@@ -68,7 +68,8 @@ export function DocumentOpenButton({
                 savedHref,
                 savedAbsoluteUrl: previewFetchUrl,
             }).catch(() => {
-                openSavedDocumentInNewTab(link.absoluteUrl, savedHref);
+                // Never fall back to stored presigned S3 URLs — they expire and break download.
+                onUnavailable?.();
             });
             return;
         }

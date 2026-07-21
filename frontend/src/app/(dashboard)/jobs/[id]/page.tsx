@@ -2,11 +2,14 @@
 
 import React, { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, Briefcase, MapPin, Calendar, User, Building2 } from 'lucide-react';
+import { ArrowLeft, Briefcase, MapPin, Calendar, User, Building2, FileText } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { DocumentOpenButton } from '@/modules/candidates/components/DocumentOpenButton';
 import { jobsService, Job } from '@/modules/jobs/services/jobsService';
 import { getJobOwnerDisplayFromJob } from '@/modules/jobs/jobOwnerDisplay';
 import { getApiError } from '@/lib/apiUtils';
+import { API_ROUTES } from '@/services/apiRoutes';
+import { toast } from 'sonner';
 
 const JOB_TYPE_LABELS: Record<string, string> = {
     full_time: 'Full Time',
@@ -191,6 +194,32 @@ export default function JobDetailPage() {
                                     </dd>
                                 </div>
                             </div>
+                            {job.jd_description ? (
+                                <div className="flex gap-3">
+                                    <FileText className="h-5 w-5 text-gray-400 shrink-0 mt-0.5" />
+                                    <div>
+                                        <dt className="text-xs font-medium text-gray-500 uppercase">Job Description</dt>
+                                        <dd className="mt-1">
+                                            <DocumentOpenButton
+                                                href={job.jd_description}
+                                                savedHref={job.jd_description}
+                                                previewFetchHref={API_ROUTES.jobs.jdFile(job.id)}
+                                                title="Open job description"
+                                                unavailableTitle="Job description unavailable"
+                                                onUnavailable={() =>
+                                                    toast.error(
+                                                        'Could not open this job description. Please sign in again or refresh the page.',
+                                                    )
+                                                }
+                                                className="gap-1.5 rounded-md border border-purple-200 bg-purple-50 px-2.5 py-1 text-xs font-semibold text-purple-700 hover:bg-purple-100"
+                                            >
+                                                <FileText className="h-3.5 w-3.5" aria-hidden />
+                                                <span>View JD</span>
+                                            </DocumentOpenButton>
+                                        </dd>
+                                    </div>
+                                </div>
+                            ) : null}
                         </dl>
                     </div>
                 </div>
