@@ -4,6 +4,7 @@ import {
     requireResolvedDocumentLink,
     resolveDocumentLink,
 } from '@/modules/candidates/utils/documentLink';
+import { downloadBlob } from '@/shared/download/downloadBlob';
 import { buildHtmlDocument } from '@/shared/html/buildHtmlDocument';
 import { escapeHtml } from '@/shared/html/escapeHtml';
 
@@ -202,7 +203,36 @@ function mimeTypeForSavedHref(savedHref: string | null | undefined): string | un
 function buildDownloadToolbarMarkup(download: DocumentDownloadAction): string {
     const safeName = escapeHtml(download.filename);
     const safeUrl = escapeHtml(download.href);
-    return `<div class="doc-toolbar"><a class="doc-download" href="${safeUrl}" download="${safeName}">Download original file</a><span class="doc-filename">${safeName}</span></div>`;
+    return `<div class="doc-toolbar"><a class="doc-download" href="#" download="${safeName}" data-download-url="${safeUrl}" data-download-filename="${safeName}">Download original file</a><span class="doc-filename">${safeName}</span></div>`;
+}
+
+function buildDownloadToolbarScript(): string {
+    const source = String.raw`(() => {
+  const anchor = document.querySelector('.doc-download');
+  if (!(anchor instanceof HTMLAnchorElement)) return;
+  anchor.addEventListener('click', async (event) => {
+    event.preventDefault();
+    const sourceUrl = anchor.dataset.downloadUrl;
+    const filename = anchor.dataset.downloadFilename || anchor.getAttribute('download') || 'document';
+    if (!sourceUrl) return;
+    try {
+      const response = await fetch(sourceUrl);
+      if (!response.ok) throw new Error('fetch failed');
+      const blob = await response.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 30000);
+    } catch (error) {
+      console.error('Document preview download failed', error);
+    }
+  });
+})();`;
+    return `<script>${source}</script>`;
 }
 
 const DOCUMENT_PREVIEW_BASE_STYLES = `
@@ -224,19 +254,21 @@ export function wrapDocumentPreviewHtmlDocument(
     download?: DocumentDownloadAction,
 ): string {
     const toolbar = download ? buildDownloadToolbarMarkup(download) : '';
+    const script = download ? buildDownloadToolbarScript() : '';
     return buildHtmlDocument({
         title: download?.filename ?? 'Document preview',
-        bodyHtml: `${toolbar}<div class="doc-content">${innerBody}</div>`,
+        bodyHtml: `${toolbar}${script}<div class="doc-content">${innerBody}</div>`,
         styles: DOCUMENT_PREVIEW_BASE_STYLES,
     });
 }
 
 function wrapPdfPreviewHtmlDocument(pdfBlobUrl: string, download: DocumentDownloadAction): string {
     const toolbar = buildDownloadToolbarMarkup(download);
+    const script = buildDownloadToolbarScript();
     const safePdfUrl = escapeHtml(pdfBlobUrl);
     return buildHtmlDocument({
         title: download.filename,
-        bodyHtml: `${toolbar}<iframe class="doc-pdf-frame" src="${safePdfUrl}" title="${escapeHtml(download.filename)}"></iframe>`,
+        bodyHtml: `${toolbar}${script}<iframe class="doc-pdf-frame" src="${safePdfUrl}" title="${escapeHtml(download.filename)}"></iframe>`,
         styles: DOCUMENT_PREVIEW_BASE_STYLES,
     });
 }
@@ -388,6 +420,18 @@ export function createDownloadActionFromBytes(
         filename,
         blobUrl,
     };
+}
+
+export async function downloadPreviewSourceHref(
+    sourceHref: string,
+    filename: string,
+): Promise<void> {
+    const response = await fetch(sourceHref);
+    if (!response.ok) {
+        throw new Error('fetch failed');
+    }
+    const blob = await response.blob();
+    downloadBlob(blob, filename);
 }
 
 /**

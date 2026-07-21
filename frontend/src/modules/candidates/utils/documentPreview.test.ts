@@ -46,6 +46,8 @@ describe('document preview helpers', () => {
         });
         expect(html).toContain('&lt;script&gt;');
         expect(html).toContain('Download original file');
+        expect(html).toContain('data-download-url="https://example.com/doc.pdf"');
+        expect(html).toContain("href=\"#\"");
     });
 
     it('builds download links from fetched bytes instead of expiring presigned URLs', () => {
@@ -81,6 +83,8 @@ describe('document preview helpers', () => {
         const html = wrapDocumentPreviewHtmlDocument('<pre>JD body</pre>', action);
         expect(html).toContain('Download original file');
         expect(html).toContain('download=');
+        expect(html).toContain('data-download-url="blob:');
+        expect(html).toContain('fetch(sourceUrl)');
         expect(html).not.toContain('s3.amazonaws.com');
         expect(html).not.toContain('X-Amz-Expires');
     });
