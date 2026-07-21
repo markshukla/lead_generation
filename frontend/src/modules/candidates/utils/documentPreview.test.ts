@@ -46,8 +46,7 @@ describe('document preview helpers', () => {
         });
         expect(html).toContain('&lt;script&gt;');
         expect(html).toContain('Download original file');
-        expect(html).toContain('data-download-url="https://example.com/doc.pdf"');
-        expect(html).toContain("href=\"#\"");
+        expect(html).toContain('href="https://example.com/doc.pdf"');
     });
 
     it('builds download links from fetched bytes instead of expiring presigned URLs', () => {
@@ -83,10 +82,25 @@ describe('document preview helpers', () => {
         const html = wrapDocumentPreviewHtmlDocument('<pre>JD body</pre>', action);
         expect(html).toContain('Download original file');
         expect(html).toContain('download=');
-        expect(html).toContain('data-download-url="blob:');
-        expect(html).toContain('fetch(sourceUrl)');
+        expect(html).toContain('href="blob:');
         expect(html).not.toContain('s3.amazonaws.com');
         expect(html).not.toContain('X-Amz-Expires');
+    });
+
+    it('can prepare JD download bytes inside the preview tab when requested', () => {
+        const action = createDownloadActionFromBytes(
+            new TextEncoder().encode('JD body').buffer,
+            'https://techbeamleadgeneration.s3.amazonaws.com/jd_descriptions/pasted-job-description.txt?X-Amz-Expires=3600',
+            null,
+            { prepareInPreviewTab: true },
+        );
+        const html = wrapDocumentPreviewHtmlDocument('<pre>JD body</pre>', action);
+        expect(action.preparedInPreviewTab).toBe(true);
+        expect(action.previewSourceBase64).toBeTruthy();
+        expect(action.previewSourceMime).toBe('text/plain');
+        expect(html).toContain('data-download-bytes="');
+        expect(html).toContain('data-download-mime="text/plain"');
+        expect(html).toContain('const binary = atob(base64)');
     });
 
     it('escapes HTML entities', () => {

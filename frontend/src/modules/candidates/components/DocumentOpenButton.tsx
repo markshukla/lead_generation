@@ -17,6 +17,8 @@ export type DocumentOpenButtonProps = {
     savedHref?: string | null;
     /** Optional authenticated same-origin URL to fetch preview bytes (avoids S3 CORS). */
     previewFetchHref?: string | null;
+    /** When true, prepare the final download URL inside the preview tab before the user clicks. */
+    prepareDownloadInPreviewTab?: boolean;
     className?: string;
     emptyClassName?: string;
     emptyPlaceholder?: ReactNode;
@@ -38,6 +40,7 @@ export function DocumentOpenButton({
     children,
     savedHref,
     previewFetchHref,
+    prepareDownloadInPreviewTab = false,
     className,
     emptyClassName = 'text-gray-300',
     emptyPlaceholder = '—',
@@ -67,6 +70,7 @@ export function DocumentOpenButton({
                 file: null,
                 savedHref,
                 savedAbsoluteUrl: previewFetchUrl,
+                prepareDownloadInPreviewTab,
             }).catch(() => {
                 // Never fall back to stored presigned S3 URLs — they expire and break download.
                 onUnavailable?.();

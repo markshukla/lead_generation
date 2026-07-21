@@ -65,8 +65,35 @@ describe('DocumentOpenButton JD integration', () => {
             file: null,
             savedHref: presigned,
             savedAbsoluteUrl: 'https://app.example.com/api/jobs/job-descriptions/99/jd-file/',
+            prepareDownloadInPreviewTab: false,
         });
         expect(openSavedDocumentInNewTab).not.toHaveBeenCalled();
+    });
+
+    it('forwards JD-only preview download preparation when requested', () => {
+        const presigned =
+            'https://techbeamleadgeneration.s3.amazonaws.com/jd_descriptions/pasted-job-description.txt?X-Amz-Expires=3600';
+
+        render(
+            <DocumentOpenButton
+                href={presigned}
+                savedHref={presigned}
+                previewFetchHref="/jobs/job-descriptions/99/jd-file/"
+                prepareDownloadInPreviewTab
+                title="Open job description"
+            >
+                Open
+            </DocumentOpenButton>,
+        );
+
+        fireEvent.click(screen.getByTitle('Open job description'));
+
+        expect(openDocumentInNewTab).toHaveBeenCalledWith({
+            file: null,
+            savedHref: presigned,
+            savedAbsoluteUrl: 'https://app.example.com/api/jobs/job-descriptions/99/jd-file/',
+            prepareDownloadInPreviewTab: true,
+        });
     });
 
     it('does not fall back to presigned S3 URL when authenticated fetch fails', async () => {

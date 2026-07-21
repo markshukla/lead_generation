@@ -4,7 +4,6 @@ import {
     requireResolvedDocumentLink,
     resolveDocumentLink,
 } from '@/modules/candidates/utils/documentLink';
-import { downloadBlob } from '@/shared/download/downloadBlob';
 import { buildHtmlDocument } from '@/shared/html/buildHtmlDocument';
 import { escapeHtml } from '@/shared/html/escapeHtml';
 
@@ -187,6 +186,9 @@ export type DocumentDownloadAction = {
     href: string;
     filename: string;
     blobUrl?: string;
+    preparedInPreviewTab?: boolean;
+    previewSourceBase64?: string;
+    previewSourceMime?: string;
 };
 
 function savedHrefBasename(savedHref: string | null | undefined): string {
@@ -203,34 +205,34 @@ function mimeTypeForSavedHref(savedHref: string | null | undefined): string | un
 function buildDownloadToolbarMarkup(download: DocumentDownloadAction): string {
     const safeName = escapeHtml(download.filename);
     const safeUrl = escapeHtml(download.href);
-    return `<div class="doc-toolbar"><a class="doc-download" href="#" download="${safeName}" data-download-url="${safeUrl}" data-download-filename="${safeName}">Download original file</a><span class="doc-filename">${safeName}</span></div>`;
+    if (download.preparedInPreviewTab && download.previewSourceBase64 && download.previewSourceMime) {
+        return `<div class="doc-toolbar"><a class="doc-download" href="#" download="${safeName}" data-download-filename="${safeName}" data-download-mime="${escapeHtml(download.previewSourceMime)}" data-download-bytes="${download.previewSourceBase64}">Download original file</a><span class="doc-filename">${safeName}</span></div>`;
+    }
+    return `<div class="doc-toolbar"><a class="doc-download" href="${safeUrl}" download="${safeName}">Download original file</a><span class="doc-filename">${safeName}</span></div>`;
 }
 
 function buildDownloadToolbarScript(): string {
     const source = String.raw`(() => {
   const anchor = document.querySelector('.doc-download');
   if (!(anchor instanceof HTMLAnchorElement)) return;
-  anchor.addEventListener('click', async (event) => {
-    event.preventDefault();
-    const sourceUrl = anchor.dataset.downloadUrl;
-    const filename = anchor.dataset.downloadFilename || anchor.getAttribute('download') || 'document';
-    if (!sourceUrl) return;
-    try {
-      const response = await fetch(sourceUrl);
-      if (!response.ok) throw new Error('fetch failed');
-      const blob = await response.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = blobUrl;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 30000);
-    } catch (error) {
-      console.error('Document preview download failed', error);
+  const base64 = anchor.dataset.downloadBytes;
+  const mime = anchor.dataset.downloadMime;
+  if (!base64 || !mime) return;
+  try {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
     }
-  });
+    const blob = new Blob([bytes], { type: mime });
+    const downloadUrl = URL.createObjectURL(blob);
+    anchor.href = downloadUrl;
+    window.addEventListener('beforeunload', () => {
+      URL.revokeObjectURL(downloadUrl);
+    });
+  } catch (error) {
+    console.error('Document preview download preparation failed', error);
+  }
 })();`;
     return `<script>${source}</script>`;
 }
@@ -254,7 +256,7 @@ export function wrapDocumentPreviewHtmlDocument(
     download?: DocumentDownloadAction,
 ): string {
     const toolbar = download ? buildDownloadToolbarMarkup(download) : '';
-    const script = download ? buildDownloadToolbarScript() : '';
+    const script = download?.preparedInPreviewTab ? buildDownloadToolbarScript() : '';
     return buildHtmlDocument({
         title: download?.filename ?? 'Document preview',
         bodyHtml: `${toolbar}${script}<div class="doc-content">${innerBody}</div>`,
@@ -264,7 +266,7 @@ export function wrapDocumentPreviewHtmlDocument(
 
 function wrapPdfPreviewHtmlDocument(pdfBlobUrl: string, download: DocumentDownloadAction): string {
     const toolbar = buildDownloadToolbarMarkup(download);
-    const script = buildDownloadToolbarScript();
+    const script = download.preparedInPreviewTab ? buildDownloadToolbarScript() : '';
     const safePdfUrl = escapeHtml(pdfBlobUrl);
     return buildHtmlDocument({
         title: download.filename,
@@ -338,8 +340,11 @@ async function renderDocxHtmlPreviewInNewTab(
     arrayBuffer: ArrayBuffer,
     savedHref: string | null | undefined,
     file: File | null,
+    prepareDownloadInPreviewTab = false,
 ): Promise<void> {
-    const download = createDownloadActionFromBytes(arrayBuffer, savedHref, file);
+    const download = createDownloadActionFromBytes(arrayBuffer, savedHref, file, {
+        prepareInPreviewTab: prepareDownloadInPreviewTab,
+    });
     const mammoth = await import('mammoth');
     const { value } = await mammoth.convertToHtml({ arrayBuffer });
     pushHtmlPreviewToNewTab(value, download);
@@ -407,9 +412,19 @@ export function createDownloadActionFromBytes(
     arrayBuffer: ArrayBuffer,
     savedHref: string | null | undefined,
     file: File | null,
+    options?: { prepareInPreviewTab?: boolean },
 ): DocumentDownloadAction {
     const filename = file?.name || savedHrefBasename(savedHref);
     const mime = file?.type || mimeTypeForSavedHref(savedHref) || 'application/octet-stream';
+    if (options?.prepareInPreviewTab) {
+        return {
+            href: '#',
+            filename,
+            preparedInPreviewTab: true,
+            previewSourceBase64: arrayBufferToBase64(arrayBuffer),
+            previewSourceMime: mime,
+        };
+    }
     const blob = new Blob([arrayBuffer], { type: mime });
     // Always download from the bytes we already fetched. Linking to savedHref breaks when
     // list/detail APIs return expiring S3 presigned URLs, and API-hosted URLs need auth headers
@@ -422,16 +437,15 @@ export function createDownloadActionFromBytes(
     };
 }
 
-export async function downloadPreviewSourceHref(
-    sourceHref: string,
-    filename: string,
-): Promise<void> {
-    const response = await fetch(sourceHref);
-    if (!response.ok) {
-        throw new Error('fetch failed');
+function arrayBufferToBase64(arrayBuffer: ArrayBuffer): string {
+    const bytes = new Uint8Array(arrayBuffer);
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+        const chunk = bytes.subarray(i, i + chunkSize);
+        binary += String.fromCharCode(...chunk);
     }
-    const blob = await response.blob();
-    downloadBlob(blob, filename);
+    return btoa(binary);
 }
 
 /**
@@ -505,6 +519,7 @@ export async function openDocumentInNewTab(options: {
     file: File | null;
     savedHref?: string | null;
     savedAbsoluteUrl?: string;
+    prepareDownloadInPreviewTab?: boolean;
     /** Override extension sniffing (e.g. HEAD Content-Type on extensionless S3 keys). */
     previewKind?: DocumentPreviewKind;
 }): Promise<void> {
@@ -513,13 +528,20 @@ export async function openDocumentInNewTab(options: {
 
     if (kind === 'docx') {
         const arrayBuffer = await loadDocumentBytes(options);
-        await renderDocxHtmlPreviewInNewTab(arrayBuffer, savedHref, options.file);
+        await renderDocxHtmlPreviewInNewTab(
+            arrayBuffer,
+            savedHref,
+            options.file,
+            options.prepareDownloadInPreviewTab,
+        );
         return;
     }
 
     if (kind === 'txt') {
         const arrayBuffer = await loadDocumentBytes(options);
-        const download = createDownloadActionFromBytes(arrayBuffer, savedHref, options.file);
+        const download = createDownloadActionFromBytes(arrayBuffer, savedHref, options.file, {
+            prepareInPreviewTab: options.prepareDownloadInPreviewTab,
+        });
         const text = new TextDecoder('utf-8', { fatal: false }).decode(arrayBuffer);
         pushHtmlPreviewToNewTab(`<pre>${escapeHtml(text)}</pre>`, download);
         return;

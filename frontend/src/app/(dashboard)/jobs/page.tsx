@@ -711,6 +711,7 @@ function PostNewJobModal({
             file: jdFile,
             savedHref: savedJdHref,
             savedAbsoluteUrl: savedJdFetchUrl ?? undefined,
+            prepareDownloadInPreviewTab: true,
         }).catch((err) => {
             setErrors((p) => ({
                 ...p,
@@ -2245,6 +2246,7 @@ function JobsPageInner() {
                     href={job.jd_description}
                     savedHref={job.jd_description}
                     previewFetchHref={job.jd_description ? API_ROUTES.jobs.jdFile(job.id) : null}
+                    prepareDownloadInPreviewTab
                     title="Open job description"
                     unavailableTitle="Job description unavailable"
                     onUnavailable={() =>

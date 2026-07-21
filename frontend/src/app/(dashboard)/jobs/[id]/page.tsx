@@ -204,6 +204,7 @@ export default function JobDetailPage() {
                                                 href={job.jd_description}
                                                 savedHref={job.jd_description}
                                                 previewFetchHref={API_ROUTES.jobs.jdFile(job.id)}
+                                                prepareDownloadInPreviewTab
                                                 title="Open job description"
                                                 unavailableTitle="Job description unavailable"
                                                 onUnavailable={() =>
