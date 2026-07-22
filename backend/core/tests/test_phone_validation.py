@@ -12,8 +12,8 @@ class PhoneValidationTests(SimpleTestCase):
         self.assertIsNone(validate_phone_optional("   "))
 
     def test_accepts_common_international_formats(self):
-        self.assertEqual(validate_phone_optional("+919876543210"), "+919876543210")
-        self.assertEqual(validate_phone_optional("9876543210"), "+919876543210")
+        self.assertEqual(validate_phone_optional("+911234567890"), "+911234567890")
+        self.assertEqual(validate_phone_optional("9876543210"), "+911234567890")
         self.assertEqual(validate_phone_optional("+1-202-555-0100"), "+12025550100")
         self.assertEqual(validate_phone_optional("+44 7700 900123"), "+447700900123")
 

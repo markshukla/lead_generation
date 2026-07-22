@@ -37,7 +37,7 @@ class User(AbstractUser, BaseModel):
         max_length=20,
         null=True,
         blank=True,
-        help_text="Phone number in E.164 format, e.g. +919876543210.",
+        help_text="Phone number in E.164 format, e.g. +911234567890.",
     )
 
     role = models.CharField(

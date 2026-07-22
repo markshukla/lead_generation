@@ -6,7 +6,7 @@ Reuses Candidate multipart write field definitions so Swagger UI stays consisten
 
 from apps.candidates.api_descriptions import CANDIDATE_WRITE_MULTIPART_PROPERTIES
 
-BENCHPOOL_PHONE_EXAMPLE = "+919876543210"
+BENCHPOOL_PHONE_EXAMPLE = "+911234567890"
 BENCHPOOL_ADDITIONAL_INFORMATION_EXAMPLE = (
     '{"remarks":"Available immediately","preferred_location":"Bangalore","experience":"5 years"}'
 )

@@ -142,7 +142,7 @@ class BenchPoolApiTests(APITestCase):
 
     def test_create_accepts_valid_international_phone_numbers(self):
         cases = (
-            ("bench.phone.in@example.com", "+919876543210"),
+            ("bench.phone.in@example.com", "+911234567890"),
             ("bench.phone.us@example.com", "+1-202-555-0100"),
             ("bench.phone.uk@example.com", "+44 7700 900123"),
             ("bench.phone.local@example.com", "9876543210"),
@@ -473,7 +473,7 @@ class BenchPoolOpenApiSchemaTests(APITestCase):
 
     def test_create_request_schema_includes_phone_and_additional_information_examples(self):
         properties = self._create_request_properties("/benchpool/candidates/")
-        self.assertEqual(properties["phone"]["example"], "+919876543210")
+        self.assertEqual(properties["phone"]["example"], "+911234567890")
         self.assertEqual(properties["additional_information"]["type"], "string")
         self.assertIn("remarks", properties["additional_information"]["example"])
 

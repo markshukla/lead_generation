@@ -463,7 +463,7 @@ class BulkEmailRegressionTests(TestCase):
             user=self.user,
             full_name="Phone Candidate",
             primary_email="phone.candidate@example.com",
-            phone=PhoneNumber.from_string("+919876543210", region="IN"),
+            phone=PhoneNumber.from_string("+911234567890", region="IN"),
         )
         self.candidate_fail = Candidate.objects.create(
             user=self.user,
@@ -513,7 +513,7 @@ class BulkEmailRegressionTests(TestCase):
             job=None,
             coordinator=None,
         )
-        self.assertEqual(context["candidate_phone"], "+919876543210")
+        self.assertEqual(context["candidate_phone"], "+911234567890")
         self.assertEqual(context["candidate_name"], "Phone Candidate")
 
     def test_worker_continues_after_one_failed_recipient(self):

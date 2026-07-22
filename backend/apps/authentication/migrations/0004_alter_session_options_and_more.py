@@ -122,7 +122,7 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='user',
             name='phone',
-            field=models.CharField(blank=True, help_text='Phone number in E.164 format, e.g. +919876543210.', max_length=20, null=True),
+            field=models.CharField(blank=True, help_text='Phone number in E.164 format, e.g. +911234567890.', max_length=20, null=True),
         ),
         migrations.AlterField(
             model_name='user',

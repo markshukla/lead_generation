@@ -115,7 +115,7 @@ class BenchPoolCandidateCreateUpdateSerializer(serializers.ModelSerializer):
         required=False,
         allow_null=True,
         allow_blank=True,
-        help_text="Optional national or international phone number. Example: +919876543210",
+        help_text="Optional national or international phone number. Example: +911234567890",
     )
     additional_information = LenientJSONObjectField(
         help_text='Optional JSON metadata. Example: {"remarks":"Available immediately"}',

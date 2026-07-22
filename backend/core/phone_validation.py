@@ -26,7 +26,7 @@ def _digit_count(value: str) -> int:
 def validate_phone_optional(value: str | None) -> str | None:
     """
     Optional phone: blank/None → None; otherwise parse with default region and
-    return E.164 (e.g. +919876543210).
+    return E.164 (e.g. +911234567890).
 
     Accepts common national and international formats. Rejects alphabetic garbage
     and numbers that are too short to be plausible.

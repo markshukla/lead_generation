@@ -151,6 +151,10 @@ if ! have_cmd git; then
     add_pkg git
 fi
 
+if ! have_cmd python3; then
+    add_pkg python3
+fi
+
 if ! have_cmd curl; then
     add_pkg curl
 fi
@@ -350,6 +354,23 @@ log "Upload limits: MAX_RESUME_FILE_SIZE_MB=${MAX_RESUME_FILE_SIZE_MB}, NGINX_CL
 # into STATIC_ROOT and MEDIA_ROOT when the app lives under /home/<user>.
 $SSH "sudo chmod 711 \"/home/$EC2_USER\""
 
+q_remote_repo=$(printf '%q' "$REMOTE_REPO_DIR")
+log "Generating nginx API routes from EC2 repo (post git sync)..."
+if ! GENERATED_NGINX_ROUTES="$($SSH "python3 ${q_remote_repo}/scripts/deploy/generate_nginx_routes.py \
+    --repo-root ${q_remote_repo} \
+    --backend-port ${BACKEND_PORT} \
+    --frontend-port ${FRONTEND_PORT} \
+    --upload-size-mb ${NGINX_CLIENT_MAX_BODY_SIZE_MB}")"; then
+    echo "❌ Failed to generate nginx routes on EC2."
+    echo "   Ensure python3 is installed and scripts/deploy/generate_nginx_routes.py exists on the server (git pull first)."
+    exit 1
+fi
+if [ -z "${GENERATED_NGINX_ROUTES//[[:space:]]/}" ]; then
+    echo "❌ Nginx route generator returned empty output."
+    exit 1
+fi
+log "Generated nginx API routes from Django urls.py and Next.js dashboard pages"
+
 $SSH "sudo tee /etc/nginx/conf.d/$FRONTEND_NGINX_SITE_NAME.conf >/dev/null <<EOF
 server {
     listen 80;
@@ -365,192 +386,7 @@ server {
         alias $MEDIA_ROOT/;
     }
 
-    # Frontend pages under /jobs and /candidates conflict with backend API roots.
-    # Route backend APIs through their nested prefixes and let page URLs hit Next.js.
-    location ^~ /jobs/job-descriptions/ {
-        proxy_pass http://127.0.0.1:$BACKEND_PORT;
-        proxy_set_header Host \\\$host;
-        proxy_set_header X-Real-IP \\\$remote_addr;
-        proxy_set_header X-Forwarded-For \\\$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \\\$scheme;
-        proxy_redirect off;
-    }
-
-    location ^~ /candidates/candidates/ {
-        client_max_body_size ${NGINX_CLIENT_MAX_BODY_SIZE_MB}m;
-        proxy_read_timeout 120s;
-        proxy_send_timeout 120s;
-        proxy_pass http://127.0.0.1:$BACKEND_PORT;
-        proxy_set_header Host \\\$host;
-        proxy_set_header X-Real-IP \\\$remote_addr;
-        proxy_set_header X-Forwarded-For \\\$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \\\$scheme;
-        proxy_redirect off;
-    }
-
-    # Bench Pool API only — UI page /benchpool stays on Next.js (location / below).
-    location ^~ /benchpool/candidates/ {
-        client_max_body_size ${NGINX_CLIENT_MAX_BODY_SIZE_MB}m;
-        proxy_read_timeout 120s;
-        proxy_send_timeout 120s;
-        proxy_pass http://127.0.0.1:$BACKEND_PORT;
-        proxy_set_header Host \\\$host;
-        proxy_set_header X-Real-IP \\\$remote_addr;
-        proxy_set_header X-Forwarded-For \\\$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \\\$scheme;
-        proxy_redirect off;
-    }
-
-    location = /benchpool {
-        proxy_pass http://127.0.0.1:$FRONTEND_PORT;
-        proxy_http_version 1.1;
-        proxy_set_header Host \\\$host;
-        proxy_set_header Upgrade \\\$http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header X-Real-IP \\\$remote_addr;
-        proxy_set_header X-Forwarded-For \\\$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \\\$scheme;
-        proxy_redirect off;
-    }
-
-    location = /benchpool/ {
-        proxy_pass http://127.0.0.1:$FRONTEND_PORT;
-        proxy_http_version 1.1;
-        proxy_set_header Host \\\$host;
-        proxy_set_header Upgrade \\\$http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header X-Real-IP \\\$remote_addr;
-        proxy_set_header X-Forwarded-For \\\$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \\\$scheme;
-        proxy_redirect off;
-    }
-
-    location = /jobs {
-        proxy_pass http://127.0.0.1:$FRONTEND_PORT;
-        proxy_http_version 1.1;
-        proxy_set_header Host \\\$host;
-        proxy_set_header Upgrade \\\$http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header X-Real-IP \\\$remote_addr;
-        proxy_set_header X-Forwarded-For \\\$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \\\$scheme;
-        proxy_redirect off;
-    }
-
-    location = /jobs/ {
-        proxy_pass http://127.0.0.1:$FRONTEND_PORT;
-        proxy_http_version 1.1;
-        proxy_set_header Host \\\$host;
-        proxy_set_header Upgrade \\\$http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header X-Real-IP \\\$remote_addr;
-        proxy_set_header X-Forwarded-For \\\$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \\\$scheme;
-        proxy_redirect off;
-    }
-
-    location ^~ /jobs/ {
-        proxy_pass http://127.0.0.1:$FRONTEND_PORT;
-        proxy_http_version 1.1;
-        proxy_set_header Host \\\$host;
-        proxy_set_header Upgrade \\\$http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header X-Real-IP \\\$remote_addr;
-        proxy_set_header X-Forwarded-For \\\$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \\\$scheme;
-        proxy_redirect off;
-    }
-
-    location = /candidates {
-        proxy_pass http://127.0.0.1:$FRONTEND_PORT;
-        proxy_http_version 1.1;
-        proxy_set_header Host \\\$host;
-        proxy_set_header Upgrade \\\$http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header X-Real-IP \\\$remote_addr;
-        proxy_set_header X-Forwarded-For \\\$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \\\$scheme;
-        proxy_redirect off;
-    }
-
-    location = /candidates/ {
-        proxy_pass http://127.0.0.1:$FRONTEND_PORT;
-        proxy_http_version 1.1;
-        proxy_set_header Host \\\$host;
-        proxy_set_header Upgrade \\\$http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header X-Real-IP \\\$remote_addr;
-        proxy_set_header X-Forwarded-For \\\$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \\\$scheme;
-        proxy_redirect off;
-    }
-
-    location ^~ /candidates/ {
-        proxy_pass http://127.0.0.1:$FRONTEND_PORT;
-        proxy_http_version 1.1;
-        proxy_set_header Host \\\$host;
-        proxy_set_header Upgrade \\\$http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header X-Real-IP \\\$remote_addr;
-        proxy_set_header X-Forwarded-For \\\$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \\\$scheme;
-        proxy_redirect off;
-    }
-
-    location = /leads {
-        proxy_pass http://127.0.0.1:$FRONTEND_PORT;
-        proxy_http_version 1.1;
-        proxy_set_header Host \\\$host;
-        proxy_set_header Upgrade \\\$http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header X-Real-IP \\\$remote_addr;
-        proxy_set_header X-Forwarded-For \\\$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \\\$scheme;
-        proxy_redirect off;
-    }
-
-    location = /interviews {
-        proxy_pass http://127.0.0.1:$FRONTEND_PORT;
-        proxy_http_version 1.1;
-        proxy_set_header Host \\\$host;
-        proxy_set_header Upgrade \\\$http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header X-Real-IP \\\$remote_addr;
-        proxy_set_header X-Forwarded-For \\\$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \\\$scheme;
-        proxy_redirect off;
-    }
-
-    location = /interviews/ {
-        proxy_pass http://127.0.0.1:$FRONTEND_PORT;
-        proxy_http_version 1.1;
-        proxy_set_header Host \\\$host;
-        proxy_set_header Upgrade \\\$http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header X-Real-IP \\\$remote_addr;
-        proxy_set_header X-Forwarded-For \\\$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \\\$scheme;
-        proxy_redirect off;
-    }
-
-    location ^~ /interviews/ {
-        proxy_pass http://127.0.0.1:$BACKEND_PORT;
-        proxy_set_header Host \\\$host;
-        proxy_set_header X-Real-IP \\\$remote_addr;
-        proxy_set_header X-Forwarded-For \\\$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \\\$scheme;
-        proxy_redirect off;
-    }
-
-    location ~ ^/(admin|schema|docs|redocs|auth|health|config|leads|emails|notes|event-calendar|notifications|companies|master)(/|$) {
-        proxy_pass http://127.0.0.1:$BACKEND_PORT;
-        proxy_set_header Host \\\$host;
-        proxy_set_header X-Real-IP \\\$remote_addr;
-        proxy_set_header X-Forwarded-For \\\$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \\\$scheme;
-        proxy_redirect off;
-    }
-
+${GENERATED_NGINX_ROUTES}
     location /_next/ {
         proxy_pass http://127.0.0.1:$FRONTEND_PORT;
         proxy_http_version 1.1;

@@ -16,10 +16,10 @@ class TestUserModel:
         assert str(user) == "test@example.com"
 
     def test_create_user_with_phone(self):
-        user = User.objects.create_user(phone="+919876543210", password="password123")
-        assert user.phone == "+919876543210"
+        user = User.objects.create_user(phone="+911234567890", password="password123")
+        assert user.phone == "+911234567890"
         assert not user.email
-        assert str(user) == "+919876543210"
+        assert str(user) == "+911234567890"
 
     def test_create_superuser(self):
         admin = User.objects.create_superuser(email="admin@example.com", password="StrongPassword1!")
