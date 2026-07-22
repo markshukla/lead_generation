@@ -1,19 +1,25 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/modules/candidates/utils/documentLink', () => ({
-    getApiBaseUrl: () => 'https://app.example.com',
-    resolveDocumentHref: (href: string) => href,
-    triggerBrowserDownload: vi.fn(),
-}));
+vi.mock('@/modules/candidates/utils/documentLink', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@/modules/candidates/utils/documentLink')>();
+    return {
+        ...actual,
+        getApiBaseUrl: () => 'https://app.example.com',
+        resolveDocumentHref: (href: string) => href,
+        triggerBrowserDownload: vi.fn(),
+    };
+});
 
 import {
     createDownloadActionFromBytes,
     documentPreviewKind,
     escapeHtml,
+    fetchDocumentArrayBuffer,
     fileToPdfPreviewBlob,
     isApiHostedDocumentUrl,
     wrapDocumentPreviewHtmlDocument,
 } from '@/modules/candidates/utils/documentPreview';
+import { DocumentFetchError } from '@/lib/apiUtils';
 
 describe('document preview helpers', () => {
     it('detects API-hosted document URLs', () => {
@@ -103,7 +109,54 @@ describe('document preview helpers', () => {
         expect(html).toContain('const binary = atob(base64)');
     });
 
+    it('can prepare PDF JD download bytes inside the preview tab when requested', () => {
+        const action = createDownloadActionFromBytes(
+            new TextEncoder().encode('%PDF-1.4 test').buffer,
+            'https://techbeamleadgeneration.s3.amazonaws.com/jd_descriptions/spec.pdf?X-Amz-Expires=3600',
+            null,
+            { prepareInPreviewTab: true },
+        );
+        const html = wrapDocumentPreviewHtmlDocument('<iframe></iframe>', action);
+        expect(action.preparedInPreviewTab).toBe(true);
+        expect(action.previewSourceMime).toBe('application/pdf');
+        expect(html).toContain('data-download-bytes="');
+        expect(html).toContain('data-download-mime="application/pdf"');
+    });
+
     it('escapes HTML entities', () => {
         expect(escapeHtml(`Tom & "Jerry"`)).toBe('Tom &amp; &quot;Jerry&quot;');
+    });
+
+    it('throws DocumentFetchError with backend message on failed API document fetch', async () => {
+        vi.stubGlobal('localStorage', {
+            getItem: vi.fn(() => null),
+        });
+        vi.stubGlobal(
+            'fetch',
+            vi.fn().mockResolvedValue({
+                ok: false,
+                status: 404,
+                headers: {
+                    get: (name: string) => (name === 'Content-Type' ? 'application/json' : null),
+                },
+                json: async () => ({
+                    success: false,
+                    error: {
+                        code: 'NOT_FOUND',
+                        message: 'Job description file no longer exists in storage.',
+                    },
+                }),
+            }),
+        );
+
+        await expect(
+            fetchDocumentArrayBuffer('https://app.example.com/api/jobs/job-descriptions/1/jd-file/'),
+        ).rejects.toMatchObject({
+            name: 'DocumentFetchError',
+            status: 404,
+            message: 'Job description file no longer exists in storage.',
+        } satisfies Partial<DocumentFetchError>);
+
+        vi.unstubAllGlobals();
     });
 });

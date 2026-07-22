@@ -1,3 +1,4 @@
+import { DocumentFetchError } from '@/lib/apiUtils';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 
 const { openDocumentInNewTab, openSavedDocumentInNewTab } = vi.hoisted(() => ({
@@ -99,7 +100,15 @@ describe('DocumentOpenButton JD integration', () => {
     it('does not fall back to presigned S3 URL when authenticated fetch fails', async () => {
         const presigned =
             'https://techbeamleadgeneration.s3.amazonaws.com/jd_descriptions/pasted-job-description.txt?X-Amz-Expires=3600';
-        openDocumentInNewTab.mockRejectedValueOnce(new Error('fetch failed'));
+        openDocumentInNewTab.mockRejectedValueOnce(
+            new DocumentFetchError('Job description file no longer exists in storage.', 404, {
+                success: false,
+                error: {
+                    code: 'NOT_FOUND',
+                    message: 'Job description file no longer exists in storage.',
+                },
+            }),
+        );
         const onUnavailable = vi.fn();
 
         render(
@@ -108,6 +117,7 @@ describe('DocumentOpenButton JD integration', () => {
                 savedHref={presigned}
                 previewFetchHref="/jobs/job-descriptions/99/jd-file/"
                 title="Open job description"
+                resourceName="job description"
                 onUnavailable={onUnavailable}
             >
                 Open
@@ -116,7 +126,9 @@ describe('DocumentOpenButton JD integration', () => {
 
         fireEvent.click(screen.getByTitle('Open job description'));
         await vi.waitFor(() => {
-            expect(onUnavailable).toHaveBeenCalled();
+            expect(onUnavailable).toHaveBeenCalledWith(
+                'Job description file no longer exists in storage.',
+            );
         });
         expect(openSavedDocumentInNewTab).not.toHaveBeenCalled();
     });

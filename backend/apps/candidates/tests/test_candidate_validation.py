@@ -31,6 +31,7 @@ class CandidateValidationTests(SimpleTestCase):
         with self.assertRaises(ValueError):
             cv.validate_phone_optional("+1 555")
         self.assertEqual(cv.validate_phone_optional("9876543210"), "+919876543210")
+        self.assertEqual(cv.validate_phone_optional("+44 7700 900123"), "+447700900123")
 
     def test_validate_secondary_emails_list(self):
         primary = "a@b.com"

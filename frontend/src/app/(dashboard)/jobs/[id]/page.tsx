@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, Briefcase, MapPin, Calendar, User, Building2, FileText } from 'lucide-react';
+import { ArrowLeft, Briefcase, MapPin, Calendar, User, Building2, FileText, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { DocumentOpenButton } from '@/modules/candidates/components/DocumentOpenButton';
 import { jobsService, Job } from '@/modules/jobs/services/jobsService';
 import { getJobOwnerDisplayFromJob } from '@/modules/jobs/jobOwnerDisplay';
@@ -55,6 +56,9 @@ export default function JobDetailPage() {
     const [job, setJob] = useState<Job | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState('');
+    const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+    const [deleteSubmitting, setDeleteSubmitting] = useState(false);
+    const deleteInFlightRef = useRef(false);
 
     useEffect(() => {
         const jobId = typeof id === 'string' ? id : Array.isArray(id) ? id[0] : undefined;
@@ -80,6 +84,24 @@ export default function JobDetailPage() {
     const jobTypeLabel = job?.job_type ? (JOB_TYPE_LABELS[job.job_type] ?? job.job_type.replace(/_/g, ' ')) : '—';
     const jobStatusLabel = job?.status ? (JOB_STATUS_LABELS[job.status] ?? job.status.replace(/_/g, ' ')) : '—';
     const jobOwnerDisplay = getJobOwnerDisplayFromJob(job ?? {});
+    const jobTitle = job?.client_job_designation ?? job?.industry_designation ?? 'Job';
+
+    const handleDeleteJob = async () => {
+        if (!job || deleteSubmitting || deleteInFlightRef.current) return;
+        deleteInFlightRef.current = true;
+        setDeleteSubmitting(true);
+        try {
+            await jobsService.deleteJob(job.id);
+            setDeleteConfirmOpen(false);
+            toast.success('Job deleted.');
+            router.push('/jobs');
+        } catch (err) {
+            toast.error(getApiError(err) || 'Failed to delete job.');
+        } finally {
+            deleteInFlightRef.current = false;
+            setDeleteSubmitting(false);
+        }
+    };
 
     return (
         <div className="space-y-6">
@@ -115,20 +137,31 @@ export default function JobDetailPage() {
                         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
                             <div>
                                 <h1 className="text-2xl font-bold text-gray-900 tracking-tight">
-                                    {job.client_job_designation ?? job.industry_designation ?? 'Job'}
+                                    {jobTitle}
                                 </h1>
                                 <p className="mt-1 text-gray-500 flex items-center gap-2">
                                     <Building2 className="h-4 w-4" />
                                     {job.lead?.company_name ?? '—'}
                                 </p>
                             </div>
-                            <Button
-                                variant="secondary"
-                                size="sm"
-                                onClick={() => router.push('/candidates')}
-                            >
-                                View Candidates
-                            </Button>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => router.push('/candidates')}
+                                >
+                                    View Candidates
+                                </Button>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => setDeleteConfirmOpen(true)}
+                                    className="gap-2 border-red-200 text-red-700 hover:bg-red-50"
+                                >
+                                    <Trash2 className="h-4 w-4" aria-hidden />
+                                    Delete Job
+                                </Button>
+                            </div>
                         </div>
 
                         <dl className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -206,12 +239,9 @@ export default function JobDetailPage() {
                                                 previewFetchHref={API_ROUTES.jobs.jdFile(job.id)}
                                                 prepareDownloadInPreviewTab
                                                 title="Open job description"
+                                                resourceName="job description"
                                                 unavailableTitle="Job description unavailable"
-                                                onUnavailable={() =>
-                                                    toast.error(
-                                                        'Could not open this job description. Please sign in again or refresh the page.',
-                                                    )
-                                                }
+                                                onUnavailable={(message) => toast.error(message)}
                                                 className="gap-1.5 rounded-md border border-purple-200 bg-purple-50 px-2.5 py-1 text-xs font-semibold text-purple-700 hover:bg-purple-100"
                                             >
                                                 <FileText className="h-3.5 w-3.5" aria-hidden />
@@ -225,6 +255,22 @@ export default function JobDetailPage() {
                     </div>
                 </div>
             )}
+
+            {job ? (
+                <ConfirmDialog
+                    open={deleteConfirmOpen}
+                    title="Delete job"
+                    message={`Move "${jobTitle}" to deleted jobs? The job, its JD file, notes, interviews, and shortlist links are kept and can be restored until permanently removed after the retention period.`}
+                    confirmLabel={deleteSubmitting ? 'Deleting…' : 'Delete'}
+                    confirmVariant="danger"
+                    confirmDisabled={deleteSubmitting}
+                    cancelDisabled={deleteSubmitting}
+                    onConfirm={() => void handleDeleteJob()}
+                    onCancel={() => {
+                        if (!deleteSubmitting) setDeleteConfirmOpen(false);
+                    }}
+                />
+            ) : null}
         </div>
     );
 }

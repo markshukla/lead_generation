@@ -1,4 +1,5 @@
 import type { MouseEvent } from 'react';
+import { getDocumentPreviewErrorMessage } from '@/lib/apiUtils';
 import {
     getDocumentLinkState,
     resolveDocumentLink,
@@ -8,7 +9,8 @@ import { openSavedDocumentInNewTab } from '@/modules/candidates/utils/documentPr
 
 export type DocumentOpenHandlerOptions = {
     onOpened?: (link: ResolvedDocumentLink) => void;
-    onUnavailable?: () => void;
+    onUnavailable?: (message: string) => void;
+    resourceName?: string;
 };
 
 /** Opens a resolved document in a new tab; returns whether a tab was attempted. */
@@ -28,10 +30,14 @@ export function createDocumentOpenClickHandler(
         event.stopPropagation();
         const { status, link } = getDocumentLinkState(href);
         if (status !== 'ready' || !link) {
-            options?.onUnavailable?.();
+            options?.onUnavailable?.(`This ${options?.resourceName ?? 'document'} is unavailable.`);
             return;
         }
         options?.onOpened?.(link);
-        openSavedDocumentInNewTab(link.absoluteUrl);
+        void openSavedDocumentInNewTab(link.absoluteUrl).catch((err) => {
+            options?.onUnavailable?.(
+                getDocumentPreviewErrorMessage(err, { resourceName: options?.resourceName }),
+            );
+        });
     };
 }

@@ -1,4 +1,8 @@
 import {
+    DocumentFetchError,
+    getDocumentPreviewErrorMessage,
+} from '@/lib/apiUtils';
+import {
     getApiBaseUrl,
     isAbsoluteHttpUrl,
     requireResolvedDocumentLink,
@@ -75,30 +79,61 @@ async function coercePdfBlobIfMagic(blob: Blob): Promise<Blob> {
     return blob;
 }
 
-export async function fetchDocumentArrayBuffer(absoluteUrl: string): Promise<ArrayBuffer> {
+function buildApiDocumentAuthHeaders(absoluteUrl: string): Record<string, string> {
+    const headers: Record<string, string> = {};
+    if (typeof window === 'undefined' || !isApiHostedUrl(absoluteUrl)) {
+        return headers;
+    }
+    const token = localStorage.getItem('token');
+    if (token) {
+        headers.Authorization = `Bearer ${token}`;
+    }
+    const companyId = localStorage.getItem('company_id');
+    if (companyId) {
+        headers['X-Company-Id'] = companyId;
+    }
+    return headers;
+}
+
+async function parseFetchResponseBody(res: Response): Promise<unknown> {
+    const contentType = res.headers.get('Content-Type') ?? '';
+    if (!contentType.includes('application/json')) {
+        return undefined;
+    }
+    try {
+        return await res.json();
+    } catch {
+        return undefined;
+    }
+}
+
+async function throwDocumentFetchError(res: Response): Promise<never> {
+    const data = await parseFetchResponseBody(res);
+    throw new DocumentFetchError(
+        getDocumentPreviewErrorMessage(new DocumentFetchError('', res.status, data)),
+        res.status,
+        data,
+    );
+}
+
+async function fetchDocumentResponse(absoluteUrl: string): Promise<Response> {
     const trimmed = absoluteUrl.trim();
     if (!isAbsoluteHttpUrl(trimmed)) {
         throw new Error('Expected an absolute document URL');
     }
-    const headers: Record<string, string> = {};
-    if (typeof window !== 'undefined') {
-        if (isApiHostedUrl(trimmed)) {
-            const token = localStorage.getItem('token');
-            if (token) {
-                headers.Authorization = `Bearer ${token}`;
-            }
-            const companyId = localStorage.getItem('company_id');
-            if (companyId) {
-                headers['X-Company-Id'] = companyId;
-            }
-        }
-    }
     const res = await fetch(trimmed, {
-        headers,
+        headers: buildApiDocumentAuthHeaders(trimmed),
         mode: 'cors',
         credentials: 'omit',
     });
-    if (!res.ok) throw new Error('fetch failed');
+    if (!res.ok) {
+        await throwDocumentFetchError(res);
+    }
+    return res;
+}
+
+export async function fetchDocumentArrayBuffer(absoluteUrl: string): Promise<ArrayBuffer> {
+    const res = await fetchDocumentResponse(absoluteUrl);
     return res.arrayBuffer();
 }
 
@@ -113,19 +148,7 @@ export async function resolveDocumentPreviewObjectUrl(absoluteUrl: string): Prom
         return { url: absoluteUrl, revoke: () => {} };
     }
 
-    const headers: Record<string, string> = {};
-    if (typeof window !== 'undefined') {
-        if (isApiHostedUrl(trimmed)) {
-            const token = localStorage.getItem('token');
-            if (token) {
-                headers.Authorization = `Bearer ${token}`;
-            }
-            const companyId = localStorage.getItem('company_id');
-            if (companyId) {
-                headers['X-Company-Id'] = companyId;
-            }
-        }
-    }
+    const headers = buildApiDocumentAuthHeaders(trimmed);
 
     try {
         const res = await fetch(trimmed, {
@@ -133,7 +156,9 @@ export async function resolveDocumentPreviewObjectUrl(absoluteUrl: string): Prom
             mode: 'cors',
             credentials: 'omit',
         });
-        if (!res.ok) throw new Error('fetch failed');
+        if (!res.ok) {
+            await throwDocumentFetchError(res);
+        }
         let blob = await res.blob();
         blob = await coercePdfBlobIfMagic(blob);
         const headerType = res.headers.get('Content-Type')?.split(';')[0]?.trim();
@@ -145,7 +170,10 @@ export async function resolveDocumentPreviewObjectUrl(absoluteUrl: string): Prom
         }
         const url = URL.createObjectURL(typed);
         return { url, revoke: () => URL.revokeObjectURL(url) };
-    } catch {
+    } catch (err) {
+        if (isApiHostedUrl(trimmed)) {
+            throw err;
+        }
         return { url: absoluteUrl, revoke: () => {} };
     }
 }
@@ -554,17 +582,27 @@ export async function openDocumentInNewTab(options: {
         return;
     }
 
+    if (kind === 'pdf') {
+        const arrayBuffer = await loadDocumentBytes(options);
+        const download = createDownloadActionFromBytes(arrayBuffer, savedHref, null, {
+            prepareInPreviewTab: options.prepareDownloadInPreviewTab,
+        });
+        const pdfBlobUrl = URL.createObjectURL(new Blob([arrayBuffer], { type: 'application/pdf' }));
+        pushPdfPreviewToNewTab(pdfBlobUrl, download);
+        return;
+    }
+
     const link = requireResolvedDocumentLink({
         href: savedHref,
         absoluteUrl: options.savedAbsoluteUrl,
     });
-    openSavedDocumentInNewTab(link.absoluteUrl, savedHref);
+    await openSavedDocumentInNewTab(link.absoluteUrl, savedHref);
 }
 
-export function openSavedDocumentInNewTab(
+export async function openSavedDocumentInNewTab(
     absoluteUrl: string,
     savedHref?: string | null,
-) {
+): Promise<void> {
     const hrefForKind = savedHref ?? absoluteUrl;
     const kind = documentPreviewKind(null, hrefForKind);
 
@@ -586,7 +624,7 @@ export function openSavedDocumentInNewTab(
     }
 
     if (!isApiHostedUrl(absoluteUrl) && kind === 'other') {
-        void (async () => {
+        return (async () => {
             try {
                 const res = await fetch(absoluteUrl, {
                     method: 'HEAD',
@@ -629,7 +667,6 @@ export function openSavedDocumentInNewTab(
             }
             window.open(absoluteUrl, '_blank', 'noopener,noreferrer');
         })();
-        return;
     }
 
     if (!isApiHostedUrl(absoluteUrl)) {
@@ -642,69 +679,57 @@ export function openSavedDocumentInNewTab(
         return;
     }
 
-    void (async () => {
-        const companyId = typeof window !== 'undefined' ? window.localStorage.getItem('company_id') : null;
-        const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
-        if (companyId) {
-            headers['X-Company-Id'] = companyId;
+    try {
+        const res = await fetchDocumentResponse(absoluteUrl);
+        const contentDisposition = res.headers.get('Content-Disposition');
+        const headerType = res.headers.get('Content-Type')?.split(';')[0]?.trim();
+        const arrayBuffer = await res.arrayBuffer();
+        const filename = resolveSavedDocumentFilename(absoluteUrl, savedHref, contentDisposition);
+        let blob = new Blob([arrayBuffer], {
+            type: headerType && headerType !== 'application/octet-stream' ? headerType : undefined,
+        });
+        blob = await coercePdfBlobIfMagic(blob);
+        if (
+            headerType &&
+            headerType !== 'application/octet-stream' &&
+            (!blob.type || blob.type === 'application/octet-stream')
+        ) {
+            blob = new Blob([arrayBuffer], { type: headerType });
+        } else {
+            blob = blobWithReadableType(blob, filename || absoluteUrl);
         }
-        try {
-            const res = await fetch(absoluteUrl, {
-                headers,
-                mode: 'cors',
-                credentials: 'omit',
-            });
-            if (!res.ok) throw new Error('fetch failed');
-            const arrayBuffer = await res.arrayBuffer();
-            const contentDisposition = res.headers.get('Content-Disposition');
-            const filename = resolveSavedDocumentFilename(absoluteUrl, savedHref, contentDisposition);
-            const headerType = res.headers.get('Content-Type')?.split(';')[0]?.trim();
-            let blob = new Blob([arrayBuffer], {
-                type: headerType && headerType !== 'application/octet-stream' ? headerType : undefined,
-            });
-            blob = await coercePdfBlobIfMagic(blob);
-            if (
-                headerType &&
-                headerType !== 'application/octet-stream' &&
-                (!blob.type || blob.type === 'application/octet-stream')
-            ) {
-                blob = new Blob([arrayBuffer], { type: headerType });
-            } else {
-                blob = blobWithReadableType(blob, filename || absoluteUrl);
-            }
 
-            let kind = documentPreviewKind(null, filename || savedHref || absoluteUrl);
-            if (kind === 'other') {
-                kind = previewKindFromContentType(headerType);
-            }
-            if (kind === 'other') {
-                kind = sniffKindFromArrayBuffer(arrayBuffer);
-            }
-            if (kind === 'docx') {
-                await renderDocxHtmlPreviewInNewTab(arrayBuffer, filename, null);
-                return;
-            }
-            if (kind === 'txt') {
-                const download = createDownloadActionFromBytes(arrayBuffer, filename, null);
-                const text = new TextDecoder('utf-8', { fatal: false }).decode(arrayBuffer);
-                pushHtmlPreviewToNewTab(`<pre>${escapeHtml(text)}</pre>`, download);
-                return;
-            }
+        let resolvedKind = documentPreviewKind(null, filename || savedHref || absoluteUrl);
+        if (resolvedKind === 'other') {
+            resolvedKind = previewKindFromContentType(headerType);
+        }
+        if (resolvedKind === 'other') {
+            resolvedKind = sniffKindFromArrayBuffer(arrayBuffer);
+        }
+        if (resolvedKind === 'docx') {
+            await renderDocxHtmlPreviewInNewTab(arrayBuffer, filename, null);
+            return;
+        }
+        if (resolvedKind === 'txt') {
+            const download = createDownloadActionFromBytes(arrayBuffer, filename, null);
+            const text = new TextDecoder('utf-8', { fatal: false }).decode(arrayBuffer);
+            pushHtmlPreviewToNewTab(`<pre>${escapeHtml(text)}</pre>`, download);
+            return;
+        }
 
-            const objectUrl = URL.createObjectURL(blob);
-            if (blob.type === 'application/pdf') {
-                pushPdfPreviewToNewTab(objectUrl, { href: objectUrl, filename, blobUrl: objectUrl });
-                return;
-            }
-            const opened = window.open(objectUrl, '_blank', 'noopener,noreferrer');
-            if (!opened) {
-                URL.revokeObjectURL(objectUrl);
-                window.open(absoluteUrl, '_blank', 'noopener,noreferrer');
-            } else {
-                scheduleBlobRevoke(objectUrl);
-            }
-        } catch {
+        const objectUrl = URL.createObjectURL(blob);
+        if (blob.type === 'application/pdf') {
+            pushPdfPreviewToNewTab(objectUrl, { href: objectUrl, filename, blobUrl: objectUrl });
+            return;
+        }
+        const opened = window.open(objectUrl, '_blank', 'noopener,noreferrer');
+        if (!opened) {
+            URL.revokeObjectURL(objectUrl);
             window.open(absoluteUrl, '_blank', 'noopener,noreferrer');
+        } else {
+            scheduleBlobRevoke(objectUrl);
         }
-    })();
+    } catch (err) {
+        throw err;
+    }
 }

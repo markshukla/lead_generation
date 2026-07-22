@@ -107,6 +107,20 @@ class JobDescription(BaseModel):
         help_text="Internal recruiter responsible for managing this job.",
     )
 
+    deleted_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="When this job was soft-deleted (used for retention purge).",
+    )
+    deleted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="deleted_jobs",
+        help_text="User who soft-deleted this job.",
+    )
+
     jd_description  = models.FileField(
         upload_to=job_jd_upload_path,
         null=True,
@@ -150,6 +164,7 @@ class JobDescription(BaseModel):
             models.Index(fields=["is_archived", "-created_at"], name="job_archived_created_idx"),
             models.Index(fields=["lead", "is_archived"], name="job_lead_archived_idx"),
             models.Index(fields=["owner", "-created_at"], name="job_owner_created_idx"),
+            models.Index(fields=["is_active", "deleted_at"], name="job_active_deleted_idx"),
         ]
 
     def clean(self):

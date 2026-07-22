@@ -68,6 +68,7 @@ export const API_ROUTES = {
         detail: (id: string | number) => `/jobs/job-descriptions/${id}/`,
         archive: (id: string | number) => `/jobs/job-descriptions/${id}/archive/`,
         restore: (id: string | number) => `/jobs/job-descriptions/${id}/restore/`,
+        restoreDeleted: (id: string | number) => `/jobs/job-descriptions/${id}/restore-deleted/`,
         removeFromShortlist: (id: string | number) => `/jobs/job-descriptions/${id}/remove-from-shortlist/`,
         /** GET — stream JD with Content-Disposition: inline (use for preview; avoids raw S3 in iframe). */
         jdFile: (id: string | number) => `/jobs/job-descriptions/${id}/jd-file/`,

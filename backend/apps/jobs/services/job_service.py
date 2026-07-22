@@ -24,6 +24,13 @@ from apps.candidates.best_job_match import (
 from apps.candidates.best_job_match_union import combined_best_match_queryset, linked_candidates_by_job
 from apps.jobs import selectors as job_selectors
 from apps.jobs.models import JobDescription
+from apps.jobs.services.job_lifecycle_service import (
+    archive_job as _archive_job,
+    purge_expired_soft_deleted_jobs as _purge_expired_soft_deleted_jobs,
+    restore_archived_job,
+    restore_deleted_job as _restore_deleted_job,
+    soft_delete_job,
+)
 from apps.leads.models import Lead
 from core.utils import update_instance
 
@@ -89,28 +96,29 @@ def update_job(instance: JobDescription, validated_data: dict) -> JobDescription
     return updated
 
 
-@transaction.atomic
 def archive_job(*, instance: JobDescription, user) -> JobDescription:
     """Mark a job archived without touching related pipeline rows."""
-    if instance.is_archived:
-        return instance
-    instance.is_archived = True
-    instance.archived_at = timezone.now()
-    instance.archived_by = user
-    instance.save(update_fields=["is_archived", "archived_at", "archived_by", "updated_at"])
-    return instance
+    return _archive_job(instance=instance, user=user)
 
 
-@transaction.atomic
 def restore_job(*, instance: JobDescription) -> JobDescription:
     """Clear archive metadata and return the job to default lists."""
-    if not instance.is_archived:
-        return instance
-    instance.is_archived = False
-    instance.archived_at = None
-    instance.archived_by = None
-    instance.save(update_fields=["is_archived", "archived_at", "archived_by", "updated_at"])
-    return instance
+    return restore_archived_job(instance=instance)
+
+
+def delete_job(*, instance: JobDescription, user=None) -> None:
+    """Soft-delete the job; JD file and related rows are preserved for restore."""
+    soft_delete_job(instance=instance, user=user)
+
+
+def restore_deleted_job(*, instance: JobDescription) -> JobDescription:
+    """Restore a soft-deleted job and its related soft-deleted rows."""
+    return _restore_deleted_job(instance=instance)
+
+
+def purge_expired_soft_deleted_jobs(*, limit: Optional[int] = None) -> int:
+    """Permanently delete soft-deleted jobs past configured retention."""
+    return _purge_expired_soft_deleted_jobs(limit=limit)
 
 
 def best_match_counts(

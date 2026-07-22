@@ -12,6 +12,10 @@ export type ConfirmDialogProps = {
     cancelLabel?: string;
     confirmVariant?: 'default' | 'amber' | 'danger';
     overlayClassName?: string;
+    /** Disables confirm to prevent duplicate submissions while an async action is in flight. */
+    confirmDisabled?: boolean;
+    /** Disables cancel while confirm is in flight so the dialog cannot be dismissed mid-request. */
+    cancelDisabled?: boolean;
     onConfirm: () => void;
     onCancel: () => void;
 };
@@ -30,6 +34,8 @@ export function ConfirmDialog({
     cancelLabel = 'Cancel',
     confirmVariant = 'default',
     overlayClassName,
+    confirmDisabled = false,
+    cancelDisabled = false,
     onConfirm,
     onCancel,
 }: ConfirmDialogProps) {
@@ -73,16 +79,18 @@ export function ConfirmDialog({
                     <button
                         ref={cancelRef}
                         type="button"
+                        disabled={cancelDisabled}
                         onClick={onCancel}
-                        className="inline-flex h-10 items-center justify-center rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2"
+                        className="inline-flex h-10 items-center justify-center rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         {cancelLabel}
                     </button>
                     <button
                         type="button"
+                        disabled={confirmDisabled}
                         onClick={onConfirm}
                         className={cn(
-                            'inline-flex h-10 items-center justify-center rounded-lg px-4 text-sm font-semibold text-white transition focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2',
+                            'inline-flex h-10 items-center justify-center rounded-lg px-4 text-sm font-semibold text-white transition focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50',
                             CONFIRM_STYLES[confirmVariant],
                         )}
                     >

@@ -11,7 +11,6 @@ import re
 
 from django.conf import settings
 from rest_framework import serializers
-from rest_framework.fields import empty
 from apps.candidates import candidate_validation
 from apps.candidates.choices import BulkImportState, CandidateJobLinkSource, CandidateJobStage
 from apps.candidates.models import Candidate
@@ -19,7 +18,7 @@ from apps.candidates.models.candidate_job_corelation_model import CandidateJobCo
 from apps.candidates import selectors as candidate_selectors
 from apps.companies.validators import validate_assignable_company_member
 from core.s3_helper import build_private_file_url
-from core.serializers import UserMiniSerializer
+from core.serializers import LenientListField, LenientUploadedFileField, UserMiniSerializer
 
 
 # ---------------------------------------------------------------------------
@@ -258,27 +257,6 @@ class CandidateJobLinkWriteSerializer(serializers.Serializer):
         return validated.pk if validated else None
 
 
-class LenientUploadedFileField(serializers.FileField):
-    """
-    Prefer the real uploaded file when multipart input contains both a text
-    placeholder and a file value for the same key.
-
-    Some clients send existing file URLs/paths alongside the new upload.
-    DRF treats multipart as HTML input and can pick the string value first,
-    which then raises "The submitted data was not a file". For optional file
-    fields we safely ignore stray strings and only validate actual uploads.
-    """
-
-    def get_value(self, dictionary):
-        if hasattr(dictionary, "getlist") and self.field_name in dictionary:
-            values = dictionary.getlist(self.field_name)
-            for item in reversed(values):
-                if hasattr(item, "name") and hasattr(item, "size"):
-                    return item
-            return empty
-        return super().get_value(dictionary)
-
-
 class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
     """
     Write serializer used for POST, PUT, and PATCH.
@@ -289,20 +267,14 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
       - Cross-field validation (dedup secondary emails, non-negative numerics)
     """
 
-    secondary_emails = serializers.ListField(
+    secondary_emails = LenientListField(
         child=serializers.EmailField(),
-        required=False,
-        allow_empty=True,
     )
-    skills = serializers.ListField(
+    skills = LenientListField(
         child=serializers.CharField(max_length=100),
-        required=False,
-        allow_empty=True,
     )
-    tags = serializers.ListField(
+    tags = LenientListField(
         child=serializers.CharField(max_length=100),
-        required=False,
-        allow_empty=True,
     )
     resume       = LenientUploadedFileField(required=False, allow_null=True)
     offer_letter = LenientUploadedFileField(required=False, allow_null=True)

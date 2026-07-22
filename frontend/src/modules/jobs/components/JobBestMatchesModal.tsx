@@ -2069,12 +2069,9 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                             previewFetchHref={API_ROUTES.jobs.jdFile(displayJob.id)}
                                             prepareDownloadInPreviewTab
                                             title="Open job description"
+                                            resourceName="job description"
                                             unavailableTitle="Job description unavailable"
-                                            onUnavailable={() =>
-                                                toast.error(
-                                                    'Could not open this job description. Please sign in again or refresh the page.',
-                                                )
-                                            }
+                                            onUnavailable={(message) => toast.error(message)}
                                             className="h-6 gap-1 rounded-md border border-purple-200 bg-purple-50 px-2 text-[11px] font-semibold text-purple-700 hover:bg-purple-100"
                                         >
                                             <FileText className="h-3.5 w-3.5" aria-hidden />

@@ -1,6 +1,7 @@
 'use client';
 
 import type { MouseEvent, ReactNode } from 'react';
+import { getDocumentPreviewErrorMessage } from '@/lib/apiUtils';
 import { cn } from '@/lib/utils';
 import { getDocumentLinkState, resolveMediaUrl } from '@/modules/candidates/utils/documentLink';
 import {
@@ -19,12 +20,14 @@ export type DocumentOpenButtonProps = {
     previewFetchHref?: string | null;
     /** When true, prepare the final download URL inside the preview tab before the user clicks. */
     prepareDownloadInPreviewTab?: boolean;
+    /** Label for user-facing preview errors, e.g. "job description" or "resume". */
+    resourceName?: string;
     className?: string;
     emptyClassName?: string;
     emptyPlaceholder?: ReactNode;
     unavailableTitle?: string;
     onOpen?: (absoluteUrl: string) => void;
-    onUnavailable?: () => void;
+    onUnavailable?: (message: string) => void;
 };
 
 const defaultButtonClassName =
@@ -41,6 +44,7 @@ export function DocumentOpenButton({
     savedHref,
     previewFetchHref,
     prepareDownloadInPreviewTab = false,
+    resourceName = 'document',
     className,
     emptyClassName = 'text-gray-300',
     emptyPlaceholder = '—',
@@ -57,10 +61,12 @@ export function DocumentOpenButton({
     const canOpen = status === 'ready' && link !== null;
     const buttonTitle = canOpen ? title : unavailableTitle;
 
+    const previewErrorOptions = { resourceName };
+
     const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
         event.stopPropagation();
         if (!canOpen || !link) {
-            onUnavailable?.();
+            onUnavailable?.(`This ${resourceName} is unavailable.`);
             return;
         }
         onOpen?.(link.absoluteUrl);
@@ -71,13 +77,15 @@ export function DocumentOpenButton({
                 savedHref,
                 savedAbsoluteUrl: previewFetchUrl,
                 prepareDownloadInPreviewTab,
-            }).catch(() => {
+            }).catch((err) => {
                 // Never fall back to stored presigned S3 URLs — they expire and break download.
-                onUnavailable?.();
+                onUnavailable?.(getDocumentPreviewErrorMessage(err, previewErrorOptions));
             });
             return;
         }
-        openSavedDocumentInNewTab(link.absoluteUrl, savedHref);
+        void openSavedDocumentInNewTab(link.absoluteUrl, savedHref).catch((err) => {
+            onUnavailable?.(getDocumentPreviewErrorMessage(err, previewErrorOptions));
+        });
     };
 
     return (

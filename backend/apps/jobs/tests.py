@@ -1,6 +1,8 @@
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.utils import timezone
+from datetime import timedelta
 import tempfile
 
 from django.test import TestCase, override_settings
@@ -8,6 +10,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 from unittest import mock
 
+from apps.jobs.constants.retention import JobSoftDeleteRetentionPolicy
 from apps.jobs.job_refer_link_validation import (
     MAX_JOB_REFER_LINKS,
     MAX_JOB_REFER_LINK_LENGTH,
@@ -177,6 +180,32 @@ class JobDescriptionJdFileApiTests(APITestCase):
         self.client.force_authenticate(user=None)
         response = self.client.get(f"/jobs/job-descriptions/{self.job.pk}/jd-file/")
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_jd_file_returns_404_when_field_empty(self):
+        self.job.jd_description = None
+        self.job.save(update_fields=["jd_description"])
+        response = self.client.get(f"/jobs/job-descriptions/{self.job.pk}/jd-file/")
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertFalse(response.data.get("success", True))
+        self.assertIn(
+            "No job description file is attached.",
+            response.data["error"]["message"],
+        )
+
+    def test_jd_file_returns_404_when_storage_object_missing(self):
+        self.job.jd_description.name = "jd_descriptions/JD_BDS_TPM_Senior_Analyst_4C.docx"
+        self.job.save(update_fields=["jd_description"])
+        response = self.client.get(f"/jobs/job-descriptions/{self.job.pk}/jd-file/")
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertFalse(response.data.get("success", True))
+        self.assertIn(
+            "Job description file no longer exists in storage.",
+            response.data["error"]["message"],
+        )
+
+    def test_jd_file_returns_404_for_invalid_job_id(self):
+        response = self.client.get("/jobs/job-descriptions/999999/jd-file/")
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
     def test_create_rejects_invalid_docx_bytes(self):
         upload = SimpleUploadedFile(
@@ -1331,6 +1360,283 @@ class JobArchiveApiTests(APITestCase):
         self.assertTrue(CandidateJobCorelation.objects.filter(pk=link.pk, is_active=True).exists())
         self.active_job.refresh_from_db()
         self.assertTrue(self.active_job.is_active)
+
+
+@override_settings(
+    USE_S3=False,
+    DEFAULT_FILE_STORAGE="django.core.files.storage.FileSystemStorage",
+    MEDIA_ROOT=tempfile.mkdtemp(prefix="job-delete-test-media-"),
+)
+class JobDeleteApiTests(APITestCase):
+    """DELETE /jobs/job-descriptions/{id}/ soft-deletes job; JD file preserved for restore."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            email="delete-jobs@example.com",
+            password="testpass123",
+        )
+        self.client.force_authenticate(user=self.user)
+        self.lead = Lead.objects.create(
+            owner=self.user,
+            first_name="Delete",
+            last_name="Client",
+            email="delete-client@example.com",
+            company_name="Delete Co",
+        )
+        self.job = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=1,
+            industry_designation="Delete Me Role",
+        )
+        self.job.jd_description.save(
+            "spec.pdf",
+            ContentFile(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n"),
+            save=True,
+        )
+        self.jd_path = self.job.jd_description.name
+
+    def test_delete_returns_success_envelope(self):
+        response = self.client.delete(f"/jobs/job-descriptions/{self.job.pk}/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["success"])
+        self.assertIsNone(response.data["data"])
+
+    def test_delete_soft_deletes_job_and_hides_from_list(self):
+        response = self.client.delete(f"/jobs/job-descriptions/{self.job.pk}/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(JobDescription.objects.filter(pk=self.job.pk).exists())
+        row = JobDescription.all_objects.get(pk=self.job.pk)
+        self.assertFalse(row.is_active)
+
+        list_response = self.client.get("/jobs/job-descriptions/")
+        ids = {item["id"] for item in list_response.data["data"]["results"]}
+        self.assertNotIn(self.job.pk, ids)
+
+    def test_delete_preserves_jd_file_in_storage(self):
+        storage = self.job.jd_description.storage
+        self.assertTrue(storage.exists(self.jd_path))
+
+        response = self.client.delete(f"/jobs/job-descriptions/{self.job.pk}/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(storage.exists(self.jd_path))
+
+        row = JobDescription.all_objects.get(pk=self.job.pk)
+        self.assertFalse(row.is_active)
+        self.assertEqual(row.jd_description.name, self.jd_path)
+
+    def test_delete_soft_deletes_related_rows_without_deleting_candidate(self):
+        from apps.candidates.models import Candidate, CandidateJobCorelation
+        from apps.interviews.models import InterviewQnA
+        from apps.notes.models import Note
+
+        candidate = Candidate.objects.create(
+            user=self.user,
+            full_name="Delete Test Candidate",
+            primary_email="delete-candidate@example.com",
+        )
+        other_candidate = Candidate.objects.create(
+            user=self.user,
+            full_name="Other Candidate",
+            primary_email="other-candidate@example.com",
+        )
+        link = CandidateJobCorelation.objects.create(
+            candidate=candidate,
+            job_description=self.job,
+            lead=self.lead,
+        )
+        other_job = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=2,
+            industry_designation="Other Role",
+        )
+        other_link = CandidateJobCorelation.objects.create(
+            candidate=other_candidate,
+            job_description=other_job,
+            lead=self.lead,
+        )
+        note = Note.objects.create(
+            user=self.user,
+            job_description=self.job,
+            note="Job note",
+        )
+        interview = InterviewQnA.objects.create(
+            candidate=candidate,
+            job=self.job,
+            lead=self.lead,
+        )
+
+        response = self.client.delete(f"/jobs/job-descriptions/{self.job.pk}/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        self.assertTrue(Candidate.objects.filter(pk=candidate.pk, is_active=True).exists())
+        self.assertTrue(Candidate.objects.filter(pk=other_candidate.pk, is_active=True).exists())
+        self.assertFalse(CandidateJobCorelation.objects.filter(pk=link.pk).exists())
+        self.assertTrue(CandidateJobCorelation.objects.filter(pk=other_link.pk, is_active=True).exists())
+        self.assertFalse(Note.objects.filter(pk=note.pk).exists())
+        self.assertFalse(InterviewQnA.objects.filter(pk=interview.pk).exists())
+
+    def test_delete_requires_authentication(self):
+        self.client.force_authenticate(user=None)
+        response = self.client.delete(f"/jobs/job-descriptions/{self.job.pk}/")
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_delete_own_job_with_unauthorized_company_header(self):
+        foreign_company = Company.objects.create(name="Foreign Delete Co", created_by=self.user)
+        response = self.client.delete(
+            f"/jobs/job-descriptions/{self.job.pk}/",
+            HTTP_X_COMPANY_ID=str(foreign_company.pk),
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(JobDescription.objects.filter(pk=self.job.pk).exists())
+
+    def test_delete_already_deleted_job_returns_not_found(self):
+        first = self.client.delete(f"/jobs/job-descriptions/{self.job.pk}/")
+        self.assertEqual(first.status_code, status.HTTP_200_OK)
+        self.assertTrue(first.data["success"])
+        self.assertIsNone(first.data["data"])
+
+        second = self.client.delete(f"/jobs/job-descriptions/{self.job.pk}/")
+        self.assertEqual(second.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(
+            second.data["error"]["message"],
+            "No JobDescription matches the given query.",
+        )
+
+
+@override_settings(
+    USE_S3=False,
+    DEFAULT_FILE_STORAGE="django.core.files.storage.FileSystemStorage",
+    MEDIA_ROOT=tempfile.mkdtemp(prefix="job-restore-test-media-"),
+)
+class JobRestoreDeletedApiTests(APITestCase):
+    """POST /jobs/job-descriptions/{id}/restore-deleted/ restores soft-deleted jobs."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            email="restore-jobs@example.com",
+            password="testpass123",
+        )
+        self.client.force_authenticate(user=self.user)
+        self.lead = Lead.objects.create(
+            owner=self.user,
+            first_name="Restore",
+            last_name="Client",
+            email="restore-client@example.com",
+            company_name="Restore Co",
+        )
+        self.job = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=1,
+            industry_designation="Restore Me Role",
+        )
+        self.job.jd_description.save(
+            "spec.pdf",
+            ContentFile(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n"),
+            save=True,
+        )
+        self.jd_path = self.job.jd_description.name
+
+    def test_restore_deleted_job_returns_to_list(self):
+        from apps.candidates.models import Candidate, CandidateJobCorelation
+        from apps.interviews.models import InterviewQnA
+        from apps.notes.models import Note
+
+        candidate = Candidate.objects.create(
+            user=self.user,
+            full_name="Restore Candidate",
+            primary_email="restore-candidate@example.com",
+        )
+        link = CandidateJobCorelation.objects.create(
+            candidate=candidate,
+            job_description=self.job,
+            lead=self.lead,
+        )
+        note = Note.objects.create(
+            user=self.user,
+            job_description=self.job,
+            note="Restore note",
+        )
+        interview = InterviewQnA.objects.create(
+            candidate=candidate,
+            job=self.job,
+            lead=self.lead,
+        )
+
+        del_resp = self.client.delete(f"/jobs/job-descriptions/{self.job.pk}/")
+        self.assertEqual(del_resp.status_code, status.HTTP_200_OK)
+
+        storage = self.job.jd_description.storage
+        self.assertTrue(storage.exists(self.jd_path))
+
+        restore_resp = self.client.post(f"/jobs/job-descriptions/{self.job.pk}/restore-deleted/")
+        self.assertEqual(restore_resp.status_code, status.HTTP_200_OK)
+        self.assertTrue(restore_resp.data["success"])
+
+        self.assertTrue(JobDescription.objects.filter(pk=self.job.pk).exists())
+        self.assertTrue(CandidateJobCorelation.objects.filter(pk=link.pk, is_active=True).exists())
+        self.assertTrue(Note.objects.filter(pk=note.pk, is_active=True).exists())
+        self.assertTrue(InterviewQnA.objects.filter(pk=interview.pk, is_active=True).exists())
+
+        list_resp = self.client.get("/jobs/job-descriptions/")
+        ids = {item["id"] for item in list_resp.data["data"]["results"]}
+        self.assertIn(self.job.pk, ids)
+
+    def test_deleted_only_list_shows_soft_deleted_jobs(self):
+        self.client.delete(f"/jobs/job-descriptions/{self.job.pk}/")
+        list_resp = self.client.get("/jobs/job-descriptions/?deleted_only=true")
+        self.assertEqual(list_resp.status_code, status.HTTP_200_OK)
+        ids = {item["id"] for item in list_resp.data["data"]["results"]}
+        self.assertIn(self.job.pk, ids)
+
+
+@override_settings(
+    USE_S3=False,
+    DEFAULT_FILE_STORAGE="django.core.files.storage.FileSystemStorage",
+    MEDIA_ROOT=tempfile.mkdtemp(prefix="job-purge-test-media-"),
+    JOB_SOFT_DELETE_RETENTION_POLICY=JobSoftDeleteRetentionPolicy.DAYS_30.value,
+)
+class JobRetentionPurgeTests(APITestCase):
+    """Retention purge permanently deletes expired soft-deleted jobs and JD files."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            email="purge-jobs@example.com",
+            password="testpass123",
+        )
+        self.lead = Lead.objects.create(
+            owner=self.user,
+            first_name="Purge",
+            last_name="Client",
+            email="purge-client@example.com",
+            company_name="Purge Co",
+        )
+        self.job = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=1,
+            industry_designation="Purge Role",
+        )
+        self.job.jd_description.save(
+            "purge.pdf",
+            ContentFile(b"%PDF-1.4\n"),
+            save=True,
+        )
+        self.jd_path = self.job.jd_description.name
+
+    def test_purge_expired_soft_deleted_job_removes_storage(self):
+        from apps.jobs.services.job_service import delete_job, purge_expired_soft_deleted_jobs
+
+        delete_job(instance=self.job, user=self.user)
+        JobDescription.all_objects.filter(pk=self.job.pk).update(
+            deleted_at=timezone.now() - timedelta(days=31),
+        )
+
+        storage = self.job.jd_description.storage
+        self.assertTrue(storage.exists(self.jd_path))
+
+        purged = purge_expired_soft_deleted_jobs()
+        self.assertEqual(purged, 1)
+        self.assertFalse(JobDescription.all_objects.filter(pk=self.job.pk).exists())
+        self.assertFalse(storage.exists(self.jd_path))
 
 
 class JobOwnerApiTests(APITestCase):

@@ -74,6 +74,7 @@ INSTALLED_APPS = [
     "apps.event_calendar",
     "apps.notifications",
     "apps.companies",
+    "apps.benchpool",
 ]
 
 AUTH_USER_MODEL = "authentication.User"
@@ -585,6 +586,11 @@ RESUME_BULK_MAX_FILES = env.int("RESUME_BULK_MAX_FILES", default=20)
 # When False, Short Listed / best-match pools include only explicit CandidateJobCorelation
 # links — no title/experience rule matching from MATCH_RULES.
 ENABLE_AUTO_SHORTLIST = env.bool("ENABLE_AUTO_SHORTLIST", default=True)
+
+# Soft-deleted jobs: policy from JobSoftDeleteRetentionPolicy enum (never|30_days|60_days|90_days|custom).
+# Default is never — automatic purge is opt-in via .env.
+JOB_SOFT_DELETE_RETENTION_POLICY = env.str("JOB_SOFT_DELETE_RETENTION_POLICY", default="never")
+JOB_SOFT_DELETE_RETENTION_DAYS = env.int("JOB_SOFT_DELETE_RETENTION_DAYS", default=None)
 
 # Best-match designation: PostgreSQL pg_trgm similarity (list/export manual filters unchanged).
 # Set threshold to 0 to disable trigram; typical 0.3–0.5.

@@ -1439,6 +1439,7 @@ function PostNewJobModal({
 function JobsPageInner() {
     const router = useRouter();
     const searchParams = useSearchParams();
+    const { profile, loading: profileLoading } = useProfile();
     const JOBS_PAGE_SIZE = 25;
     const [jobs, setJobs] = useState<Job[]>([]);
     const [totalCount, setTotalCount] = useState(0);
@@ -1478,8 +1479,18 @@ function JobsPageInner() {
     } | null>(null);
     const [tableGroupBy, setTableGroupBy] = useState<JobsTableGroupBy>('company');
     const [showArchived, setShowArchived] = useState(false);
+    const [showDeleted, setShowDeleted] = useState(false);
     const [archiveConfirm, setArchiveConfirm] = useState<JobsArchiveConfirmState | null>(null);
     const [archiveSubmitting, setArchiveSubmitting] = useState(false);
+    const [deleteConfirm, setDeleteConfirm] = useState<{ jobId: number; title: string } | null>(null);
+    const [deleteSubmitting, setDeleteSubmitting] = useState(false);
+    const deleteInFlightRef = useRef(false);
+    const [restoreDeletedConfirm, setRestoreDeletedConfirm] = useState<{ jobId: number; title: string } | null>(
+        null,
+    );
+    const [restoreDeletedSubmitting, setRestoreDeletedSubmitting] = useState(false);
+    const restoreDeletedInFlightRef = useRef(false);
+    const [companyContextReady, setCompanyContextReady] = useState(false);
     const { archiveJob, restoreJob, archiveJobs, restoreJobs } = useJobsArchiveActions();
 
     // Debounce search input; reset page when the committed search term changes
@@ -1520,6 +1531,12 @@ function JobsPageInner() {
         router.replace('/jobs', { scroll: false });
     }, [searchParams, router]);
 
+    useEffect(() => {
+        if (profileLoading) return;
+        syncActiveCompanyId(profile?.companies);
+        setCompanyContextReady(true);
+    }, [profileLoading, profile?.companies]);
+
     const fetchJobs = useCallback(async () => {
         setIsLoading(true);
         setError('');
@@ -1531,7 +1548,8 @@ function JobsPageInner() {
                 job_type: typeFilter && typeFilter !== 'all' ? typeFilter : undefined,
                 job_location: deptFilter && deptFilter !== 'all' ? deptFilter : undefined,
                 status: statusFilter && statusFilter !== 'all' ? statusFilter : undefined,
-                archived_only: showArchived || undefined,
+                archived_only: showArchived && !showDeleted ? true : undefined,
+                deleted_only: showDeleted || undefined,
             });
             const list = res?.results ?? [];
             const count = res?.count ?? 0;
@@ -1544,7 +1562,7 @@ function JobsPageInner() {
         } finally {
             setIsLoading(false);
         }
-    }, [searchDebounced, page, typeFilter, deptFilter, statusFilter, showArchived, JOBS_PAGE_SIZE]);
+    }, [searchDebounced, page, typeFilter, deptFilter, statusFilter, showArchived, showDeleted, JOBS_PAGE_SIZE]);
 
     const fetchStats = useCallback(async () => {
         setStatsLoading(true);
@@ -1564,12 +1582,14 @@ function JobsPageInner() {
     }, []);
 
     useEffect(() => {
+        if (!companyContextReady) return;
         fetchJobs();
-    }, [fetchJobs]);
+    }, [fetchJobs, companyContextReady]);
 
     useEffect(() => {
+        if (!companyContextReady) return;
         fetchStats();
-    }, [fetchStats]);
+    }, [fetchStats, companyContextReady]);
 
     /** Load match badges after the table is visible (avoids blocking initial render). */
     useEffect(() => {
@@ -1830,6 +1850,43 @@ function JobsPageInner() {
         }
     };
 
+    const handleDeleteConfirm = async () => {
+        if (!deleteConfirm || deleteSubmitting || deleteInFlightRef.current) return;
+        deleteInFlightRef.current = true;
+        setDeleteSubmitting(true);
+        const jobId = deleteConfirm.jobId;
+        try {
+            await jobsService.deleteJob(jobId);
+            setDeleteConfirm(null);
+            toast.success('Job deleted.');
+            await fetchJobs();
+            await fetchStats();
+        } catch (err) {
+            toast.error(getApiError(err) || 'Failed to delete job.');
+        } finally {
+            deleteInFlightRef.current = false;
+            setDeleteSubmitting(false);
+        }
+    };
+
+    const handleRestoreDeletedConfirm = async () => {
+        if (!restoreDeletedConfirm || restoreDeletedSubmitting || restoreDeletedInFlightRef.current) return;
+        restoreDeletedInFlightRef.current = true;
+        setRestoreDeletedSubmitting(true);
+        try {
+            await jobsService.restoreDeletedJob(restoreDeletedConfirm.jobId);
+            setRestoreDeletedConfirm(null);
+            toast.success('Job restored.');
+            await fetchJobs();
+            await fetchStats();
+        } catch (err) {
+            toast.error(getApiError(err) || 'Failed to restore job.');
+        } finally {
+            restoreDeletedInFlightRef.current = false;
+            setRestoreDeletedSubmitting(false);
+        }
+    };
+
     const archiveConfirmCopy = (() => {
         if (!archiveConfirm) return null;
         switch (archiveConfirm.kind) {
@@ -1990,6 +2047,40 @@ function JobsPageInner() {
         </button>
     );
 
+    const renderRestoreDeletedButton = (job: Job) => (
+        <button
+            type="button"
+            onClick={() =>
+                setRestoreDeletedConfirm({
+                    jobId: job.id,
+                    title: job.client_job_designation ?? job.industry_designation ?? 'this job',
+                })
+            }
+            title="Restore Job"
+            aria-label="Restore deleted job"
+            className={cn(ACTION_BTN, 'text-green-600 hover:bg-green-50')}
+        >
+            <ArchiveRestore className="h-3.5 w-3.5" aria-hidden />
+        </button>
+    );
+
+    const renderDeleteButton = (job: Job) => (
+        <button
+            type="button"
+            onClick={() =>
+                setDeleteConfirm({
+                    jobId: job.id,
+                    title: job.client_job_designation ?? job.industry_designation ?? 'this job',
+                })
+            }
+            title="Delete Job"
+            aria-label="Delete job"
+            className={cn(ACTION_BTN, 'text-red-600 hover:bg-red-50')}
+        >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden />
+        </button>
+    );
+
     const renderShortListViewEditButtons = (job: Job, { includeEdit = true }: { includeEdit?: boolean } = {}) => (
         <>
             <button
@@ -2127,6 +2218,28 @@ function JobsPageInner() {
         const jobArchived = isJobArchived(job);
         const includeArchive = options?.includeArchive ?? false;
 
+        if (showDeleted) {
+            return (
+                <td
+                    className={cn(ACTION_CELL_BASE, 'min-w-[72px]', bgClassName)}
+                    onClick={(e) => e.stopPropagation()}
+                >
+                    <div className="inline-flex items-center justify-end gap-0.5 rounded-lg border border-gray-200 bg-white p-0.5 shadow-sm">
+                        <button
+                            type="button"
+                            onClick={() => router.push(`/jobs/${job.id}`)}
+                            title="View"
+                            aria-label="View job"
+                            className={cn(ACTION_BTN, 'text-gray-500 hover:bg-gray-100 hover:text-gray-800')}
+                        >
+                            <Eye className="h-3.5 w-3.5" aria-hidden />
+                        </button>
+                        {renderRestoreDeletedButton(job)}
+                    </div>
+                </td>
+            );
+        }
+
         if (showArchived && jobArchived) {
             return (
                 <td
@@ -2154,7 +2267,7 @@ function JobsPageInner() {
 
         return (
             <td
-                className={cn(ACTION_CELL_BASE, includeArchive ? 'min-w-[148px]' : 'min-w-[108px]', bgClassName)}
+                className={cn(ACTION_CELL_BASE, includeArchive ? 'min-w-[176px]' : 'min-w-[136px]', bgClassName)}
                 onClick={(e) => e.stopPropagation()}
             >
                 <div className="inline-flex items-center justify-end gap-0.5 rounded-lg border border-gray-200 bg-white p-0.5 shadow-sm">
@@ -2165,6 +2278,7 @@ function JobsPageInner() {
                               { mode: 'archive', label: 'Archive Job' },
                           )
                         : null}
+                    {!showArchived && !showDeleted ? renderDeleteButton(job) : null}
                 </div>
             </td>
         );
@@ -2248,10 +2362,9 @@ function JobsPageInner() {
                     previewFetchHref={job.jd_description ? API_ROUTES.jobs.jdFile(job.id) : null}
                     prepareDownloadInPreviewTab
                     title="Open job description"
+                    resourceName="job description"
                     unavailableTitle="Job description unavailable"
-                    onUnavailable={() =>
-                        toast.error('Could not open this job description. Please sign in again or refresh the page.')
-                    }
+                    onUnavailable={(message) => toast.error(message)}
                 >
                     <FileText className="h-4 w-4" aria-hidden />
                 </DocumentOpenButton>
@@ -2528,12 +2641,28 @@ function JobsPageInner() {
                                 type="checkbox"
                                 checked={showArchived}
                                 onChange={(e) => {
-                                    setShowArchived(e.target.checked);
+                                    const checked = e.target.checked;
+                                    setShowArchived(checked);
+                                    if (checked) setShowDeleted(false);
                                     setPage(1);
                                 }}
                                 className="h-4 w-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
                             />
                             <span className="whitespace-nowrap font-medium">Show archived</span>
+                        </label>
+                        <label className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 transition hover:bg-gray-50">
+                            <input
+                                type="checkbox"
+                                checked={showDeleted}
+                                onChange={(e) => {
+                                    const checked = e.target.checked;
+                                    setShowDeleted(checked);
+                                    if (checked) setShowArchived(false);
+                                    setPage(1);
+                                }}
+                                className="h-4 w-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
+                            />
+                            <span className="whitespace-nowrap font-medium">Show deleted</span>
                         </label>
                     </div>
                 </div>
@@ -2588,7 +2717,11 @@ function JobsPageInner() {
                             ) : tableGroupEntries.length === 0 ? (
                                 <tr>
                                     <td colSpan={16} className="px-4 py-12 text-center text-sm text-gray-500">
-                                        {showArchived ? 'No archived jobs found.' : 'No jobs found.'}
+                                        {showDeleted
+                                            ? 'No deleted jobs found.'
+                                            : showArchived
+                                              ? 'No archived jobs found.'
+                                              : 'No jobs found.'}
                                     </td>
                                 </tr>
                             ) : tableGroupBy === 'company' ? (
@@ -2872,6 +3005,38 @@ function JobsPageInner() {
                     onConfirm={() => void handleArchiveConfirm()}
                     onCancel={() => {
                         if (!archiveSubmitting) setArchiveConfirm(null);
+                    }}
+                />
+            ) : null}
+
+            {deleteConfirm ? (
+                <ConfirmDialog
+                    open={deleteConfirm !== null}
+                    title="Delete job"
+                    message={`Move "${deleteConfirm.title}" to deleted jobs? The job, its JD file, notes, interviews, and shortlist links are kept and can be restored until permanently removed after the retention period.`}
+                    confirmLabel={deleteSubmitting ? 'Deleting…' : 'Delete'}
+                    confirmVariant="danger"
+                    confirmDisabled={deleteSubmitting}
+                    cancelDisabled={deleteSubmitting}
+                    onConfirm={() => void handleDeleteConfirm()}
+                    onCancel={() => {
+                        if (!deleteSubmitting) setDeleteConfirm(null);
+                    }}
+                />
+            ) : null}
+
+            {restoreDeletedConfirm ? (
+                <ConfirmDialog
+                    open={restoreDeletedConfirm !== null}
+                    title="Restore deleted job"
+                    message={`Restore "${restoreDeletedConfirm.title}" to the active jobs list? Its JD file and related data will be available again.`}
+                    confirmLabel={restoreDeletedSubmitting ? 'Restoring…' : 'Restore'}
+                    confirmVariant="default"
+                    confirmDisabled={restoreDeletedSubmitting}
+                    cancelDisabled={restoreDeletedSubmitting}
+                    onConfirm={() => void handleRestoreDeletedConfirm()}
+                    onCancel={() => {
+                        if (!restoreDeletedSubmitting) setRestoreDeletedConfirm(null);
                     }}
                 />
             ) : null}

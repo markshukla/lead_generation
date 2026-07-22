@@ -14,6 +14,7 @@ from apps.leads.models import Lead
 
 ARCHIVE_QUERY_SHOW_ARCHIVED = "show_archived"
 ARCHIVE_QUERY_ARCHIVED_ONLY = "archived_only"
+DELETE_QUERY_DELETED_ONLY = "deleted_only"
 
 _TRUTHY_QUERY_VALUES = frozenset({"1", "true", "yes", "on"})
 
@@ -90,6 +91,80 @@ def job_posting_is_linkable(job: JobDescription) -> bool:
     return not bool(getattr(job, "is_archived", False)) and getattr(job, "status", None) == "open"
 
 
+def parse_job_delete_query_params(*, deleted_only: str | None = None) -> bool:
+    """Parse list query param for soft-deleted jobs recycle-bin view."""
+    return parse_truthy_query_param(deleted_only)
+
+
+def _apply_job_auth_scope(
+    *,
+    user,
+    company_id: Optional[str],
+    base: QuerySet[JobDescription],
+) -> QuerySet[JobDescription]:
+    """Shared authorization filter for active and soft-deleted job querysets."""
+    if user.is_superuser or user.is_staff:
+        return base
+    if company_id:
+        membership = company_selectors.get_active_membership(
+            user=user,
+            company_id=str(company_id),
+        )
+        if membership:
+            member_user_ids = company_selectors.get_active_member_user_ids(company_id=company_id)
+            if member_user_ids:
+                return base.filter(Q(lead__owner=user) | Q(lead__owner_id__in=member_user_ids))
+            return base.filter(lead__owner=user)
+        return base.filter(lead__owner=user)
+    return base.filter(lead__owner=user)
+
+
+def get_deleted_job_queryset_for_user(
+    *,
+    user,
+    company_id: Optional[str] = None,
+    lead_id: Optional[str] = None,
+    job_type: Optional[str] = None,
+    job_location: Optional[str] = None,
+    status: Optional[str] = None,
+    owner_id: Optional[str] = None,
+) -> QuerySet[JobDescription]:
+    """Authorized soft-deleted jobs (recycle bin / restore)."""
+    base = (
+        JobDescription.all_objects.filter(is_active=False)
+        .select_related("lead", "lead__owner", "owner", "archived_by", "deleted_by")
+        .order_by("-deleted_at", "-created_at")
+    )
+    qs = _apply_job_auth_scope(user=user, company_id=company_id, base=base)
+
+    if lead_id:
+        qs = qs.filter(lead_id=lead_id)
+    if job_type:
+        qs = qs.filter(job_type=job_type)
+    if job_location:
+        qs = qs.filter(job_location__icontains=job_location)
+    if status:
+        qs = qs.filter(status=status)
+    if owner_id:
+        qs = qs.filter(owner_id=owner_id)
+    return qs
+
+
+def get_job_queryset_including_deleted_for_user(
+    *,
+    user,
+    company_id: Optional[str] = None,
+) -> QuerySet[JobDescription]:
+    """Authorized active + soft-deleted jobs (detail streams such as jd-file on deleted rows)."""
+    base = (
+        JobDescription.all_objects.select_related(
+            "lead", "lead__owner", "owner", "archived_by", "deleted_by"
+        )
+        .order_by("-created_at")
+    )
+    return _apply_job_auth_scope(user=user, company_id=company_id, base=base)
+
+
 def job_qs_same_client_company(*, lead: Lead) -> QuerySet[JobDescription]:
     """
     Jobs that share the same client-company identity as this lead.
@@ -129,16 +204,7 @@ def get_job_queryset_for_user(
         JobDescription.objects.select_related("lead", "lead__owner", "owner", "archived_by")
         .order_by("-created_at")
     )
-    if user.is_superuser or user.is_staff:
-        qs = base
-    elif company_id:
-        member_user_ids = company_selectors.get_active_member_user_ids(company_id=company_id)
-        if member_user_ids:
-            qs = base.filter(Q(lead__owner=user) | Q(lead__owner_id__in=member_user_ids))
-        else:
-            qs = base.filter(lead__owner=user)
-    else:
-        qs = base.filter(lead__owner=user)
+    qs = _apply_job_auth_scope(user=user, company_id=company_id, base=base)
 
     if lead_id:
         qs = qs.filter(lead_id=lead_id)

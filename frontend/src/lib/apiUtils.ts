@@ -26,9 +26,103 @@ export function extractValidationFieldErrors(data: unknown): Record<string, stri
 type LooseHttpError = {
   code?: string;
   message?: string;
+  status?: number;
+  responseData?: unknown;
   response?: { status?: number; data?: unknown };
   request?: unknown;
 };
+
+/** Thrown when an authenticated document fetch returns a non-OK HTTP status. */
+export class DocumentFetchError extends Error {
+  readonly status: number;
+  readonly responseData?: unknown;
+
+  constructor(message: string, status: number, responseData?: unknown) {
+    super(message);
+    this.name = 'DocumentFetchError';
+    this.status = status;
+    this.responseData = responseData;
+  }
+}
+
+export function extractApiErrorMessage(data: unknown): string | undefined {
+  if (!data || typeof data !== 'object') return undefined;
+  const obj = data as Record<string, unknown>;
+
+  if (obj.error && typeof obj.error === 'object' && obj.error !== null) {
+    const msg = (obj.error as Record<string, unknown>).message;
+    if (typeof msg === 'string' && msg.trim()) return msg.trim();
+  }
+  if (typeof obj.detail === 'string' && obj.detail.trim()) return obj.detail.trim();
+  if (typeof obj.message === 'string' && obj.message.trim()) return obj.message.trim();
+  return undefined;
+}
+
+export type PreviewFetchErrorOptions = {
+  /** UI label, e.g. "job description" or "resume". Defaults to "document". */
+  resourceName?: string;
+};
+
+/**
+ * User-facing message for document preview/download fetch failures (fetch API).
+ * Maps HTTP status codes and reads backend `{ success, error: { message } }` when present.
+ */
+export function getDocumentPreviewErrorMessage(
+  err: unknown,
+  options?: PreviewFetchErrorOptions,
+): string {
+  const resource = options?.resourceName?.trim() || 'document';
+
+  if (isAbortError(err)) {
+    return 'Request cancelled.';
+  }
+
+  if (isUnreachableOrNetworkError(err)) {
+    return 'Unable to connect to the server.';
+  }
+
+  const status =
+    err instanceof DocumentFetchError
+      ? err.status
+      : typeof (err as LooseHttpError)?.status === 'number'
+        ? (err as LooseHttpError).status
+        : (err as LooseHttpError)?.response?.status;
+
+  const data =
+    err instanceof DocumentFetchError
+      ? err.responseData
+      : (err as LooseHttpError)?.responseData ?? (err as LooseHttpError)?.response?.data;
+
+  if (status === 401) {
+    return 'Please sign in again.';
+  }
+  if (status === 403) {
+    return `You don't have permission to view this ${resource}.`;
+  }
+  if (status === 404) {
+    return extractApiErrorMessage(data) ?? `This ${resource} could not be found.`;
+  }
+  if (status === 500) {
+    return `Unable to open the ${resource}. Please try again later.`;
+  }
+  if (typeof status === 'number' && status >= 502 && status <= 504) {
+    return 'The service is temporarily unavailable. Please try again in a moment.';
+  }
+  if (typeof status === 'number' && status >= 500) {
+    return `Unable to open the ${resource}. Please try again later.`;
+  }
+
+  const backendMessage = extractApiErrorMessage(data);
+  if (backendMessage) {
+    return backendMessage;
+  }
+
+  if (err instanceof Error && err.message && err.message !== 'fetch failed') {
+    return err.message;
+  }
+
+  return `Unable to open the ${resource}. Please try again later.`;
+}
 
 /** Programmatic API error code when email provider env is not configured. */
 export const EMAIL_NOT_CONFIGURED_ERROR_CODE = 'EMAIL_NOT_CONFIGURED';
@@ -142,6 +236,9 @@ export function getApiError(err: unknown): string {
     return resumeUploadTooLargeApiMessage();
   }
   if (data && typeof data === 'object') {
+    const envelopeMessage = extractApiErrorMessage(data);
+    if (envelopeMessage) return envelopeMessage;
+
     const obj = data as Record<string, unknown>;
     const drfFieldMessages: string[] = [];
     for (const [field, val] of Object.entries(obj)) {
@@ -223,10 +320,20 @@ export function unwrapData<T>(response: { success?: boolean; data?: T } | T): T 
 }
 
 /**
- * Unwrap backend `{ success, data }` (or legacy flat JSON) and require a defined `data` payload.
- * Use in API service methods so pages never handle envelopes.
+ * Unwrap backend `{ success, data }` (or legacy flat JSON).
+ * Void endpoints (e.g. DELETE) may return `{ success: true, data: null }` — that is valid.
  */
 export function unwrapApiResponse<T>(responseData: unknown): T {
+  const envelope = responseData as { success?: boolean; data?: T };
+  if (
+    envelope &&
+    typeof envelope === 'object' &&
+    envelope.success === true &&
+    'data' in envelope
+  ) {
+    return envelope.data as T;
+  }
+
   const data = unwrapData<T>(responseData as T | { success?: boolean; data?: T });
   if (data == null) {
     throw new Error('Invalid API response format.');

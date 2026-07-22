@@ -79,6 +79,8 @@ export interface JobsListParams {
     show_archived?: boolean;
     /** Return only archived jobs — used for the “Show archived” jobs view. */
     archived_only?: boolean;
+    /** Return only soft-deleted jobs — used for the “Show deleted” recycle bin view. */
+    deleted_only?: boolean;
     page?: number;
     size?: number;
     ordering?: string;
@@ -254,6 +256,16 @@ export const jobsService = {
     async restoreJob(id: string | number) {
         const response = await apiClient.post(API_ROUTES.jobs.restore(id));
         return unwrapApiResponse<Job>(response.data);
+    },
+
+    async restoreDeletedJob(id: string | number) {
+        const response = await apiClient.post(API_ROUTES.jobs.restoreDeleted(id));
+        return unwrapApiResponse<Job>(response.data);
+    },
+
+    async deleteJob(id: string | number): Promise<void> {
+        const response = await apiClient.delete(API_ROUTES.jobs.detail(id));
+        unwrapApiResponse<null>(response.data);
     },
 
     async removeFromShortlist(jobId: string | number, candidateId: number) {

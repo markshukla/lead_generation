@@ -2,10 +2,6 @@
 Job Views — thin ViewSet delegating to services.
 """
 
-import mimetypes
-import os
-
-from django.http import FileResponse, Http404
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError as DRFValidationError
@@ -16,8 +12,8 @@ from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import status
 
 from core import custom_pagination
+from core.file_stream import build_inline_file_response
 from core.mixins import SuccessResponseEnvelopeMixin
-from core.s3_helper import inferred_response_content_type
 from apps.jobs.models import JobDescription
 from apps.jobs import selectors as job_selectors
 from apps.jobs import services as job_services
@@ -48,19 +44,26 @@ def _job_query_kwargs(request, *, for_list: bool = False):
     q, h = request.query_params, request.headers
     kwargs = {
         "company_id": h.get("X-Company-Id") or None,
-        "lead_id": q.get("lead_id") or None,
-        "job_type": q.get("job_type") or None,
-        "job_location": q.get("job_location") or None,
-        "status": q.get("status") or None,
-        "owner_id": q.get("owner_id") or None,
     }
     if for_list:
+        kwargs.update(
+            {
+                "lead_id": q.get("lead_id") or None,
+                "job_type": q.get("job_type") or None,
+                "job_location": q.get("job_location") or None,
+                "status": q.get("status") or None,
+                "owner_id": q.get("owner_id") or None,
+            }
+        )
         show_archived, archived_only = job_selectors.parse_job_archive_query_params(
             show_archived=q.get(job_selectors.ARCHIVE_QUERY_SHOW_ARCHIVED),
             archived_only=q.get(job_selectors.ARCHIVE_QUERY_ARCHIVED_ONLY),
         )
         kwargs["show_archived"] = show_archived
         kwargs["archived_only"] = archived_only
+        kwargs["deleted_only"] = job_selectors.parse_job_delete_query_params(
+            deleted_only=q.get(job_selectors.DELETE_QUERY_DELETED_ONLY),
+        )
     return kwargs
 
 
@@ -84,14 +87,51 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
     ordering = ["-created_at"]
 
     def get_queryset(self):
-        for_list = self.action == "list"
+        company_id = self.request.headers.get("X-Company-Id") or None
+        if self.action == "list":
+            kwargs = _job_query_kwargs(self.request, for_list=True)
+            if kwargs.pop("deleted_only", False):
+                kwargs.pop("show_archived", None)
+                kwargs.pop("archived_only", None)
+                return job_selectors.get_deleted_job_queryset_for_user(
+                    user=self.request.user,
+                    **{k: v for k, v in kwargs.items() if k != "deleted_only"},
+                )
+            return job_selectors.get_job_queryset_for_user(
+                user=self.request.user,
+                **kwargs,
+            )
+        if self.action == "restore_deleted":
+            return job_selectors.get_deleted_job_queryset_for_user(
+                user=self.request.user,
+                company_id=company_id,
+            )
+        if self.action == "jd_file":
+            return job_selectors.get_job_queryset_including_deleted_for_user(
+                user=self.request.user,
+                company_id=company_id,
+            )
         return job_selectors.get_job_queryset_for_user(
             user=self.request.user,
-            **_job_query_kwargs(self.request, for_list=for_list),
+            **_job_query_kwargs(self.request, for_list=False),
         )
 
+    def filter_queryset(self, queryset):
+        if self.action in (
+            "retrieve",
+            "update",
+            "partial_update",
+            "destroy",
+            "archive",
+            "restore",
+            "restore_deleted",
+            "jd_file",
+        ):
+            return queryset
+        return super().filter_queryset(queryset)
+
     def get_serializer_class(self):
-        if self.action in ("archive", "restore"):
+        if self.action in ("archive", "restore", "restore_deleted"):
             return JobDescriptionDetailSerializer
         if self.action == "parse_jd":
             return JobDescriptionParseUploadSerializer
@@ -113,6 +153,9 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
             validated_data=serializer.validated_data,
         )
         serializer.instance.refresh_from_db()
+
+    def perform_destroy(self, instance):
+        job_services.delete_job(instance=instance, user=self.request.user)
 
     @extend_schema(tags=["Job Descriptions"], summary="Jobs dashboard stats")
     @action(detail=False, methods=["get"], url_path="stats")
@@ -186,19 +229,17 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
     @action(detail=True, methods=["get"], url_path="jd-file")
     def jd_file(self, request, pk=None):
         job = self.get_object()
-        field = job.jd_description
-        if not field:
-            raise Http404("No job description file on this job.")
-
-        basename = os.path.basename(getattr(field, "name", "") or "") or "job-description"
-        content_type = inferred_response_content_type(field)
-        if not content_type:
-            content_type, _ = mimetypes.guess_type(basename)
-        content_type = content_type or "application/octet-stream"
-
-        response = FileResponse(field.open("rb"), content_type=content_type, as_attachment=False)
-        response["Content-Disposition"] = f'inline; filename="{basename}"'
-        return response
+        return build_inline_file_response(
+            job.jd_description,
+            default_basename="job-description",
+            empty_field_message="No job description file is attached.",
+            missing_storage_message="Job description file no longer exists in storage.",
+            log_context={
+                "resource": "job_description",
+                "resource_id": job.pk,
+                "user_id": getattr(request.user, "pk", None),
+            },
+        )
 
     @extend_schema(
         tags=["Job Descriptions"],
@@ -239,6 +280,23 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
         )
         job = self.get_object()
         job = job_services.restore_job(instance=job)
+        serializer = JobDescriptionDetailSerializer(job, context={"request": request})
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+    @extend_schema(
+        tags=["Job Descriptions"],
+        summary="Restore soft-deleted job",
+        description=(
+            "Return a soft-deleted job and its related pipeline rows to active lists. "
+            "Distinct from ``restore`` which clears archive metadata on active jobs. "
+            "JD files are preserved during soft delete and remain available after restore."
+        ),
+        responses={200: JobDescriptionDetailSerializer},
+    )
+    @action(detail=True, methods=["post"], url_path="restore-deleted")
+    def restore_deleted(self, request, pk=None):
+        job = self.get_object()
+        job = job_services.restore_deleted_job(instance=job)
         serializer = JobDescriptionDetailSerializer(job, context={"request": request})
         return Response(serializer.data, status=status.HTTP_200_OK)
 
