@@ -1,6 +1,6 @@
 'use client';
 
-import { FileText, Paperclip, RefreshCw, Save, Send, XCircle } from 'lucide-react';
+import { FileText, Loader2, Paperclip, RefreshCw, Save, Send, XCircle } from 'lucide-react';
 import type { CampaignStats } from '@/modules/bulk-email/types';
 
 type Props = {
@@ -106,10 +106,15 @@ export function FooterActions({
                         type="button"
                         onClick={onSendEmails}
                         disabled={isSending || isRetrying}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-purple-700 disabled:cursor-not-allowed disabled:opacity-60"
+                        aria-busy={isSending}
+                        className="inline-flex min-w-[7.5rem] items-center justify-center gap-1.5 rounded-lg bg-purple-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-purple-700 disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                        <Send className="h-3.5 w-3.5" />
-                        {isSending ? 'Sending…' : 'Send Emails'}
+                        {isSending ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                            <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        {isSending ? 'Sending...' : 'Send Emails'}
                     </button>
                 </div>
             </div>

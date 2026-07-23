@@ -30,17 +30,17 @@ import {
     storeActiveBulkEmailBatchId,
 } from '@/modules/bulk-email/utils/navigation';
 import {
-    buildBulkEmailGraphErrorToast,
-    buildBulkEmailNetworkErrorToast,
+    buildBulkEmailApiErrorToast,
     buildBulkEmailOutcomeToast,
-    isGraphRelatedApiError,
 } from '@/modules/bulk-email/utils/bulkEmailNotifications';
 import {
+    logBulkEmailError,
+    resolveBulkEmailApiError,
+} from '@/modules/bulk-email/utils/bulkEmailErrorHandling';
+import {
     cancelBulkEmailBatch,
-    extractBulkEmailApiError,
     fetchBulkEmailBatch,
     getApiError,
-    isBulkEmailNetworkError,
     pollBulkEmailBatch,
     previewBulkEmail,
     retryBulkEmailBatch,
@@ -125,19 +125,11 @@ export function BulkEmailPage({
         [campaign, showOutcomeToast],
     );
 
-    const handleBulkEmailError = useCallback((error: unknown) => {
-        if (isBulkEmailNetworkError(error)) {
-            const payload = buildBulkEmailNetworkErrorToast();
-            toast.error(payload.message, { description: payload.description });
-            return;
-        }
-        const apiError = extractBulkEmailApiError(error);
-        if (apiError && isGraphRelatedApiError(apiError.code)) {
-            const payload = buildBulkEmailGraphErrorToast();
-            toast.error(payload.message, { description: payload.description });
-            return;
-        }
-        toast.error(getApiError(error) || 'Failed to send bulk email.');
+    const handleBulkEmailError = useCallback((error: unknown, context = 'send') => {
+        logBulkEmailError(context, error);
+        const resolved = resolveBulkEmailApiError(error);
+        const payload = buildBulkEmailApiErrorToast(resolved);
+        toast.error(payload.message, payload.description ? { description: payload.description } : undefined);
     }, []);
 
     useEffect(() => {
@@ -195,7 +187,7 @@ export function BulkEmailPage({
 
     const handleSendEmails = useCallback(async () => {
         if (sendInFlightRef.current) return;
-        const { willSend, ready, selected } = campaign.stats;
+        const { ready, selected } = campaign.stats;
         if (selected === 0) {
             toast.error('Select at least one recipient.');
             return;
@@ -279,7 +271,6 @@ export function BulkEmailPage({
             const batchId = created.batch_id ?? created.id;
             storeActiveBulkEmailBatchId(batchId);
             campaign.setLastBatchResult(created);
-            toast.message(`Batch queued. Sending to ${willSend} recipient${willSend === 1 ? '' : 's'}…`);
 
             activePollControllerRef.current?.abort();
             activePollControllerRef.current = new AbortController();
@@ -297,7 +288,7 @@ export function BulkEmailPage({
             applyBatchResult(finalBatch);
             campaign.clearCustomAttachments();
         } catch (error) {
-            handleBulkEmailError(error);
+            handleBulkEmailError(error, 'send');
         } finally {
             campaign.setIsSending(false);
             sendInFlightRef.current = false;
@@ -320,7 +311,6 @@ export function BulkEmailPage({
             const retried = await retryBulkEmailBatch(batch.id);
             storeActiveBulkEmailBatchId(batch.id);
             campaign.setLastBatchResult(retried);
-            toast.message(`Retrying ${failedCount} failed recipient${failedCount === 1 ? '' : 's'}…`);
             activePollControllerRef.current?.abort();
             activePollControllerRef.current = new AbortController();
             const finalBatch = await pollBulkEmailBatch(batch.id, {
@@ -336,7 +326,7 @@ export function BulkEmailPage({
             });
             applyBatchResult(finalBatch);
         } catch (error) {
-            handleBulkEmailError(error);
+            handleBulkEmailError(error, 'retry');
         } finally {
             setIsRetrying(false);
             campaign.setIsSending(false);
@@ -359,7 +349,7 @@ export function BulkEmailPage({
             });
             toast.message('Bulk email batch cancelled.');
         } catch (error) {
-            handleBulkEmailError(error);
+            handleBulkEmailError(error, 'cancel');
         } finally {
             sendInFlightRef.current = false;
             activePollControllerRef.current = null;
@@ -468,7 +458,7 @@ export function BulkEmailPage({
             } catch (error) {
                 if (!cancelled) {
                     campaign.setIsSending(false);
-                    handleBulkEmailError(error);
+                    handleBulkEmailError(error, 'resume');
                 }
             }
         };

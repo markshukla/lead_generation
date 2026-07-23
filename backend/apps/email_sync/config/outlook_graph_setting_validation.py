@@ -7,6 +7,8 @@ localhost and production follow the same EMAIL_NOT_CONFIGURED path.
 
 from __future__ import annotations
 
+import re
+
 # Normalized tokens that indicate an unset deploy template value.
 _PLACEHOLDER_LITERALS: frozenset[str] = frozenset(
     {
@@ -25,6 +27,20 @@ _PLACEHOLDER_LITERALS: frozenset[str] = frozenset(
 
 _PLACEHOLDER_PREFIXES: tuple[str, ...] = ("change-me", "change_me")
 _PLACEHOLDER_MAILBOX_SUFFIXES: tuple[str, ...] = ("@yourcompany.com",)
+
+# Azure portal shows Secret ID (UUID) separately from Secret Value; only the value works for MSAL.
+_AZURE_CLIENT_SECRET_ID_PATTERN = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+    re.IGNORECASE,
+)
+
+
+def is_azure_client_secret_id_not_value(value: object | None) -> bool:
+    """True when the value looks like an Azure secret ID (UUID), not the secret value."""
+    normalized = normalize_outlook_graph_setting_value(value)
+    if not normalized:
+        return False
+    return bool(_AZURE_CLIENT_SECRET_ID_PATTERN.match(normalized))
 
 
 def normalize_outlook_graph_setting_value(value: object | None) -> str:
