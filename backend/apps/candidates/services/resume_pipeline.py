@@ -214,6 +214,7 @@ def run_resume_pipeline(uploaded_file) -> dict[str, Any]:
             "llm_configured": llm_configured,
             "cv_verified": used_llm,
         },
+        "raw_text": text,
     }
     _cache_resume_result(cache_key, result)
     return result

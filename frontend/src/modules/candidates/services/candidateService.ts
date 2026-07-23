@@ -199,7 +199,7 @@ export type CandidateAtsProfile = {
     calculated_at?: string;
 };
 
-export type CandidateJobAtsFeedback = Record<string, string | number>;
+export type CandidateJobAtsFeedback = Record<string, any>;
 
 export type LinkedJobPosting = {
     job_description_id: number;

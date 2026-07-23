@@ -161,6 +161,40 @@ function formatJobAtsScore(value: unknown): string {
 
 function jobAtsFeedbackTooltip(feedback: Candidate['job_ats_feedback']): string | undefined {
     if (!feedback || typeof feedback !== 'object') return undefined;
+    const lines: string[] = [];
+
+    // 1. Error / Failure handling
+    if (feedback.error) {
+        lines.push(`Error: ${feedback.error}`);
+        if (feedback.matchReason) {
+            lines.push(`Reason: ${feedback.matchReason}`);
+        }
+        return lines.join('\n');
+    }
+
+    // 2. AI Adjustment breakdown
+    if (feedback.adjustment_details) {
+        const adj = feedback.adjustment_details;
+        lines.push(`Base Score: ${adj.baseScore ?? '0'}`);
+        if (adj.gapPenalty) lines.push(`Gap Penalty: ${adj.gapPenalty}`);
+        if (adj.keywordPenalty) lines.push(`Keyword Penalty: ${adj.keywordPenalty}`);
+        
+        if (adj.gaps && Array.isArray(adj.gaps) && adj.gaps.length > 0) {
+            lines.push('');
+            lines.push('Identified Gaps:');
+            adj.gaps.forEach((gap: string) => lines.push(`• ${gap}`));
+        }
+        
+        if (adj.missingKeywords && Array.isArray(adj.missingKeywords) && adj.missingKeywords.length > 0) {
+            lines.push('');
+            lines.push('Missing Keywords:');
+            lines.push(adj.missingKeywords.join(', '));
+        }
+        
+        return lines.join('\n');
+    }
+
+    // 3. Fallback for old heuristic rules
     const skip = new Set([
         'raw_score',
         'normalized_score',
@@ -172,7 +206,6 @@ function jobAtsFeedbackTooltip(feedback: Candidate['job_ats_feedback']): string 
         'optional_skills_meta',
         'total_score',
     ]);
-    const lines: string[] = [];
     for (const [key, val] of Object.entries(feedback)) {
         if (skip.has(key) || key.endsWith('_meta')) continue;
         if (val === null || val === undefined || val === '') continue;

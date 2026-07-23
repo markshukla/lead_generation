@@ -128,6 +128,7 @@ def _build_jd_parse_result(text: str, *, empty_warning: str) -> dict:
         "warnings": warnings,
         "confidence": field_confidence(fields, _JD_IMPORTANT_KEYS),
         "source": {"rules": True, "ai": used_ai},
+        "raw_text": text,
     }
 
 
