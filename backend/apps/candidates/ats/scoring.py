@@ -110,6 +110,38 @@ def calculate_job_match_ats_score(
                     
                     final_score = int(adj_result["finalScore"])
                     llm_feedback["adjustment_details"] = adj_result
+                    
+                    # Extract REAL sub-scores calculated independently by Gemini
+                    sub_scores = llm_feedback.get("subScores", {})
+                    pct = final_score / 100.0
+                    mandatory = int(sub_scores.get("mandatorySkills", round(30 * pct)))
+                    optional = int(sub_scores.get("optionalSkills", round(10 * pct)))
+                    experience = int(sub_scores.get("experience", round(20 * pct)))
+                    salary = int(sub_scores.get("salary", round(15 * pct)))
+                    location = int(sub_scores.get("location", round(10 * pct)))
+                    notice = int(sub_scores.get("noticePeriod", round(5 * pct)))
+                    wfo = int(sub_scores.get("workFromOffice", round(5 * pct)))
+                    perm = int(sub_scores.get("permanentEmployee", round(5 * pct)))
+                    
+                    llm_feedback.update({
+                        "scoring_version": "v2",
+                        "mandatory_skills": f"{mandatory}/30",
+                        "mandatory_skills_meta": {"match_ratio": round(mandatory/30.0, 2) if mandatory > 0 else 0},
+                        "optional_skills": f"{optional}/10",
+                        "optional_skills_meta": {"match_ratio": round(optional/10.0, 2) if optional > 0 else 0},
+                        "experience": f"{experience}/20",
+                        "salary": f"{salary}/15",
+                        "location": f"{location}/10",
+                        "notice_period": f"{notice}/5",
+                        "work_from_office": f"{wfo}/5",
+                        "permanent_employee": f"{perm}/5",
+                        "mandatory_gate_triggered": False,
+                        "score_before_cap": final_score,
+                        "total_score": f"{final_score}/100",
+                        "normalized_score": final_score,
+                        "raw_score": final_score
+                    })
+                    
                     return final_score, llm_feedback
             except Exception as e:
                 import logging

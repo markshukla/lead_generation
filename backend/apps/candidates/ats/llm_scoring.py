@@ -47,6 +47,16 @@ OUTPUT FORMAT (JSON ONLY):
 Return ONLY a valid JSON object matching this structure EXACTLY (no markdown, no prose):
 {{
   "score": <number between 0-100>,
+  "subScores": {{
+    "salary": <0-15 integer>,
+    "location": <0-10 integer>,
+    "experience": <0-20 integer>,
+    "noticePeriod": <0-5 integer>,
+    "optionalSkills": <0-10 integer>,
+    "mandatorySkills": <0-30 integer>,
+    "workFromOffice": <0-5 integer>,
+    "permanentEmployee": <0-5 integer>
+  }},
   "gaps": [<array of strings describing key missing requirements>],
   "missingKeywords": [<array of specific technical terms/tools missing>],
   "improvements": [<array of strings for resume improvement>],
@@ -79,6 +89,7 @@ Resume:
                 prompt,
                 generation_config=genai.types.GenerationConfig(
                     response_mime_type="application/json",
+                    temperature=0.0,
                 )
             )
             
