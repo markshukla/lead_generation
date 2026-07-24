@@ -84,4 +84,11 @@ export const API_ROUTES = {
         qnaDetail: (id: string | number) => `/interviews/qna/${id}/`,
         stageChoices: '/interviews/stage-choices/',
     },
+    benchpool: {
+        list: '/benchpool/candidates/',
+        detail: (id: string | number) => `/benchpool/candidates/${id}/`,
+        resumeFile: (id: string | number) => `/benchpool/candidates/${id}/resume-file/`,
+        resumeDelete: (id: string | number) => `/benchpool/candidates/${id}/resume/`,
+        resumeDownload: '/benchpool/candidates/resumes/download/',
+    },
 } as const;

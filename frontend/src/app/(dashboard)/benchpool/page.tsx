@@ -1,8 +1,5 @@
+import { BenchPoolPage } from '@/modules/benchpool/components/BenchPoolPage';
+
 export default function BenchpoolPage() {
-    return (
-        <div className="flex flex-col gap-2">
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#31115F]">Benchpool</h1>
-            <p className="text-sm text-gray-500">This section is coming soon.</p>
-        </div>
-    );
+    return <BenchPoolPage />;
 }
