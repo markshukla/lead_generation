@@ -127,6 +127,7 @@ class JobDescription(BaseModel):
         blank=True,
         help_text="Original Job Description file upload.",
     )
+    jd_raw_text = models.TextField(blank=True, null=True, help_text="Raw extracted text from the JD for LLM scoring.")
 
     tags = ArrayField(
         base_field=models.CharField(max_length=100),

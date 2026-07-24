@@ -18,6 +18,7 @@ from django.db import transaction
 from django.http import FileResponse
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.permissions import AllowAny
 from rest_framework.filters import OrderingFilter
 from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError as DRFValidationError
@@ -684,7 +685,7 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
         )
 
     @extend_schema(**CandidateAPIView_SCORE_JD)
-    @action(detail=False, methods=["post"], url_path="score-jd")
+    @action(detail=False, methods=["post"], url_path="score-jd", permission_classes=[AllowAny])
     def score_jd(self, request):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -726,9 +727,9 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
                 "jd": "We could not parse this job description. Try another file or plain text.",
             }) from exc
 
-        cand = Candidate(**resume_payload.get("fields", {}))
+        cand = Candidate(**resume_payload.get("fields", {}), resume_raw_text=resume_payload.get("raw_text", ""))
         jd_fields = jd_payload.get("fields", {})
-        job = JobDescription(**jd_fields)
+        job = JobDescription(**jd_fields, jd_raw_text=jd_payload.get("raw_text", jd_text))
         job.mandatory_skills = jd_fields.get("mandatory_skills", [])
         job.optional_skills = jd_fields.get("optional_skills", [])
 

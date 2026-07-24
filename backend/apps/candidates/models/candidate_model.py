@@ -121,6 +121,7 @@ class Candidate(BaseModel):
 
     # ----- Documents ------------------------------------------------------
     resume       = models.FileField(upload_to="resumes/", blank=True, null=True, help_text="Candidate's CV/Resume document.")
+    resume_raw_text = models.TextField(blank=True, null=True, help_text="Raw extracted text from the resume for LLM scoring.")
     offer_letter = models.FileField(upload_to="offer_letters/", blank=True, null=True, help_text="Drafted or signed offer letter.")
 
     # ----- Relations ------------------------------------------------------

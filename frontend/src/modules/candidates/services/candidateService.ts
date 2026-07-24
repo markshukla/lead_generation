@@ -199,7 +199,23 @@ export type CandidateAtsProfile = {
     calculated_at?: string;
 };
 
-export type CandidateJobAtsFeedback = Record<string, string | number>;
+export type AtsAdjustmentDetails = {
+    baseScore?: number | string;
+    gapPenalty?: number | string;
+    keywordPenalty?: number | string;
+    gaps?: string[];
+    missingKeywords?: string[];
+};
+
+export type CandidateJobAtsFeedback = {
+    error?: string;
+    matchReason?: string;
+    adjustment_details?: AtsAdjustmentDetails;
+    raw_score?: number | string;
+    normalized_score?: number | string;
+    total_score?: number | string;
+    [key: string]: unknown;
+};
 
 export type LinkedJobPosting = {
     job_description_id: number;
