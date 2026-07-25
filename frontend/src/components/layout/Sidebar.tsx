@@ -6,6 +6,7 @@ import { useProfile } from '@/hooks/useProfile';
 import {
     Users,
     Briefcase,
+    BriefcaseBusiness,
     Calendar,
     CalendarDays,
     Target,
@@ -26,6 +27,7 @@ const mainNavigation = [
     { name: 'Jobs', href: '/jobs', icon: Briefcase },
     { name: 'Clients', href: '/leads', icon: Target },
     { name: 'Benchpool', href: '/benchpool', icon: UsersRound },
+    { name: 'Job Benchpool', href: '/job-benchpool', icon: BriefcaseBusiness },
     { name: 'Interviews', href: '/interviews', icon: Calendar },
     { name: 'Calendar', href: '/calendar', icon: CalendarDays },
     { name: 'Freelancers', href: '/freelancers', icon: UserCircle2 },
