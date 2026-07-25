@@ -1,0 +1,25 @@
+"""Tests for StorageConfigurationError handling in the DRF exception handler."""
+
+from django.test import SimpleTestCase
+from rest_framework import status
+
+from core.exception_handler import custom_exception_handler
+from core.storage_errors import StorageConfigurationError, STORAGE_CONFIGURATION_DEFAULT_MESSAGE
+
+
+class StorageConfigurationExceptionHandlerTests(SimpleTestCase):
+    def test_returns_503_envelope(self):
+        exc = StorageConfigurationError()
+        response = custom_exception_handler(exc, context={})
+        self.assertIsNotNone(response)
+        assert response is not None
+        self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+        self.assertEqual(response.data["success"], False)
+        self.assertEqual(response.data["error"]["code"], "S3_CONFIGURATION_ERROR")
+        self.assertEqual(response.data["error"]["message"], STORAGE_CONFIGURATION_DEFAULT_MESSAGE)
+
+    def test_uses_custom_message(self):
+        exc = StorageConfigurationError("Custom storage failure.")
+        response = custom_exception_handler(exc, context={})
+        assert response is not None
+        self.assertEqual(response.data["error"]["message"], "Custom storage failure.")

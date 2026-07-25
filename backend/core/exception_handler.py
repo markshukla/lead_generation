@@ -17,8 +17,11 @@ Register in settings:
 
 import logging
 
+from rest_framework.response import Response
 from rest_framework.views import exception_handler
 from rest_framework import status as http_status
+
+from core.storage_errors import StorageConfigurationError
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +32,7 @@ ERROR_CODE_MAP = {
     http_status.HTTP_404_NOT_FOUND:              "NOT_FOUND",
     http_status.HTTP_405_METHOD_NOT_ALLOWED:     "METHOD_NOT_ALLOWED",
     http_status.HTTP_429_TOO_MANY_REQUESTS:      "THROTTLED",
+    http_status.HTTP_503_SERVICE_UNAVAILABLE:    "S3_CONFIGURATION_ERROR",
     http_status.HTTP_500_INTERNAL_SERVER_ERROR:   "SERVER_ERROR",
 }
 
@@ -80,6 +84,19 @@ def _validation_summary(fields: dict[str, str], fallback: str) -> str:
 
 
 def custom_exception_handler(exc, context):
+    if isinstance(exc, StorageConfigurationError):
+        message = str(exc) or "File storage is unavailable."
+        return Response(
+            {
+                "success": False,
+                "error": {
+                    "code": "S3_CONFIGURATION_ERROR",
+                    "message": message,
+                },
+            },
+            status=http_status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
     response = exception_handler(exc, context)
 
     if response is None:

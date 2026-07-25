@@ -16,6 +16,7 @@ from django.core.exceptions import SuspiciousOperation
 from django.http import FileResponse, Http404
 
 from core.s3_helper import inferred_response_content_type
+from core.storage_errors import StorageConfigurationError, is_storage_configuration_error
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,9 @@ def storage_file_exists(file_field) -> bool:
         return False
     try:
         return bool(file_field.storage.exists(name))
-    except Exception:
+    except Exception as exc:
+        if is_storage_configuration_error(exc):
+            raise StorageConfigurationError() from exc
         logger.warning(
             "File existence check failed",
             extra={
@@ -142,6 +145,8 @@ def build_inline_file_response(
                 storage_label=storage_label,
             )
             raise Http404(missing_storage_message) from exc
+        if is_storage_configuration_error(exc):
+            raise StorageConfigurationError() from exc
         raise
 
     response = FileResponse(file_handle, content_type=content_type, as_attachment=False)

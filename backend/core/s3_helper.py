@@ -13,6 +13,8 @@ from urllib.parse import urlparse, unquote
 from django.conf import settings
 from botocore.exceptions import ClientError
 
+from core.storage_errors import StorageConfigurationError, is_storage_configuration_error
+
 logger = logging.getLogger(__name__)
 
 # Load allowed types safely
@@ -145,6 +147,8 @@ def build_private_file_url(file_or_path, request=None, expires_in: int = 3600) -
                 ExpiresIn=expires_in,
             )
         except ClientError as exc:
+            if is_storage_configuration_error(exc):
+                raise StorageConfigurationError() from exc
             logger.error("Failed to generate S3 presigned URL for %s: %s", key, exc)
             try:
                 return file_or_path.url

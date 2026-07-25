@@ -7,6 +7,7 @@ from django.http import Http404
 from django.test import SimpleTestCase, override_settings
 
 from core.file_stream import build_inline_file_response, storage_file_exists
+from core.storage_errors import StorageConfigurationError
 
 
 class StorageFileExistsTests(SimpleTestCase):
@@ -101,4 +102,26 @@ class BuildInlineFileResponseTests(SimpleTestCase):
         )
 
         with self.assertRaises(Http404):
+            build_inline_file_response(field)
+
+    def test_invalid_access_key_on_open_raises_storage_configuration_error(self):
+        try:
+            from botocore.exceptions import ClientError
+        except ImportError:
+            self.skipTest("botocore not installed")
+
+        storage = mock.Mock()
+        storage.__class__.__name__ = "S3Storage"
+        field = mock.Mock()
+        field.name = "resumes/bad-creds.pdf"
+        field.storage = storage
+        storage.exists.return_value = True
+        field.open = mock.Mock(
+            side_effect=ClientError(
+                {"Error": {"Code": "InvalidAccessKeyId", "Message": "Bad key"}},
+                "GetObject",
+            )
+        )
+
+        with self.assertRaises(StorageConfigurationError):
             build_inline_file_response(field)

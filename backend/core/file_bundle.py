@@ -12,6 +12,8 @@ from typing import Callable, Iterable, TypeVar
 
 from django.http import FileResponse
 
+from core.storage_errors import StorageConfigurationError, is_storage_configuration_error
+
 T = TypeVar("T")
 
 
@@ -71,7 +73,9 @@ def build_zip_file_response(
                 with file_field.open("rb") as source, archive.open(member_name, "w") as member:
                     shutil.copyfileobj(source, member)
                 included += 1
-            except Exception:
+            except Exception as exc:
+                if is_storage_configuration_error(exc):
+                    raise StorageConfigurationError() from exc
                 missing.append(get_source_label(record))
 
         if missing:
