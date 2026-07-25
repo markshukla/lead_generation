@@ -1,59 +1,177 @@
 'use client';
 
-import { memo } from 'react';
-import { FileText, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
+import { memo, useRef, type ReactNode } from 'react';
+import { FileEdit, FileText, Mail, Trash2 } from 'lucide-react';
 import type { BenchPoolCandidate } from '@/modules/benchpool/services/benchpoolService';
-import { StatusBadge } from '@/modules/benchpool/components/StatusBadge';
+import { BenchPoolStatusSelect } from '@/modules/benchpool/components/BenchPoolStatusSelect';
 import { DocumentOpenButton } from '@/modules/candidates/components/DocumentOpenButton';
 import { benchpoolService } from '@/modules/benchpool/services/benchpoolService';
 import {
+    formatAdditionalInformation,
+    formatCtc,
     formatDateShort,
     formatRecruiterName,
     getAvatarColor,
     getInitials,
     summarizeList,
 } from '@/modules/benchpool/utils/formatters';
+import {
+    BENCHPOOL_INLINE_SOURCE_LABELS,
+    BENCHPOOL_INLINE_SOURCE_OPTIONS,
+    type BenchPoolInlineEditableField,
+    type InlineBenchPoolDraft,
+} from '@/modules/benchpool/inlineEdit/benchpoolInlineEdit';
 import { TextOverflowTooltip } from '@/components/ui/TextOverflowTooltip';
+import { TABLE_ACTIONS_CELL_CLASS } from '@/shared/table/tableStyles';
+import { EDITABLE_CELL, INLINE_INPUT, INLINE_SELECT } from '@/shared/inlineEdit/inlineEditStyles';
 import { cn } from '@/lib/utils';
+
+const ROW_CLICK_DELAY_MS = 250;
+
+export type BenchPoolRowInlineEdit = {
+    inlineDraft: InlineBenchPoolDraft | null;
+    editingCell: { id: string; field: BenchPoolInlineEditableField } | null;
+    startEdit: (candidate: BenchPoolCandidate, field: BenchPoolInlineEditableField) => void;
+    updateDraft: (key: keyof InlineBenchPoolDraft & string, value: string) => void;
+    isEditing: (candidate: BenchPoolCandidate, field: BenchPoolInlineEditableField) => boolean;
+    handleInlineKeyDown: (
+        e: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>,
+        candidate: BenchPoolCandidate,
+    ) => void;
+    renderControls: (candidate: BenchPoolCandidate, field: BenchPoolInlineEditableField) => ReactNode;
+};
 
 export const CandidateRow = memo(function CandidateRow({
     candidate,
     selected,
+    contactActive,
+    inlineEdit,
     onSelect,
     onClick,
+    onContact,
     onEdit,
     onDelete,
     onResumeUnavailable,
 }: {
     candidate: BenchPoolCandidate;
     selected: boolean;
+    contactActive?: boolean;
+    inlineEdit: BenchPoolRowInlineEdit;
     onSelect: (checked: boolean) => void;
     onClick: () => void;
+    onContact: () => void;
     onEdit: () => void;
     onDelete: () => void;
     onResumeUnavailable?: (message: string) => void;
 }) {
+    const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const color = getAvatarColor(candidate.full_name);
     const initials = getInitials(candidate.full_name);
     const skills = summarizeList(candidate.skills);
-    const role = candidate.current_designation || candidate.current_title || '—';
+    const tags = summarizeList(candidate.tags);
     const exp =
         candidate.years_of_experience != null && candidate.years_of_experience !== ''
             ? `${candidate.years_of_experience} yrs`
             : '—';
 
+    const cell = 'whitespace-nowrap px-3 py-3 text-sm text-gray-600';
+    const rowHighlighted = selected || contactActive;
+    const isAnyInlineEditing = inlineEdit.editingCell?.id === String(candidate.id);
+    const { inlineDraft, startEdit, updateDraft, isEditing, handleInlineKeyDown, renderControls } = inlineEdit;
+
+    const clearPendingRowClick = () => {
+        if (clickTimerRef.current) {
+            clearTimeout(clickTimerRef.current);
+            clickTimerRef.current = null;
+        }
+    };
+
+    const handleRowClick = () => {
+        if (isAnyInlineEditing) return;
+        clearPendingRowClick();
+        clickTimerRef.current = setTimeout(() => {
+            clickTimerRef.current = null;
+            onClick();
+        }, ROW_CLICK_DELAY_MS);
+    };
+
+    const handleRowDoubleClick = () => {
+        clearPendingRowClick();
+    };
+
+    const isolateEditableCellPointer = (e: React.MouseEvent) => {
+        e.stopPropagation();
+        clearPendingRowClick();
+    };
+
+    const handleEditableCellDoubleClick = (
+        e: React.MouseEvent,
+        field: BenchPoolInlineEditableField,
+    ) => {
+        e.stopPropagation();
+        e.preventDefault();
+        clearPendingRowClick();
+        startEdit(candidate, field);
+    };
+
+    const readOnlyCell = (value: string, className?: string) => (
+        <td className={cn(cell, className)}>
+            <TextOverflowTooltip text={value} className="text-sm text-gray-600" />
+        </td>
+    );
+
+    const editableInputCell = (
+        field: BenchPoolInlineEditableField,
+        display: ReactNode,
+        options?: {
+            className?: string;
+            inputType?: 'text' | 'number' | 'date';
+            placeholder?: string;
+            draftKey?: keyof InlineBenchPoolDraft & string;
+        },
+    ) => {
+        const draftKey = options?.draftKey ?? field;
+        const inputType = options?.inputType ?? 'text';
+        return (
+            <td
+                className={cn(cell, EDITABLE_CELL, options?.className)}
+                onClick={isolateEditableCellPointer}
+                onDoubleClick={(e) => handleEditableCellDoubleClick(e, field)}
+                title="Double-click to edit this field"
+            >
+                {isEditing(candidate, field) && inlineDraft ? (
+                    <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                        <input
+                            type={inputType}
+                            value={inlineDraft[draftKey]}
+                            onChange={(e) => updateDraft(draftKey, e.target.value)}
+                            onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
+                            onClick={(e) => e.stopPropagation()}
+                            className={INLINE_INPUT}
+                            placeholder={options?.placeholder}
+                        />
+                        {renderControls(candidate, field)}
+                    </div>
+                ) : (
+                    display
+                )}
+            </td>
+        );
+    };
+
     return (
         <tr
             className={cn(
                 'group cursor-pointer transition-colors hover:bg-purple-50/40 focus-within:bg-purple-50/40',
-                selected && 'bg-purple-50/60',
+                rowHighlighted && 'bg-purple-50/60',
             )}
-            onClick={onClick}
+            onClick={handleRowClick}
+            onDoubleClick={handleRowDoubleClick}
             tabIndex={0}
             onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
-                    onClick();
+                    if (!isAnyInlineEditing) onClick();
                 }
             }}
             aria-selected={selected}
@@ -67,55 +185,125 @@ export const CandidateRow = memo(function CandidateRow({
                     className="h-4 w-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
                 />
             </td>
-            <td className="min-w-[220px] px-3 py-3">
-                <div className="flex items-center gap-3">
-                    <div
-                        className={cn(
-                            'flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-bold',
-                            color.bg,
-                            color.text,
-                        )}
-                    >
-                        {initials}
+            <td
+                className={cn('min-w-[200px] px-3 py-3', EDITABLE_CELL)}
+                onClick={isolateEditableCellPointer}
+                onDoubleClick={(e) => handleEditableCellDoubleClick(e, 'full_name')}
+                title="Double-click to edit this field"
+            >
+                {isEditing(candidate, 'full_name') && inlineDraft ? (
+                    <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                        <input
+                            type="text"
+                            value={inlineDraft.full_name}
+                            onChange={(e) => updateDraft('full_name', e.target.value)}
+                            onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
+                            onClick={(e) => e.stopPropagation()}
+                            className={INLINE_INPUT}
+                            placeholder="Full name"
+                        />
+                        {renderControls(candidate, 'full_name')}
                     </div>
-                    <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                            <TextOverflowTooltip text={candidate.full_name} className="text-sm font-semibold text-gray-900" />
-                            <StatusBadge status={candidate.status} />
+                ) : (
+                    <div className="flex items-center gap-3">
+                        <div
+                            className={cn(
+                                'flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-bold',
+                                color.bg,
+                                color.text,
+                            )}
+                        >
+                            {initials}
                         </div>
-                        <p className="truncate text-xs text-gray-500">
-                            {role}
-                            {candidate.current_company ? ` · ${candidate.current_company}` : ''}
-                        </p>
-                        <p className="truncate text-xs text-gray-400">{candidate.primary_email || '—'}</p>
+                        <TextOverflowTooltip text={candidate.full_name} className="text-sm font-semibold text-gray-900" />
                     </div>
-                </div>
+                )}
             </td>
-            <td className="hidden px-3 py-3 lg:table-cell">
-                <TextOverflowTooltip text={role} className="text-sm text-gray-700" />
+            {readOnlyCell(String(candidate.id ?? '—'))}
+            <td className={cell} onClick={(e) => e.stopPropagation()}>
+                <BenchPoolStatusSelect candidateId={candidate.id} status={candidate.status} />
             </td>
-            <td className="hidden px-3 py-3 xl:table-cell">
-                <TextOverflowTooltip text={skills.title || skills.text} className="text-sm text-gray-600" />
+            {editableInputCell(
+                'primary_email',
+                <TextOverflowTooltip text={candidate.primary_email || '—'} className="text-sm text-gray-600" />,
+                { placeholder: 'Primary email' },
+            )}
+            {editableInputCell('phone', candidate.phone || <span className="text-gray-300">—</span>, {
+                placeholder: 'Phone',
+            })}
+            {editableInputCell('current_title', <TextOverflowTooltip text={candidate.current_title || ''} />, {
+                placeholder: 'Current title',
+            })}
+            {editableInputCell('current_company', <TextOverflowTooltip text={candidate.current_company || ''} />, {
+                placeholder: 'Current company',
+            })}
+            {editableInputCell('current_designation', <TextOverflowTooltip text={candidate.current_designation || ''} />, {
+                placeholder: 'Current designation',
+            })}
+            {editableInputCell('industry_designation', <TextOverflowTooltip text={candidate.industry_designation || ''} />, {
+                placeholder: 'Industry designation',
+            })}
+            {editableInputCell('current_location', <TextOverflowTooltip text={candidate.current_location || ''} />, {
+                placeholder: 'Current location',
+            })}
+            {editableInputCell('preferred_location', <TextOverflowTooltip text={candidate.preferred_location || ''} />, {
+                placeholder: 'Preferred location',
+            })}
+            <td
+                className={cn(cell, EDITABLE_CELL)}
+                onClick={isolateEditableCellPointer}
+                onDoubleClick={(e) => handleEditableCellDoubleClick(e, 'source')}
+                title="Double-click to edit this field"
+            >
+                {isEditing(candidate, 'source') && inlineDraft ? (
+                    <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                        <select
+                            value={inlineDraft.source}
+                            onChange={(e) => updateDraft('source', e.target.value)}
+                            onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
+                            onClick={(e) => e.stopPropagation()}
+                            className={INLINE_SELECT}
+                        >
+                            {BENCHPOOL_INLINE_SOURCE_OPTIONS.map((s) => (
+                                <option key={s.value} value={s.value}>
+                                    {s.label}
+                                </option>
+                            ))}
+                        </select>
+                        {renderControls(candidate, 'source')}
+                    </div>
+                ) : (
+                    <TextOverflowTooltip
+                        text={
+                            candidate.source
+                                ? (BENCHPOOL_INLINE_SOURCE_LABELS[candidate.source.toLowerCase()] ?? candidate.source)
+                                : '—'
+                        }
+                        className="text-sm text-gray-600"
+                    />
+                )}
             </td>
-            <td className="hidden px-3 py-3 md:table-cell">
-                <span className="text-sm text-gray-600">{exp}</span>
-            </td>
-            <td className="hidden px-3 py-3 lg:table-cell">
-                <TextOverflowTooltip
-                    text={candidate.current_location || candidate.preferred_location || '—'}
-                    className="text-sm text-gray-600"
-                />
-            </td>
-            <td className="hidden px-3 py-3 xl:table-cell">
-                <span className="text-sm text-gray-600">{candidate.notice_period || '—'}</span>
-            </td>
-            <td className="hidden px-3 py-3 2xl:table-cell">
-                <TextOverflowTooltip text={candidate.primary_email || '—'} className="text-sm text-gray-600" />
-            </td>
-            <td className="hidden px-3 py-3 2xl:table-cell">
-                <span className="text-sm text-gray-600">{candidate.phone || '—'}</span>
-            </td>
-            <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
+            {editableInputCell(
+                'years_of_experience',
+                <span>{exp}</span>,
+                { inputType: 'number', placeholder: 'Years', draftKey: 'years_of_experience' },
+            )}
+            {readOnlyCell(skills.title || skills.text)}
+            {readOnlyCell(tags.title || tags.text)}
+            {editableInputCell('notice_period', candidate.notice_period || '—', { placeholder: 'Notice period' })}
+            {editableInputCell('current_ctc', formatCtc(candidate.current_ctc), {
+                inputType: 'number',
+                placeholder: 'Current CTC',
+            })}
+            {editableInputCell('expected_ctc', formatCtc(candidate.expected_ctc), {
+                inputType: 'number',
+                placeholder: 'Expected CTC',
+            })}
+            {editableInputCell('expected_joining', formatDateShort(candidate.expected_joining), {
+                inputType: 'date',
+                placeholder: 'Expected joining',
+            })}
+            <td className={cell} onClick={(e) => e.stopPropagation()}>
                 {candidate.resume ? (
                     <DocumentOpenButton
                         href={candidate.resume}
@@ -131,41 +319,70 @@ export const CandidateRow = memo(function CandidateRow({
                     <span className="text-xs text-gray-300">—</span>
                 )}
             </td>
-            <td className="hidden px-3 py-3 md:table-cell">
-                <TextOverflowTooltip text={formatRecruiterName(candidate.user)} className="text-sm text-gray-600" />
+            <td className={cell} onClick={(e) => e.stopPropagation()}>
+                {candidate.offer_letter ? (
+                    <DocumentOpenButton
+                        href={candidate.offer_letter}
+                        savedHref={candidate.offer_letter}
+                        resourceName="offer letter"
+                        title="Preview offer letter"
+                        onUnavailable={onResumeUnavailable}
+                    >
+                        <FileText className="h-4 w-4" aria-hidden />
+                    </DocumentOpenButton>
+                ) : (
+                    <span className="text-xs text-gray-300">—</span>
+                )}
             </td>
-            <td className="hidden px-3 py-3 sm:table-cell">
-                <span className="text-xs text-gray-500">{formatDateShort(candidate.updated_at)}</span>
-            </td>
-            <td className="w-12 px-2 py-3" onClick={(e) => e.stopPropagation()}>
-                <div className="relative flex justify-end opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100">
-                    <div className="flex items-center gap-0.5">
-                        <button
-                            type="button"
-                            onClick={onEdit}
-                            aria-label={`Edit ${candidate.full_name}`}
-                            className="rounded-md p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-purple-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
-                        >
-                            <Pencil className="h-4 w-4" aria-hidden />
-                        </button>
-                        <button
-                            type="button"
-                            onClick={onDelete}
-                            aria-label={`Delete ${candidate.full_name}`}
-                            className="rounded-md p-1.5 text-gray-500 transition hover:bg-red-50 hover:text-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
-                        >
-                            <Trash2 className="h-4 w-4" aria-hidden />
-                        </button>
-                        <button
-                            type="button"
-                            aria-label="More actions"
-                            className="rounded-md p-1.5 text-gray-400"
-                            disabled
-                            title="Coming Soon"
-                        >
-                            <MoreHorizontal className="h-4 w-4" aria-hidden />
-                        </button>
-                    </div>
+            {readOnlyCell(candidate.bulk_import_state || '—')}
+            {readOnlyCell(formatAdditionalInformation(candidate.additional_information))}
+            {readOnlyCell(formatRecruiterName(candidate.user))}
+            {readOnlyCell(formatDateShort(candidate.created_at))}
+            {readOnlyCell(formatDateShort(candidate.updated_at))}
+            <td
+                className={cn(
+                    TABLE_ACTIONS_CELL_CLASS,
+                    rowHighlighted ? 'bg-purple-50/60' : 'bg-white group-hover:bg-purple-50/50',
+                )}
+                onClick={(e) => e.stopPropagation()}
+            >
+                <div className="flex items-center justify-end gap-0.5">
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onContact();
+                        }}
+                        title="Message"
+                        aria-label={`Message ${candidate.full_name}`}
+                        className="rounded-md p-1.5 text-purple-500 transition-colors hover:bg-purple-100"
+                    >
+                        <Mail className="w-3.5 h-3.5" aria-hidden />
+                    </button>
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onEdit();
+                        }}
+                        title="Edit"
+                        aria-label={`Edit ${candidate.full_name}`}
+                        className="rounded-md p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700"
+                    >
+                        <FileEdit className="w-3.5 h-3.5" aria-hidden />
+                    </button>
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onDelete();
+                        }}
+                        title="Delete"
+                        aria-label={`Delete ${candidate.full_name}`}
+                        className="rounded-md p-1.5 text-red-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                    >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden />
+                    </button>
                 </div>
             </td>
         </tr>

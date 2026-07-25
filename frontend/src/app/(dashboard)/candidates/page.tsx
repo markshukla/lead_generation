@@ -3,13 +3,12 @@
 import { useState, useEffect, Suspense, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
-    Search, Download, Eye, FileEdit, Trash2, Mail, Check,
-    X, Plus, Loader2, Upload, FileText, ScrollText
+    Search, Download, Eye, FileEdit, Trash2, Mail,
+    Plus, Loader2, Upload, FileText, ScrollText
 } from 'lucide-react';
 import {
     candidateService,
     Candidate,
-    CreateCandidatePayload,
 } from '@/modules/candidates/services/candidateService';
 import { CandidatesListFilterToolbar } from '@/modules/candidates/components/CandidatesListFilterToolbar';
 import { useCandidateListFilters } from '@/modules/candidates/hooks/useCandidateListFilters';
@@ -29,7 +28,6 @@ import { DEFAULT_TABLE_PAGE_SIZE, getPaginationRange } from '@/lib/paginationUti
 import { cn } from '@/lib/utils';
 import { AddCandidateModal } from './AddCandidateModal';
 import { DocumentOpenButton } from '@/modules/candidates/components/DocumentOpenButton';
-import { toDateInputValue } from '@/modules/candidates/candidateFormUtils';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BulkImportModal } from '@/modules/candidates/bulk';
 import { useResumeUploadLimits } from '@/hooks/useResumeUploadLimits';
@@ -43,6 +41,14 @@ import {
     recipientInputsFromCandidates,
 } from '@/modules/bulk-email/utils/recipients';
 import type { BulkEmailLaunchConfig } from '@/modules/bulk-email/types';
+import { useInlineFieldEdit } from '@/shared/inlineEdit/useInlineFieldEdit';
+import { EDITABLE_CELL, INLINE_INPUT, INLINE_SELECT } from '@/shared/inlineEdit/inlineEditStyles';
+import {
+    buildCandidateInlinePayload,
+    buildInlineCandidateDraft,
+    CANDIDATE_INLINE_SOURCE_LABELS,
+    CANDIDATE_INLINE_SOURCE_OPTIONS,
+} from '@/modules/candidates/inlineEdit/candidateInlineEdit';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 const AVATAR_COLORS = [
@@ -72,27 +78,6 @@ function isSameCandidate(a: Candidate, b: Candidate): boolean {
     if (a.id != null && b.id != null) return String(a.id) === String(b.id);
     return a.primary_email === b.primary_email;
 }
-
-const SOURCE_LABELS: Record<string, string> = {
-    manual: 'Manual',
-    linkedin: 'LinkedIn',
-    email: 'Email',
-    referral: 'Referral',
-    job_portal: 'Job Portal',
-    website: 'Website',
-    other: 'Other',
-};
-
-/** Keep in sync with Add Candidate `SOURCE_OPTIONS`. */
-const SOURCE_OPTIONS = [
-    { value: 'manual', label: 'Manual Entry' },
-    { value: 'linkedin', label: 'LinkedIn' },
-    { value: 'email', label: 'Email' },
-    { value: 'referral', label: 'Referral' },
-    { value: 'job_portal', label: 'Job Portal' },
-    { value: 'website', label: 'Company Website' },
-    { value: 'other', label: 'Other' },
-];
 
 const CANDIDATES_TABLE_COL_COUNT = 24;
 
@@ -124,73 +109,6 @@ function formatExpectedJoiningCell(raw: string | null | undefined): string {
     }
 }
 
-type InlineCandidateDraft = {
-    full_name: string;
-    primary_email: string;
-    designation_applied_for: string;
-    industry_designation: string;
-    phone: string;
-    current_title: string;
-    current_designation: string;
-    current_company: string;
-    current_location: string;
-    preferred_location: string;
-    source: string;
-    years_of_experience: string;
-    expected_joining: string;
-    expected_ctc: string;
-    current_ctc: string;
-    notice_period: string;
-};
-
-type InlineEditableField =
-    | 'full_name'
-    | 'primary_email'
-    | 'designation_applied_for'
-    | 'industry_designation'
-    | 'phone'
-    | 'current_title'
-    | 'current_designation'
-    | 'current_company'
-    | 'current_location'
-    | 'preferred_location'
-    | 'source'
-    | 'years_of_experience'
-    | 'expected_joining'
-    | 'expected_ctc'
-    | 'current_ctc'
-    | 'notice_period';
-
-function buildInlineCandidateDraft(candidate: Candidate): InlineCandidateDraft {
-    return {
-        full_name: candidate.full_name || '',
-        primary_email: candidate.primary_email || '',
-        designation_applied_for: candidate.designation_applied_for || candidate.job_applied_for || '',
-        industry_designation: candidate.industry_designation || '',
-        phone: candidate.phone || '',
-        current_title: candidate.current_title || '',
-        current_designation: candidate.current_designation || '',
-        current_company: candidate.current_company || '',
-        current_location: candidate.current_location || '',
-        preferred_location: candidate.preferred_location || '',
-        source: candidate.source || 'manual',
-        years_of_experience:
-            candidate.years_of_experience != null && candidate.years_of_experience !== undefined
-                ? String(candidate.years_of_experience)
-                : '',
-        expected_joining: toDateInputValue(candidate.expected_joining ?? undefined),
-        expected_ctc:
-            candidate.expected_ctc != null && candidate.expected_ctc !== undefined
-                ? String(candidate.expected_ctc)
-                : '',
-        current_ctc:
-            candidate.current_ctc != null && candidate.current_ctc !== undefined
-                ? String(candidate.current_ctc)
-                : '',
-        notice_period: candidate.notice_period || '',
-    };
-}
-
 function CandidatesPageInner() {
     const searchParams = useSearchParams();
     const router = useRouter();
@@ -218,9 +136,6 @@ function CandidatesPageInner() {
     const [showAddModal, setShowAddModal] = useState(false);
     const [showDeleteModal, setShowDeleteModal] = useState<Candidate | null>(null);
     const [editingCandidateData, setEditingCandidateData] = useState<Candidate | null>(null);
-    const [inlineEditingCell, setInlineEditingCell] = useState<{ id: string; field: InlineEditableField } | null>(null);
-    const [inlineDraft, setInlineDraft] = useState<InlineCandidateDraft | null>(null);
-    const [inlineSavingCellKey, setInlineSavingCellKey] = useState<string | null>(null);
     const [showBulkImport, setShowBulkImport] = useState(false);
     const [bulkFiles, setBulkFiles] = useState<File[] | null>(null);
     const [selectedCandidateIds, setSelectedCandidateIds] = useState<Set<number>>(new Set());
@@ -358,6 +273,26 @@ function CandidatesPageInner() {
         toast('WhatsApp send functionality will be implemented in a future release.');
     }, []);
 
+    const {
+        inlineDraft,
+        editingCell: inlineEditingCell,
+        startEdit: startInlineEdit,
+        cancelEdit: cancelInlineEdit,
+        updateDraft: updateInlineDraft,
+        isEditing: isInlineEditingCell,
+        handleInlineKeyDown,
+        renderControls: renderInlineEditControls,
+    } = useInlineFieldEdit({
+        buildDraft: buildInlineCandidateDraft,
+        buildPayload: buildCandidateInlinePayload,
+        onSave: async (id, payload) => {
+            await candidateService.updateCandidate(id, payload);
+            await queryClient.invalidateQueries({ queryKey: candidateKeys.all });
+        },
+        onStartEdit: () => setSelectedCandidate(null),
+        onSaveError: (err) => alert(getApiError(err) || 'Failed to update candidate.'),
+    });
+
     const openAddCandidateModal = () => {
         setEditingCandidateData(null);
         setShowAddModal(true);
@@ -365,153 +300,9 @@ function CandidatesPageInner() {
 
     const openCandidateEditor = (candidate: Candidate) => {
         setSelectedCandidate(null);
-        setInlineEditingCell(null);
-        setInlineDraft(null);
+        cancelInlineEdit();
         setEditingCandidateData(candidate);
         setShowAddModal(true);
-    };
-
-    const startInlineEdit = (candidate: Candidate, field: InlineEditableField) => {
-        setSelectedCandidate(null);
-        setInlineEditingCell({ id: String(candidate.id), field });
-        setInlineDraft(buildInlineCandidateDraft(candidate));
-    };
-
-    const cancelInlineEdit = () => {
-        setInlineEditingCell(null);
-        setInlineDraft(null);
-    };
-
-    const updateInlineDraft = (key: keyof InlineCandidateDraft, value: string) => {
-        setInlineDraft((prev) => (prev ? { ...prev, [key]: value } : prev));
-    };
-
-    const saveInlineEdit = async (candidate: Candidate) => {
-        if (!candidate.id || !inlineDraft || !inlineEditingCell) return;
-        const cellKey = `${String(candidate.id)}:${inlineEditingCell.field}`;
-        setInlineSavingCellKey(cellKey);
-        try {
-            const payload: Partial<CreateCandidatePayload> = {};
-            switch (inlineEditingCell.field) {
-                case 'full_name':
-                    payload.full_name = inlineDraft.full_name.trim();
-                    break;
-                case 'primary_email':
-                    payload.primary_email = inlineDraft.primary_email.trim();
-                    break;
-                case 'designation_applied_for':
-                    payload.designation_applied_for = inlineDraft.designation_applied_for.trim();
-                    break;
-                case 'industry_designation':
-                    payload.industry_designation = inlineDraft.industry_designation.trim();
-                    break;
-                case 'phone':
-                    payload.phone = inlineDraft.phone.trim();
-                    break;
-                case 'current_title':
-                    payload.current_title = inlineDraft.current_title.trim();
-                    break;
-                case 'current_designation':
-                    payload.current_designation = inlineDraft.current_designation.trim();
-                    break;
-                case 'current_company':
-                    payload.current_company = inlineDraft.current_company.trim();
-                    break;
-                case 'current_location':
-                    payload.current_location = inlineDraft.current_location.trim();
-                    break;
-                case 'preferred_location':
-                    payload.preferred_location = inlineDraft.preferred_location.trim();
-                    break;
-                case 'source':
-                    payload.source = inlineDraft.source;
-                    break;
-                case 'years_of_experience':
-                    payload.years_of_experience = inlineDraft.years_of_experience.trim()
-                        ? Number(inlineDraft.years_of_experience)
-                        : undefined;
-                    break;
-                case 'expected_joining':
-                    payload.expected_joining = inlineDraft.expected_joining.trim()
-                        ? inlineDraft.expected_joining.trim().slice(0, 10)
-                        : null;
-                    break;
-                case 'expected_ctc':
-                    payload.expected_ctc = inlineDraft.expected_ctc.trim()
-                        ? Number(inlineDraft.expected_ctc)
-                        : undefined;
-                    break;
-                case 'current_ctc':
-                    payload.current_ctc = inlineDraft.current_ctc.trim()
-                        ? Number(inlineDraft.current_ctc)
-                        : undefined;
-                    break;
-                case 'notice_period':
-                    payload.notice_period = inlineDraft.notice_period.trim();
-                    break;
-            }
-
-            await candidateService.updateCandidate(candidate.id, payload);
-            await queryClient.invalidateQueries({ queryKey: candidateKeys.all });
-            cancelInlineEdit();
-        } catch (err) {
-            alert(getApiError(err) || 'Failed to update candidate.');
-        } finally {
-            setInlineSavingCellKey(null);
-        }
-    };
-
-    const isInlineEditingCell = (candidate: Candidate, field: InlineEditableField) =>
-        inlineEditingCell?.id === String(candidate.id) && inlineEditingCell.field === field;
-
-    const isInlineSavingCell = (candidate: Candidate, field: InlineEditableField) =>
-        inlineSavingCellKey === `${String(candidate.id)}:${field}`;
-
-    const renderInlineEditControls = (candidate: Candidate, field: InlineEditableField) => {
-        const isSaving = isInlineSavingCell(candidate, field);
-        return (
-            <div className="flex items-center gap-1 shrink-0">
-                <button
-                    type="button"
-                    onClick={(e) => {
-                        e.stopPropagation();
-                        void saveInlineEdit(candidate);
-                    }}
-                    disabled={isSaving}
-                    title="Save"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-purple-600 text-white hover:bg-purple-700 disabled:opacity-60"
-                >
-                    {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                </button>
-                <button
-                    type="button"
-                    onClick={(e) => {
-                        e.stopPropagation();
-                        cancelInlineEdit();
-                    }}
-                    disabled={isSaving}
-                    title="Cancel"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 disabled:opacity-60"
-                >
-                    <X className="h-3.5 w-3.5" />
-                </button>
-            </div>
-        );
-    };
-
-    const handleInlineKeyDown = async (
-        e: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>,
-        candidate: Candidate
-    ) => {
-        if (e.key === 'Escape') {
-            e.preventDefault();
-            cancelInlineEdit();
-            return;
-        }
-        if (e.key === 'Enter') {
-            e.preventDefault();
-            await saveInlineEdit(candidate);
-        }
     };
 
     /** Open edit modal when returning from contact page with ?edit=id */
@@ -582,9 +373,6 @@ function CandidatesPageInner() {
 
     const CP = 'px-4 py-3.5 whitespace-nowrap';
     const TH = 'px-4 py-3 text-sm font-semibold text-blue-700 uppercase tracking-wide whitespace-nowrap';
-    const INLINE_INPUT = 'h-8 w-full min-w-0 max-w-full rounded-lg border border-purple-200 bg-white px-2.5 text-[12px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400';
-    const INLINE_SELECT = 'h-8 w-full min-w-0 max-w-full rounded-lg border border-purple-200 bg-white px-2.5 text-[12px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400';
-    const EDITABLE_CELL = 'cursor-text';
 
     return (
         <div className="flex h-full min-h-0 max-h-full w-full flex-col overflow-hidden bg-[#F9FAFB]">
@@ -1110,13 +898,13 @@ function CandidatesPageInner() {
                                                                 onClick={(e) => e.stopPropagation()}
                                                                 className={INLINE_SELECT}
                                                             >
-                                                                {SOURCE_OPTIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                                                                {CANDIDATE_INLINE_SOURCE_OPTIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
                                                             </select>
                                                             {renderInlineEditControls(candidate, 'source')}
                                                         </div>
                                                     ) : (
                                                         <span className="text-[11px] text-gray-500">
-                                                            {candidate.source ? (SOURCE_LABELS[candidate.source.toLowerCase()] ?? candidate.source) : '—'}
+                                                            {candidate.source ? (CANDIDATE_INLINE_SOURCE_LABELS[candidate.source.toLowerCase()] ?? candidate.source) : '—'}
                                                         </span>
                                                     )}
                                                 </td>

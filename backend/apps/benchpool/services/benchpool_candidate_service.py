@@ -13,6 +13,7 @@ from django.db.models.fields.files import FieldFile
 
 from apps.benchpool.models import BenchPoolCandidate
 from apps.jobs.services.storage_cleanup_service import StorageCleanupService
+from core.storage_errors import StorageConfigurationError, is_storage_configuration_error
 from core.utils import update_instance
 
 
@@ -27,7 +28,12 @@ def create_benchpool_candidate(validated_data: dict, owner=None) -> BenchPoolCan
     if validated_data.get("additional_information") is None:
         validated_data["additional_information"] = {}
     instance = BenchPoolCandidate(**validated_data)
-    instance.save()
+    try:
+        instance.save()
+    except Exception as exc:
+        if is_storage_configuration_error(exc):
+            raise StorageConfigurationError() from exc
+        raise
     return instance
 
 
@@ -51,7 +57,13 @@ def update_benchpool_candidate(
     if payload.get("additional_information") is None:
         payload["additional_information"] = {}
 
-    return update_instance(instance, payload)
+    file_fields_updated = "resume" in payload or "offer_letter" in payload
+    try:
+        return update_instance(instance, payload)
+    except Exception as exc:
+        if file_fields_updated and is_storage_configuration_error(exc):
+            raise StorageConfigurationError() from exc
+        raise
 
 
 @transaction.atomic

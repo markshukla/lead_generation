@@ -12,9 +12,10 @@ import { BenchPoolStats } from '@/modules/benchpool/components/BenchPoolStats';
 import { BenchPoolFilters } from '@/modules/benchpool/components/BenchPoolFilters';
 import { CandidateTable } from '@/modules/benchpool/components/CandidateTable';
 import { CandidateDrawer } from '@/modules/benchpool/components/CandidateDrawer';
+import { ContactBenchPoolPanel } from '@/modules/benchpool/components/ContactBenchPoolPanel';
 import { BenchPoolFormModal } from '@/modules/benchpool/components/BenchPoolFormModal';
 import { BulkToolbar } from '@/modules/benchpool/components/BulkToolbar';
-import { ResumePreviewModal } from '@/modules/benchpool/components/ResumePreview';
+import { ResumePreviewModal } from '@/modules/candidates/components/ResumePreviewModal';
 import {
     BenchPoolFiltersSkeleton,
     BenchPoolStatsSkeleton,
@@ -26,6 +27,15 @@ import { TablePagination } from '@/components/ui/TablePagination';
 import { DEFAULT_TABLE_PAGE_SIZE } from '@/lib/paginationUtils';
 import { getApiError } from '@/lib/apiUtils';
 import { downloadBenchPoolResumes } from '@/modules/benchpool/utils/resumeDownload';
+import { resumeFilename } from '@/modules/benchpool/utils/formatters';
+import { resolveMediaUrl } from '@/modules/candidates/utils/documentLink';
+import { cn } from '@/lib/utils';
+import { useInlineFieldEdit } from '@/shared/inlineEdit/useInlineFieldEdit';
+import {
+    buildBenchPoolInlineDraft,
+    buildBenchPoolInlinePayload,
+} from '@/modules/benchpool/inlineEdit/benchpoolInlineEdit';
+import { usePatchBenchPoolCandidate } from '@/modules/benchpool/hooks/usePatchBenchPoolCandidate';
 
 export function BenchPoolPage() {
     const queryClient = useQueryClient();
@@ -73,6 +83,31 @@ export function BenchPoolPage() {
     const [isDeletingResume, setIsDeletingResume] = useState(false);
     const [isDownloading, setIsDownloading] = useState(false);
     const [previewCandidate, setPreviewCandidate] = useState<BenchPoolCandidate | null>(null);
+    const [contactCandidate, setContactCandidate] = useState<BenchPoolCandidate | null>(null);
+
+    const { mutateAsync: patchBenchPoolCandidate } = usePatchBenchPoolCandidate();
+
+    const inlineEdit = useInlineFieldEdit({
+        buildDraft: buildBenchPoolInlineDraft,
+        buildPayload: buildBenchPoolInlinePayload,
+        onSave: async (id, payload) => {
+            const updated = await patchBenchPoolCandidate({ id, data: payload });
+            setDrawerCandidate((prev) => (prev?.id === updated.id ? updated : prev));
+            setContactCandidate((prev) => (prev?.id === updated.id ? updated : prev));
+        },
+        onStartEdit: () => setContactCandidate(null),
+    });
+
+    const {
+        inlineDraft,
+        editingCell,
+        startEdit,
+        updateDraft,
+        isEditing,
+        handleInlineKeyDown,
+        renderControls,
+        cancelEdit,
+    } = inlineEdit;
 
     const lastSync = useMemo(() => {
         if (!candidates.length) return null;
@@ -94,9 +129,17 @@ export function BenchPoolPage() {
     }, []);
 
     const openEdit = useCallback((candidate: BenchPoolCandidate) => {
+        cancelEdit();
+        setContactCandidate(null);
         setEditingCandidate(candidate);
         setFocusResumeOnForm(false);
         setFormOpen(true);
+    }, [cancelEdit]);
+
+    const openContactPanel = useCallback((candidate: BenchPoolCandidate) => {
+        setContactCandidate(candidate);
+        setDrawerOpen(false);
+        setDrawerCandidate(null);
     }, []);
 
     const openDrawer = useCallback((candidate: BenchPoolCandidate) => {
@@ -136,6 +179,7 @@ export function BenchPoolPage() {
             invalidateList();
             void queryClient.invalidateQueries({ queryKey: benchpoolKeys.detail(saved.id) });
             setDrawerCandidate((prev) => (prev?.id === saved.id ? saved : prev));
+            setContactCandidate((prev) => (prev?.id === saved.id ? saved : prev));
             toast.success(editingCandidate ? 'Candidate updated' : 'Candidate added');
         },
         [editingCandidate, invalidateList, queryClient],
@@ -155,6 +199,9 @@ export function BenchPoolPage() {
                 setDrawerOpen(false);
                 setDrawerCandidate(null);
             }
+            if (contactCandidate?.id === candidate.id) {
+                setContactCandidate(null);
+            }
             toast.success('Candidate deleted');
         } catch (err) {
             toast.error(getApiError(err) || 'Failed to delete candidate');
@@ -162,7 +209,7 @@ export function BenchPoolPage() {
             setIsDeleting(false);
             setDeleteTarget(null);
         }
-    }, [drawerCandidate?.id, invalidateList]);
+    }, [contactCandidate?.id, drawerCandidate?.id, invalidateList]);
 
     const handleBulkDelete = useCallback(async () => {
         setIsDeleting(true);
@@ -212,8 +259,33 @@ export function BenchPoolPage() {
 
     const stickyRef = useRef<HTMLDivElement>(null);
 
+    const filtersSection = isLoading ? (
+        <BenchPoolFiltersSkeleton />
+    ) : (
+        <BenchPoolFilters
+            searchDraft={filters.searchDraft}
+            onSearchDraftChange={filters.setSearchDraft}
+            onSearchSubmit={filters.applySearch}
+            statusFilter={filters.statusFilter}
+            onStatusChange={filters.setStatusFilter}
+            sourceFilter={filters.sourceFilter}
+            onSourceChange={filters.setSourceFilter}
+            skillFilter={filters.skillFilter}
+            onSkillChange={filters.setSkillFilter}
+            ordering={filters.ordering}
+            onOrderingChange={filters.setOrdering}
+            filtersOpen={filters.filtersOpen}
+            onFiltersOpenChange={filters.setFiltersOpen}
+            filterChips={filters.filterChips}
+            activeFilterCount={filters.activeFilterCount}
+            onRemoveChip={filters.removeFilterChip}
+            onClearAll={filters.clearAllFilters}
+        />
+    );
+
     return (
-        <div className="flex min-h-0 flex-col gap-5 pb-6">
+        <div className="flex h-full min-h-0 max-h-full w-full flex-col overflow-hidden">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden gap-5 pb-6">
             <BenchPoolHeader
                 totalCount={totalCount}
                 lastSync={lastSync}
@@ -228,77 +300,88 @@ export function BenchPoolPage() {
                 <BenchPoolStats candidates={candidates} totalCount={totalCount} />
             )}
 
-            <div
-                ref={stickyRef}
-                className="sticky top-0 z-20 -mx-4 space-y-3 bg-[#F9FAFB]/95 px-4 py-3 backdrop-blur-sm sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
-            >
-                {isLoading ? (
-                    <BenchPoolFiltersSkeleton />
-                ) : (
-                    <BenchPoolFilters
-                        searchDraft={filters.searchDraft}
-                        onSearchDraftChange={filters.setSearchDraft}
-                        onSearchSubmit={filters.applySearch}
-                        statusFilter={filters.statusFilter}
-                        onStatusChange={filters.setStatusFilter}
-                        sourceFilter={filters.sourceFilter}
-                        onSourceChange={filters.setSourceFilter}
-                        skillFilter={filters.skillFilter}
-                        onSkillChange={filters.setSkillFilter}
-                        ordering={filters.ordering}
-                        onOrderingChange={filters.setOrdering}
-                        filtersOpen={filters.filtersOpen}
-                        onFiltersOpenChange={filters.setFiltersOpen}
-                        filterChips={filters.filterChips}
-                        activeFilterCount={filters.activeFilterCount}
-                        onRemoveChip={filters.removeFilterChip}
-                        onClearAll={filters.clearAllFilters}
-                    />
-                )}
+            {/* Card + contact drawer: same top, same height (flex stretch) — matches Candidates layout */}
+            <div className="flex min-h-0 flex-1 items-stretch gap-0 transition-[gap] duration-300">
+                <div
+                    className={cn(
+                        'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border border-gray-100 bg-white shadow-sm',
+                        contactCandidate ? 'rounded-l-2xl rounded-r-none border-r-0' : 'rounded-2xl',
+                    )}
+                >
+                    <div
+                        ref={stickyRef}
+                        className="shrink-0 space-y-3 border-b border-gray-100 px-4 py-3"
+                    >
+                        {filtersSection}
 
-                <BulkToolbar
-                    selectedCount={selectedIds.size}
-                    onDelete={() => setBulkDeleteOpen(true)}
-                    onDownloadResumes={() => void handleDownloadResumes()}
-                    isDownloading={isDownloading}
-                />
+                        <BulkToolbar
+                            selectedCount={selectedIds.size}
+                            onDelete={() => setBulkDeleteOpen(true)}
+                            onDownloadResumes={() => void handleDownloadResumes()}
+                            isDownloading={isDownloading}
+                        />
+                    </div>
+
+                    {isLoading ? (
+                        <BenchPoolTableSkeleton />
+                    ) : isError ? (
+                        <ErrorState
+                            message={getApiError(error) || 'Failed to load bench pool candidates.'}
+                            onRetry={() => void refetch()}
+                        />
+                    ) : (
+                        <>
+                            <CandidateTable
+                                embedded
+                                candidates={candidates}
+                                selectedIds={selectedIds}
+                                contactCandidateId={contactCandidate?.id ?? null}
+                                onToggleSelect={toggleSelect}
+                                onToggleSelectAll={toggleSelectAll}
+                                allSelected={allSelected}
+                                someSelected={someSelected}
+                                onRowClick={openDrawer}
+                                inlineEdit={{
+                                    inlineDraft,
+                                    editingCell,
+                                    startEdit,
+                                    updateDraft,
+                                    isEditing,
+                                    handleInlineKeyDown,
+                                    renderControls,
+                                }}
+                                onContact={openContactPanel}
+                                onEdit={openEdit}
+                                onDelete={setDeleteTarget}
+                                onAdd={openAdd}
+                                hasFilters={filters.activeFilterCount > 0}
+                                onResumeUnavailable={(msg) => toast.error(msg)}
+                            />
+                            <TablePagination
+                                currentPage={currentPage}
+                                totalCount={totalCount}
+                                pageSize={PAGE_SIZE}
+                                onPageChange={setCurrentPage}
+                                entityLabel="candidates"
+                                isLoading={isLoading}
+                                isFetching={isFetching}
+                                className="shrink-0 border-t border-gray-100 bg-white"
+                            />
+                        </>
+                    )}
+                </div>
+
+                {contactCandidate ? (
+                    <ContactBenchPoolPanel
+                        key={String(contactCandidate.id)}
+                        candidate={contactCandidate}
+                        initialTab="email"
+                        onClose={() => setContactCandidate(null)}
+                        onViewCandidate={() => openEdit(contactCandidate)}
+                    />
+                ) : null}
             </div>
-
-            {isLoading ? (
-                <BenchPoolTableSkeleton />
-            ) : isError ? (
-                <ErrorState
-                    message={getApiError(error) || 'Failed to load bench pool candidates.'}
-                    onRetry={() => void refetch()}
-                />
-            ) : (
-                <>
-                    <CandidateTable
-                        candidates={candidates}
-                        selectedIds={selectedIds}
-                        onToggleSelect={toggleSelect}
-                        onToggleSelectAll={toggleSelectAll}
-                        allSelected={allSelected}
-                        someSelected={someSelected}
-                        onRowClick={openDrawer}
-                        onEdit={openEdit}
-                        onDelete={setDeleteTarget}
-                        onAdd={openAdd}
-                        hasFilters={filters.activeFilterCount > 0}
-                        onResumeUnavailable={(msg) => toast.error(msg)}
-                    />
-                    <TablePagination
-                        currentPage={currentPage}
-                        totalCount={totalCount}
-                        pageSize={PAGE_SIZE}
-                        onPageChange={setCurrentPage}
-                        entityLabel="candidates"
-                        isLoading={isLoading}
-                        isFetching={isFetching}
-                        className="rounded-xl border border-gray-100 shadow-sm"
-                    />
-                </>
-            )}
+            </div>
 
             <CandidateDrawer
                 candidate={drawerCandidate}
@@ -329,9 +412,14 @@ export function BenchPoolPage() {
 
             <ResumePreviewModal
                 open={Boolean(previewCandidate)}
-                candidateId={previewCandidate?.id ?? ''}
-                candidateName={previewCandidate?.full_name ?? ''}
-                resumeUrl={previewCandidate?.resume}
+                title={resumeFilename(previewCandidate?.resume) ?? 'Resume'}
+                subtitle={previewCandidate?.full_name ?? ''}
+                savedHref={previewCandidate?.resume}
+                previewFetchHref={
+                    previewCandidate
+                        ? resolveMediaUrl(benchpoolService.resumeFileUrl(previewCandidate.id)) ?? undefined
+                        : undefined
+                }
                 onClose={() => setPreviewCandidate(null)}
             />
 

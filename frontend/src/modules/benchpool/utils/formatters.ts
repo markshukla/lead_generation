@@ -81,6 +81,21 @@ export function resumeFilename(url?: string | null): string | null {
     }
 }
 
+export function formatSource(source?: string | null): string {
+    if (!source) return '—';
+    return SOURCE_LABELS[source] ?? source;
+}
+
+export function formatAdditionalInformation(data?: Record<string, unknown> | null): string {
+    if (!data || Object.keys(data).length === 0) return '—';
+    if (typeof data.remarks === 'string' && data.remarks.trim()) return data.remarks.trim();
+    try {
+        return JSON.stringify(data);
+    } catch {
+        return '—';
+    }
+}
+
 export const SOURCE_LABELS: Record<string, string> = {
     manual: 'Manual',
     linkedin: 'LinkedIn',
