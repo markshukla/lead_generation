@@ -102,6 +102,10 @@ export function getDocumentPreviewErrorMessage(
   if (status === 404) {
     return extractApiErrorMessage(data) ?? `This ${resource} could not be found.`;
   }
+  if (status === 503) {
+    const storageMessage = storageConfigurationUserMessage(data);
+    if (storageMessage) return storageMessage;
+  }
   if (status === 500) {
     return `Unable to open the ${resource}. Please try again later.`;
   }
@@ -127,8 +131,14 @@ export function getDocumentPreviewErrorMessage(
 /** Programmatic API error code when email provider env is not configured. */
 export const EMAIL_NOT_CONFIGURED_ERROR_CODE = 'EMAIL_NOT_CONFIGURED';
 
+/** Programmatic API error code when S3 / file storage is misconfigured. */
+export const S3_CONFIGURATION_ERROR_CODE = 'S3_CONFIGURATION_ERROR';
+
 /** User-facing text only — no config/provider details. */
 export const EMAIL_NOT_CONFIGURED_USER_MESSAGE = 'The service is temporarily unavailable.';
+
+export const S3_CONFIGURATION_DEFAULT_USER_MESSAGE =
+  'Resume upload failed because file storage is unavailable. Check your S3 configuration or disable S3 for local development.';
 
 function extractApiErrorCode(data: unknown): string | undefined {
   if (!data || typeof data !== 'object') return undefined;
@@ -142,6 +152,16 @@ function emailNotConfiguredUserMessage(data: unknown): string | undefined {
   return extractApiErrorCode(data) === EMAIL_NOT_CONFIGURED_ERROR_CODE
     ? EMAIL_NOT_CONFIGURED_USER_MESSAGE
     : undefined;
+}
+
+function storageConfigurationUserMessage(data: unknown): string | undefined {
+  if (extractApiErrorCode(data) !== S3_CONFIGURATION_ERROR_CODE) return undefined;
+  return extractApiErrorMessage(data) ?? S3_CONFIGURATION_DEFAULT_USER_MESSAGE;
+}
+
+export function isStorageConfigurationApiError(err: unknown): boolean {
+  const data = (err as LooseHttpError)?.response?.data;
+  return extractApiErrorCode(data) === S3_CONFIGURATION_ERROR_CODE;
 }
 
 /**
@@ -216,6 +236,10 @@ export function getApiError(err: unknown): string {
 
   if (e.response) {
     const status = e.response.status;
+    const storageMessage = storageConfigurationUserMessage(e.response.data);
+    if (storageMessage) {
+      return storageMessage;
+    }
     const configuredMessage = emailNotConfiguredUserMessage(e.response.data);
     if (configuredMessage) {
       return configuredMessage;
@@ -232,7 +256,7 @@ export function getApiError(err: unknown): string {
   }
 
   const data = e?.response?.data;
-  if (typeof data === 'string' && /413|entity too large/i.test(data)) {
+  if (typeof data === 'string' && /request entity too large|payload too large|content too large/i.test(data)) {
     return resumeUploadTooLargeApiMessage();
   }
   if (data && typeof data === 'object') {

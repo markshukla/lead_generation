@@ -2,124 +2,135 @@
 
 import {
     memo,
-    useCallback,
-    useEffect,
     useId,
-    useLayoutEffect,
-    useRef,
     useState,
     type ReactNode,
 } from 'react';
-import { createPortal } from 'react-dom';
+import {
+    FloatingPortal,
+    autoUpdate,
+    flip,
+    offset,
+    safePolygon,
+    shift,
+    size,
+    useDismiss,
+    useFloating,
+    useFocus,
+    useHover,
+    useInteractions,
+    useRole,
+} from '@floating-ui/react';
 import { cn } from '@/lib/utils';
 
 const TOOLTIP_MAX_WIDTH_PX = 360;
-const VIEWPORT_PADDING_PX = 8;
-const TOOLTIP_GAP_PX = 8;
-const MIN_FLIP_SPACE_PX = 48;
-
-type TooltipPlacement = 'above' | 'below';
-
-type TooltipCoords = {
-    top: number;
-    left: number;
-    placement: TooltipPlacement;
-};
+const VIEWPORT_PADDING_PX = 12;
+const TOOLTIP_OFFSET_PX = 8;
+const TOOLTIP_MAX_HEIGHT_CAP_PX = 600;
 
 export type InstantHoverTooltipProps = {
     /** Tooltip body; when empty the child renders without hover chrome. */
-    content?: string;
+    content?: string | ReactNode;
     children: ReactNode;
     className?: string;
 };
 
-function InstantHoverTooltipInner({ content, children, className }: InstantHoverTooltipProps) {
-    const anchorRef = useRef<HTMLSpanElement>(null);
-    const tooltipRef = useRef<HTMLDivElement>(null);
-    const tooltipId = useId();
-    const trimmed = content?.trim() ?? '';
-    const hasContent = trimmed.length > 0;
+function hasTooltipContent(content: string | ReactNode | undefined): boolean {
+    if (content === null || content === undefined) return false;
+    if (typeof content === 'string') return content.trim().length > 0;
+    return true;
+}
 
+function tooltipHeightCapPx(): number {
+    if (typeof window === 'undefined') return TOOLTIP_MAX_HEIGHT_CAP_PX;
+    return Math.min(window.innerHeight * 0.7, TOOLTIP_MAX_HEIGHT_CAP_PX);
+}
+
+function InstantHoverTooltipInner({ content, children, className }: InstantHoverTooltipProps) {
+    const tooltipId = useId();
+    const hasContent = hasTooltipContent(content);
     const [open, setOpen] = useState(false);
-    const [coords, setCoords] = useState<TooltipCoords>({
-        top: 0,
-        left: 0,
-        placement: 'above',
+
+    const { refs, floatingStyles, context } = useFloating({
+        open: hasContent ? open : false,
+        onOpenChange: setOpen,
+        placement: 'top',
+        strategy: 'fixed',
+        whileElementsMounted: autoUpdate,
+        middleware: [
+            offset(TOOLTIP_OFFSET_PX),
+            flip({
+                padding: VIEWPORT_PADDING_PX,
+                fallbackPlacements: ['bottom', 'top', 'right', 'left'],
+            }),
+            shift({ padding: VIEWPORT_PADDING_PX }),
+            size({
+                padding: VIEWPORT_PADDING_PX,
+                apply({ availableHeight, elements }) {
+                    const maxHeight = Math.min(tooltipHeightCapPx(), availableHeight);
+                    Object.assign(elements.floating.style, {
+                        maxHeight: `${Math.max(maxHeight, 48)}px`,
+                        overflowY: 'auto',
+                    });
+                },
+            }),
+        ],
     });
 
-    const updatePosition = useCallback(() => {
-        const el = anchorRef.current;
-        if (!el) return;
-        const rect = el.getBoundingClientRect();
-        const maxLeft = window.innerWidth - TOOLTIP_MAX_WIDTH_PX - VIEWPORT_PADDING_PX;
-        const left = Math.max(VIEWPORT_PADDING_PX, Math.min(rect.left, maxLeft));
-        const spaceAbove = rect.top;
-        const spaceBelow = window.innerHeight - rect.bottom;
-        const tooltipHeight = tooltipRef.current?.offsetHeight ?? MIN_FLIP_SPACE_PX;
-        const needsFlip =
-            spaceAbove < tooltipHeight + TOOLTIP_GAP_PX && spaceBelow > spaceAbove;
-        const placement: TooltipPlacement = needsFlip ? 'below' : 'above';
-        const top =
-            placement === 'above' ? rect.top - TOOLTIP_GAP_PX : rect.bottom + TOOLTIP_GAP_PX;
-        setCoords({ top, left, placement });
-    }, []);
-
-    useLayoutEffect(() => {
-        if (!open || !hasContent) return;
-        updatePosition();
-    }, [open, hasContent, trimmed, updatePosition]);
-
-    useEffect(() => {
-        if (!open || !hasContent) return;
-        const onScroll = () => updatePosition();
-        window.addEventListener('scroll', onScroll, true);
-        window.addEventListener('resize', onScroll);
-        return () => {
-            window.removeEventListener('scroll', onScroll, true);
-            window.removeEventListener('resize', onScroll);
-        };
-    }, [open, hasContent, updatePosition]);
+    const hover = useHover(context, {
+        move: false,
+        delay: { open: 0, close: 100 },
+        handleClose: safePolygon({ buffer: 4 }),
+    });
+    const focus = useFocus(context);
+    const dismiss = useDismiss(context, { escapeKey: true });
+    const role = useRole(context, { role: 'tooltip' });
+    const { getReferenceProps, getFloatingProps } = useInteractions([hover, focus, dismiss, role]);
 
     if (!hasContent) {
         return <span className={className}>{children}</span>;
     }
 
+    const isPlainText = typeof content === 'string';
+
     return (
         <>
             <span
-                ref={anchorRef}
+                ref={refs.setReference}
                 className={cn('inline-block', className)}
-                aria-describedby={open ? tooltipId : undefined}
-                onMouseEnter={() => setOpen(true)}
-                onMouseLeave={() => setOpen(false)}
-                onFocus={() => setOpen(true)}
-                onBlur={() => setOpen(false)}
+                {...getReferenceProps({
+                    tabIndex: 0,
+                    'aria-describedby': open ? tooltipId : undefined,
+                })}
             >
                 {children}
             </span>
-            {open &&
-                typeof document !== 'undefined' &&
-                createPortal(
+            {open ? (
+                <FloatingPortal>
                     <div
-                        ref={tooltipRef}
+                        ref={refs.setFloating}
                         id={tooltipId}
-                        role="tooltip"
-                        className={cn(
-                            'pointer-events-none fixed z-[200] w-max max-w-[360px] rounded-lg border border-gray-200',
-                            'bg-white px-3 py-2 text-[12px] leading-relaxed text-gray-800 shadow-lg',
-                            'whitespace-pre-line break-words',
-                        )}
                         style={{
-                            top: coords.top,
-                            left: coords.left,
-                            transform:
-                                coords.placement === 'above' ? 'translateY(-100%)' : undefined,
+                            ...floatingStyles,
+                            maxWidth: Math.min(
+                                TOOLTIP_MAX_WIDTH_PX,
+                                typeof window !== 'undefined'
+                                    ? window.innerWidth - VIEWPORT_PADDING_PX * 2
+                                    : TOOLTIP_MAX_WIDTH_PX,
+                            ),
                         }}
+                        {...getFloatingProps()}
+                        className={cn(
+                            'pointer-events-auto z-[200] w-max rounded-lg border border-gray-200',
+                            'bg-white px-3 py-2 text-[12px] leading-relaxed text-gray-800 shadow-lg',
+                            'overscroll-contain scroll-smooth break-words',
+                            isPlainText && 'whitespace-pre-line',
+                        )}
                     >
-                        {trimmed}
-                    </div>,
-                    document.body,
-                )}
+                        {content}
+                    </div>
+                </FloatingPortal>
+            ) : null}
         </>
     );
 }

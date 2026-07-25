@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
     DocumentFetchError,
+    getApiError,
     getDocumentPreviewErrorMessage,
+    S3_CONFIGURATION_DEFAULT_USER_MESSAGE,
+    S3_CONFIGURATION_ERROR_CODE,
     unwrapApiResponse,
 } from '@/lib/apiUtils';
 
@@ -67,5 +70,36 @@ describe('getDocumentPreviewErrorMessage', () => {
         expect(
             getDocumentPreviewErrorMessage(new DocumentFetchError('', 400, data), resource),
         ).toBe('Invalid file reference.');
+    });
+
+    it('uses backend message for S3 configuration errors on 503', () => {
+        const data = {
+            success: false,
+            error: {
+                code: S3_CONFIGURATION_ERROR_CODE,
+                message: S3_CONFIGURATION_DEFAULT_USER_MESSAGE,
+            },
+        };
+        expect(
+            getDocumentPreviewErrorMessage(new DocumentFetchError('', 503, data), resource),
+        ).toBe(S3_CONFIGURATION_DEFAULT_USER_MESSAGE);
+    });
+});
+
+describe('getApiError storage configuration', () => {
+    it('returns storage message for S3_CONFIGURATION_ERROR envelope', () => {
+        const err = {
+            response: {
+                status: 503,
+                data: {
+                    success: false,
+                    error: {
+                        code: S3_CONFIGURATION_ERROR_CODE,
+                        message: S3_CONFIGURATION_DEFAULT_USER_MESSAGE,
+                    },
+                },
+            },
+        };
+        expect(getApiError(err)).toBe(S3_CONFIGURATION_DEFAULT_USER_MESSAGE);
     });
 });
