@@ -84,13 +84,23 @@ def create_job(*, validated_data: dict) -> JobDescription:
     lead = validated_data["lead"]
     if validated_data.get("client_job_id") is None:
         validated_data = {**validated_data, "client_job_id": allocate_client_job_id_for_lead(lead)}
-    return JobDescription.objects.create(**validated_data)
+    job = JobDescription.objects.create(**validated_data)
+    if job.jd_description:
+        from apps.candidates.ats.text_sources import extract_and_persist_jd_raw_text
+
+        extract_and_persist_jd_raw_text(job)
+    return job
 
 
 @transaction.atomic
 def update_job(instance: JobDescription, validated_data: dict) -> JobDescription:
     should_refresh_ats = job_update_affects_ats_scoring(instance, validated_data)
+    jd_updated = "jd_description" in validated_data and validated_data.get("jd_description") is not None
     updated = update_instance(instance, validated_data)
+    if jd_updated and updated.jd_description:
+        from apps.candidates.ats.text_sources import extract_and_persist_jd_raw_text
+
+        extract_and_persist_jd_raw_text(updated)
     if should_refresh_ats:
         refresh_active_job_link_scores_for_job(job=updated, trigger="job_update")
     return updated

@@ -51,6 +51,7 @@ import { useBulkNotesPreview } from '@/modules/notes/hooks/useBulkNotesPreview';
 import { candidateKeys, invalidateCandidatePipelineCaches } from '@/modules/candidates/queryKeys';
 import { PHONE_EXAMPLE_PLACEHOLDER } from '@/modules/candidates/validation/candidateValidation';
 import { InstantHoverTooltip } from '@/components/ui/InstantHoverTooltip';
+import { buildAtsTooltipContent } from '@/modules/jobs/utils/atsScoreFeedback';
 import { toast } from 'sonner';
 import { downloadCandidateResumes } from '@/modules/candidates/utils/resumeDownload';
 import { BulkEmailModal } from '@/modules/bulk-email/components/BulkEmailModal';
@@ -159,62 +160,6 @@ function formatJobAtsScore(value: unknown): string {
     return Number.isInteger(n) ? String(n) : n.toFixed(1);
 }
 
-function jobAtsFeedbackTooltip(feedback: Candidate['job_ats_feedback']): string | undefined {
-    if (!feedback || typeof feedback !== 'object') return undefined;
-    const lines: string[] = [];
-
-    // 1. Error / Failure handling
-    if (feedback.error) {
-        lines.push(`Error: ${feedback.error}`);
-        if (feedback.matchReason) {
-            lines.push(`Reason: ${feedback.matchReason}`);
-        }
-        return lines.join('\n');
-    }
-
-    // 2. AI Adjustment breakdown
-    if (feedback.adjustment_details) {
-        const adj = feedback.adjustment_details;
-        lines.push(`Base Score: ${adj.baseScore ?? '0'}`);
-        if (adj.gapPenalty) lines.push(`Gap Penalty: ${adj.gapPenalty}`);
-        if (adj.keywordPenalty) lines.push(`Keyword Penalty: ${adj.keywordPenalty}`);
-        
-        if (adj.gaps && Array.isArray(adj.gaps) && adj.gaps.length > 0) {
-            lines.push('');
-            lines.push('Identified Gaps:');
-            adj.gaps.forEach((gap: string) => lines.push(`• ${gap}`));
-        }
-        
-        if (adj.missingKeywords && Array.isArray(adj.missingKeywords) && adj.missingKeywords.length > 0) {
-            lines.push('');
-            lines.push('Missing Keywords:');
-            lines.push(adj.missingKeywords.join(', '));
-        }
-        
-        return lines.join('\n');
-    }
-
-    // 3. Fallback for old heuristic rules
-    const skip = new Set([
-        'raw_score',
-        'normalized_score',
-        'scoring_version',
-        'mandatory_gate_triggered',
-        'score_before_cap',
-        'mandatory_match_ratio',
-        'mandatory_skills_meta',
-        'optional_skills_meta',
-        'total_score',
-    ]);
-    for (const [key, val] of Object.entries(feedback)) {
-        if (skip.has(key) || key.endsWith('_meta')) continue;
-        if (val === null || val === undefined || val === '') continue;
-        if (typeof val === 'object') continue;
-        lines.push(`${key.replace(/_/g, ' ')}: ${val}`);
-    }
-    return lines.length > 0 ? lines.join('\n') : undefined;
-}
-
 function jobAtsScoreClass(score: unknown): string {
     const n = typeof score === 'number' ? score : Number(String(score));
     if (!Number.isFinite(n)) return 'text-gray-400';
@@ -254,35 +199,38 @@ const BEST_MATCH_INLINE_INPUT =
     'h-9 w-full min-w-0 max-w-full rounded-lg border border-purple-200 bg-white px-3 text-[13px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400';
 const BEST_MATCH_EDITABLE_CELL = 'cursor-text min-w-0';
 const BEST_MATCH_COLUMNS = [
-    { width: '1.5%' }, // expand
-    { width: '1.5%' }, // checkbox
-    { width: '12%' }, // name + email
-    { width: '5.5%' }, // phone
+    { width: '1%' }, // expand
+    { width: '1%' }, // checkbox
+    { width: '10%' }, // name + email
+    { width: '4.5%' }, // phone
     { width: '5%' }, // status
-    { width: '10%' }, // candidate coordinator
+    { width: '9.5%' }, // candidate coordinator
     { width: '3.5%' }, // ATS
     { width: '5%' }, // title
     { width: '5.5%' }, // exp. salary
-    { width: '6.5%' }, // joining
-    { width: '5.5%' }, // current CTC
+    { width: '8.5%' }, // joining
+    { width: '7.5%' }, // current CTC
     { width: '4%' }, // notice
     { width: '7%' }, // designation
     { width: '6.5%' }, // location
     { width: '3%' }, // yrs exp
-    { width: '6.25%' }, // notes
+    { width: '5.25%' }, // notes
     { width: '3%' }, // resume
     { width: '6%' }, // updated
-    { width: '4.5%' }, // actions
+    { width: '4.25%' }, // actions
 ] as const;
 const BEST_MATCH_TABLE = 'w-full table-fixed border-collapse text-[13px] leading-normal';
 const BEST_MATCH_TH =
     'px-0.5 py-2 text-center text-[10px] font-semibold uppercase tracking-wider text-blue-700 align-middle whitespace-nowrap';
+const BEST_MATCH_TH_COMPACT = cn(BEST_MATCH_TH, 'px-0');
+const BEST_MATCH_TH_NAME = cn(BEST_MATCH_TH, 'pl-9 pr-2 text-left');
 const BEST_MATCH_TD =
     'h-[60px] max-h-[64px] px-1.5 py-2 align-middle text-[13px] text-gray-600 overflow-hidden';
-const BEST_MATCH_TD_NAME = cn(BEST_MATCH_TD, 'min-w-0 text-left');
+const BEST_MATCH_TD_COMPACT = cn(BEST_MATCH_TD, 'px-0');
+const BEST_MATCH_TD_NAME = cn(BEST_MATCH_TD, 'min-w-0 pl-9 pr-2 text-left');
 const BEST_MATCH_TD_NAME_LINE = 'block truncate text-[14px] font-semibold leading-5 text-gray-900';
 const BEST_MATCH_TD_EMAIL_LINE = 'block truncate text-[12px] font-normal leading-5 text-gray-600';
-const BEST_MATCH_TD_PHONE = cn(BEST_MATCH_TD, 'whitespace-nowrap text-[13px] font-normal text-gray-700');
+const BEST_MATCH_TD_PHONE = cn(BEST_MATCH_TD, 'pl-0.5 pr-1 whitespace-nowrap text-[13px] font-normal text-gray-700');
 const BEST_MATCH_TD_NUMERIC = cn(BEST_MATCH_TD, 'px-2 text-center text-[13px] tabular-nums whitespace-nowrap');
 const BEST_MATCH_TD_TRUNC = cn(BEST_MATCH_TD, 'truncate whitespace-nowrap');
 const BEST_MATCH_TD_STATUS = cn(BEST_MATCH_TD, 'px-1.5');
@@ -2345,10 +2293,10 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                             <BestMatchColGroup />
                             <thead className="sticky top-0 z-20 bg-white shadow-[0_1px_0_0_rgb(243,244,246)]">
                                 <tr className="h-12 border-b border-gray-100">
-                                    <th className={cn(BEST_MATCH_TH, 'text-center')}>
+                                    <th className={cn(BEST_MATCH_TH_COMPACT, 'text-center')}>
                                         <span className="sr-only">Expand</span>
                                     </th>
-                                    <th className={cn(BEST_MATCH_TH, 'text-center')}>
+                                    <th className={cn(BEST_MATCH_TH_COMPACT, 'text-center')}>
                                         <input
                                             ref={headerCheckboxRef}
                                             type="checkbox"
@@ -2359,7 +2307,11 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                             aria-label="Select all on this page"
                                         />
                                     </th>
-                                    <th className={BEST_MATCH_TH}><PlainHeaderLabel label="Name" /></th>
+                                    <th className={BEST_MATCH_TH_NAME}>
+                                        <span className="block w-full min-w-0 truncate text-left" title="Name">
+                                            Name
+                                        </span>
+                                    </th>
                                     <th className={BEST_MATCH_TH}><PlainHeaderLabel label="Phone" /></th>
                                     <th className={BEST_MATCH_TH}>
                                         <ColumnFilterPopover
@@ -2386,7 +2338,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                         <SortHeader label="Expected Joining" sortKey="expected_joining" sort={sort} onSort={toggleSort} align="center" />
                                     </th>
                                     <th className={cn(BEST_MATCH_TH, 'normal-case')}>
-                                        <SortHeader label="Cur. CTC" sortKey="current_ctc" sort={sort} onSort={toggleSort} align="center" />
+                                        <SortHeader label="Current CTC" sortKey="current_ctc" sort={sort} onSort={toggleSort} align="center" />
                                     </th>
                                     <th className={BEST_MATCH_TH}>
                                         <SortHeader label="Notice" sortKey="notice_period" sort={sort} onSort={toggleSort} align="center" />
@@ -2451,7 +2403,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                     }
                                                 }}
                                             >
-                                                <td className={cn(BEST_MATCH_TD, 'px-1 text-center bg-white group-hover:bg-purple-50')}>
+                                                <td className={cn(BEST_MATCH_TD_COMPACT, 'text-center bg-white group-hover:bg-purple-50')}>
                                                     {nid !== null ? (
                                                         <button
                                                             type="button"
@@ -2476,7 +2428,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                         <span className="text-gray-300">—</span>
                                                     )}
                                                 </td>
-                                            <td className={cn(BEST_MATCH_TD, 'px-1 text-center bg-white group-hover:bg-purple-50')}>
+                                            <td className={cn(BEST_MATCH_TD_COMPACT, 'text-center bg-white group-hover:bg-purple-50')}>
                                                 {nid !== null ? (
                                                     <input
                                                         type="checkbox"
@@ -2611,7 +2563,14 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                             >
                                                 <InstantHoverTooltip
                                                     content={
-                                                        jobAtsFeedbackTooltip(c.job_ats_feedback) ??
+                                                        buildAtsTooltipContent(c.job_ats_feedback, {
+                                                            candidateName: c.full_name,
+                                                            fallbackScore:
+                                                                c.job_ats_score != null &&
+                                                                c.job_ats_score !== ''
+                                                                    ? formatJobAtsScore(c.job_ats_score)
+                                                                    : undefined,
+                                                        }) ??
                                                         (c.job_ats_score != null && c.job_ats_score !== ''
                                                             ? `ATS match score: ${formatJobAtsScore(c.job_ats_score)}`
                                                             : 'No ATS score for this job yet')

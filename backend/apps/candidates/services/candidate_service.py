@@ -30,6 +30,7 @@ from apps.candidates.ats.manager import (
     refresh_active_job_link_scores_for_candidate,
     score_and_persist_new_job_link,
 )
+from core.storage_errors import StorageConfigurationError, is_storage_configuration_error
 from core.utils import update_instance
 
 logger = logging.getLogger(__name__)
@@ -131,7 +132,16 @@ def create_candidate(validated_data: dict, owner=None) -> Candidate:
     if owner and "user" not in validated_data:
         validated_data["user"] = owner
     candidate = Candidate(**validated_data)
-    candidate.save()
+    try:
+        candidate.save()
+    except Exception as exc:
+        if is_storage_configuration_error(exc):
+            raise StorageConfigurationError() from exc
+        raise
+    if candidate.resume:
+        from apps.candidates.ats.text_sources import extract_and_persist_resume_raw_text
+
+        extract_and_persist_resume_raw_text(candidate)
     return candidate
 
 
@@ -147,7 +157,20 @@ def update_candidate(
     validated_data = dict(validated_data)
     shortlist_job_id = validated_data.pop("shortlist_job_id", None)
     new_status = validated_data.pop("status", _STATUS_NOT_IN_PAYLOAD)
-    instance = update_instance(instance, validated_data)
+    resume_updated = "resume" in validated_data and validated_data.get("resume") is not None
+    file_fields_updated = resume_updated or (
+        "offer_letter" in validated_data and validated_data.get("offer_letter") is not None
+    )
+    try:
+        instance = update_instance(instance, validated_data)
+    except Exception as exc:
+        if file_fields_updated and is_storage_configuration_error(exc):
+            raise StorageConfigurationError() from exc
+        raise
+    if resume_updated and instance.resume:
+        from apps.candidates.ats.text_sources import extract_and_persist_resume_raw_text
+
+        extract_and_persist_resume_raw_text(instance)
     refresh_active_job_link_scores_for_candidate(instance, trigger="update_candidate")
     if new_status is not _STATUS_NOT_IN_PAYLOAD:
         from apps.candidates.services.candidate_status_pipeline import sync_candidate_pipeline_status

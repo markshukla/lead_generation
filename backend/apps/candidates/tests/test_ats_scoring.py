@@ -31,6 +31,8 @@ from apps.jobs.models import JobDescription
 from apps.jobs.services import job_service
 from apps.leads.models.lead_model import Lead
 
+LLM_SCORING_PATCH = "apps.candidates.ats.llm_scoring.llm_scoring_service"
+
 
 class ATSScoringConfigTests(SimpleTestCase):
     def test_default_criteria_sum_to_100(self):
@@ -75,161 +77,7 @@ class ATSScoringUnitTests(SimpleTestCase):
         self.assertEqual(score, 100)
         self.assertEqual(feedback["skills"], "30/30 (Present)")
 
-    def test_job_match_perfect_match_is_100(self):
-        perfect = Candidate(
-            primary_email="perfect@example.com",
-            skills=["Python", "Django", "React", "Docker", "AWS"],
-            current_location="Bangalore",
-            years_of_experience=Decimal("4.0"),
-            expected_ctc=Decimal("1800000"),
-            notice_period="Immediate",
-        )
-        score, feedback = calculate_job_match_ats_score(perfect, self.job)
-        self.assertEqual(score, 100)
-        self.assertEqual(feedback["total_score"], "100/100")
-        normalized, _, raw = calculate_job_match_ats_score_normalized(perfect, self.job)
-        self.assertEqual(raw, 100)
-        self.assertEqual(normalized, Decimal("100.00"))
-
-    def test_job_match_zero_mandatory_capped(self):
-        weak = Candidate(
-            primary_email="weak@example.com",
-            skills=[],
-            current_location="Bangalore",
-            years_of_experience=Decimal("1.0"),
-            notice_period="",
-        )
-        score, feedback = calculate_job_match_ats_score(weak, self.job)
-        self.assertLessEqual(score, 25)
-        self.assertTrue(feedback["mandatory_gate_triggered"])
-        self.assertEqual(feedback["mandatory_skills"], "0/30")
-
-    def test_job_match_partial_mandatory_match(self):
-        partial = Candidate(
-            primary_email="partial@example.com",
-            skills=["Python"],
-            current_location="Bangalore",
-            years_of_experience=Decimal("3.0"),
-            expected_ctc=Decimal("1500000"),
-            notice_period="30 Days",
-        )
-        score, feedback = calculate_job_match_ats_score(partial, self.job)
-        self.assertEqual(feedback["mandatory_skills"], "10/30")
-        self.assertLessEqual(score, 50)
-
-    def test_job_match_salary_unknown_is_neutral(self):
-        self.candidate.expected_ctc = None
-        _, feedback = calculate_job_match_ats_score(self.candidate, self.job)
-        self.assertEqual(feedback["salary"], "7/15")
-
-    def test_job_match_salary_over_budget_penalized(self):
-        self.candidate.expected_ctc = Decimal("2200000")
-        _, feedback = calculate_job_match_ats_score(self.candidate, self.job)
-        self.assertIn("/15", feedback["salary"])
-        self.assertNotEqual(feedback["salary"], "15/15")
-
-    def test_job_match_location_remote(self):
-        self.job.job_location = "Remote, India"
-        _, feedback = calculate_job_match_ats_score(self.candidate, self.job)
-        self.assertEqual(feedback["location"], "10/10")
-
-    def test_job_match_experience_overqualified_partial(self):
-        self.candidate.years_of_experience = Decimal("7.0")
-        _, feedback = calculate_job_match_ats_score(self.candidate, self.job)
-        self.assertEqual(feedback["experience"], "15/20")
-
-    def test_job_match_experience_underqualified(self):
-        self.job.experience_min = 4
-        self.candidate.years_of_experience = Decimal("2.0")
-        _, feedback = calculate_job_match_ats_score(self.candidate, self.job)
-        self.assertEqual(feedback["experience"], "0/20")
-
-    def test_job_match_missing_skills_feedback_denominators(self):
-        self.candidate.skills = []
-        score, feedback = calculate_job_match_ats_score(self.candidate, self.job)
-        self.assertLessEqual(score, 25)
-        self.assertEqual(feedback["mandatory_skills"], "0/30")
-        self.assertEqual(feedback["optional_skills"], "0/10")
-
-    def test_job_match_phrase_based_mandatory_skills_score_nonzero(self):
-        devops_job = JobDescription(
-            client_job_id=2,
-            client_job_designation="Infra / DevOps Engineer position",
-            mandatory_skills=[
-                "DevOps Engineering",
-                "Infrastructure Engineering",
-                "Site Reliability Engineering (SRE)",
-                "Cloud Platform Engineering",
-            ],
-            optional_skills=["Python, Go, or Bash scripting"],
-            job_location="Bangalore",
-            experience_min=2,
-            experience_max=6,
-            salary_max=2500000,
-            job_type="FULL_TIME",
-        )
-        devops_candidate = Candidate(
-            primary_email="devops@example.com",
-            full_name="DevOps Candidate",
-            skills=["AWS", "Terraform", "Prometheus"],
-            current_location="Bangalore",
-            years_of_experience=Decimal("4.0"),
-            expected_ctc=Decimal("1800000"),
-            notice_period="30 Days",
-        )
-
-        score, feedback = calculate_job_match_ats_score(devops_candidate, devops_job)
-        self.assertEqual(feedback["mandatory_skills"], "22/30")
-        self.assertFalse(feedback["mandatory_gate_triggered"])
-        self.assertGreater(score, 25)
-
-    def test_notice_period_15_days_gets_full_score(self):
-        candidate = Candidate(
-            primary_email="np15@example.com",
-            skills=["Python", "Django", "React"],
-            current_location="Bangalore",
-            years_of_experience=Decimal("3.0"),
-            expected_ctc=Decimal("1500000"),
-            notice_period="15 days",
-        )
-        _, feedback = calculate_job_match_ats_score(candidate, self.job)
-        self.assertEqual(feedback["notice_period"], "5/5")
-
-    def test_notice_period_150_days_does_not_match_15(self):
-        candidate = Candidate(
-            primary_email="np150@example.com",
-            skills=["Python", "Django", "React"],
-            current_location="Bangalore",
-            years_of_experience=Decimal("3.0"),
-            expected_ctc=Decimal("1500000"),
-            notice_period="150 days",
-        )
-        _, feedback = calculate_job_match_ats_score(candidate, self.job)
-        self.assertEqual(feedback["notice_period"], "0/5")
-
-    def test_notice_period_300_days_does_not_match_30(self):
-        candidate = Candidate(
-            primary_email="np300@example.com",
-            skills=["Python", "Django", "React"],
-            current_location="Bangalore",
-            years_of_experience=Decimal("3.0"),
-            expected_ctc=Decimal("1500000"),
-            notice_period="300 days",
-        )
-        _, feedback = calculate_job_match_ats_score(candidate, self.job)
-        self.assertEqual(feedback["notice_period"], "0/5")
-
-    def test_notice_period_60_days_partial_score(self):
-        candidate = Candidate(
-            primary_email="np60@example.com",
-            skills=["Python", "Django", "React"],
-            current_location="Bangalore",
-            years_of_experience=Decimal("3.0"),
-            expected_ctc=Decimal("1500000"),
-            notice_period="60 days",
-        )
-        _, feedback = calculate_job_match_ats_score(candidate, self.job)
-        self.assertEqual(feedback["notice_period"], "2/5")
+    # Job-match LLM scoring tests live in test_ats_scoring_errors.py
 
 
 class ATSScoringApiTests(APITestCase):
@@ -266,9 +114,23 @@ class ATSScoringApiTests(APITestCase):
 
     @patch("apps.candidates.services.resume_service.parse_resume_upload")
     @patch("apps.jobs.services.jd_parser.parse_job_description_upload")
-    def test_score_jd_with_doc(self, mock_jd_parse, mock_resume_parse):
-        mock_resume_parse.return_value = {"fields": {"skills": ["Python"], "years_of_experience": 5}}
-        mock_jd_parse.return_value = {"fields": {"mandatory_skills": ["Python"], "job_type": "FULL_TIME"}}
+    @patch(LLM_SCORING_PATCH)
+    def test_score_jd_with_doc(self, mock_llm, mock_jd_parse, mock_resume_parse):
+        mock_llm.score_resume_against_jd.return_value = {
+            "score": 68,
+            "subScores": {},
+            "gaps": [],
+            "missingKeywords": [],
+            "improvements": [],
+        }
+        mock_resume_parse.return_value = {
+            "fields": {"skills": ["Python"], "years_of_experience": 5},
+            "raw_text": "Python developer with five years experience.",
+        }
+        mock_jd_parse.return_value = {
+            "fields": {"mandatory_skills": ["Python"], "job_type": "FULL_TIME"},
+            "raw_text": "Mandatory skills: Python\nJob type: FULL_TIME",
+        }
         resume_file = BytesIO(b"dummy pdf")
         resume_file.name = "resume.pdf"
         jd_file = BytesIO(b"dummy jd")
@@ -320,7 +182,17 @@ class ATSPersistenceConsistencyTests(APITestCase):
             notice_period="30 Days",
         )
 
-    def test_link_candidate_populates_job_ats_score(self):
+    @patch(LLM_SCORING_PATCH)
+    def test_link_candidate_populates_job_ats_score(self, mock_llm):
+        mock_llm.score_resume_against_jd.return_value = {
+            "score": 65,
+            "subScores": {},
+            "gaps": [],
+            "missingKeywords": [],
+            "improvements": [],
+        }
+        self.candidate.resume_raw_text = "Python Selenium QA engineer."
+        self.candidate.save(update_fields=["resume_raw_text"])
         link = candidate_service.link_candidate_to_job_description(
             user=self.user,
             candidate=self.candidate,
@@ -331,7 +203,14 @@ class ATSPersistenceConsistencyTests(APITestCase):
         self.assertLessEqual(link.ats_score, Decimal("100.00"))
         self.assertEqual(link.ats_feedback.get("scoring_version"), "v2")
 
-    def test_update_candidate_refreshes_job_link_score(self):
+    @patch(LLM_SCORING_PATCH)
+    def test_update_candidate_refreshes_job_link_score(self, mock_llm):
+        mock_llm.score_resume_against_jd.side_effect = [
+            {"score": 50, "subScores": {}, "gaps": [], "missingKeywords": [], "improvements": []},
+            {"score": 80, "subScores": {}, "gaps": [], "missingKeywords": [], "improvements": []},
+        ]
+        self.candidate.resume_raw_text = "Python tester."
+        self.candidate.save(update_fields=["resume_raw_text"])
         link = candidate_service.link_candidate_to_job_description(
             user=self.user,
             candidate=self.candidate,
@@ -377,6 +256,7 @@ class ATSJobUpdateRefreshTests(APITestCase):
             years_of_experience=Decimal("3.0"),
             expected_ctc=Decimal("2000000"),
             notice_period="30 Days",
+            resume_raw_text="Python QA engineer with automation experience.",
         )
         self.withdrawn_candidate = Candidate.objects.create(
             user=self.user,
@@ -386,6 +266,16 @@ class ATSJobUpdateRefreshTests(APITestCase):
             current_location="Bangalore",
             years_of_experience=Decimal("3.0"),
         )
+        self.llm_patcher = patch(LLM_SCORING_PATCH)
+        self.mock_llm = self.llm_patcher.start()
+        self.addCleanup(self.llm_patcher.stop)
+        self.mock_llm.score_resume_against_jd.return_value = {
+            "score": 50,
+            "subScores": {},
+            "gaps": [],
+            "missingKeywords": [],
+            "improvements": [],
+        }
         self.active_link = candidate_service.link_candidate_to_job_description(
             user=self.user,
             candidate=self.candidate,
@@ -415,6 +305,13 @@ class ATSJobUpdateRefreshTests(APITestCase):
         )
 
     def test_job_update_triggers_ats_refresh_for_active_links(self):
+        self.mock_llm.score_resume_against_jd.return_value = {
+            "score": 75,
+            "subScores": {},
+            "gaps": [],
+            "missingKeywords": [],
+            "improvements": [],
+        }
         old_score = self.active_link.ats_score
         job_service.update_job(
             self.job,
@@ -459,11 +356,14 @@ class ATSJobUpdateRefreshTests(APITestCase):
             mock_persist.assert_not_called()
 
     def test_job_update_experience_change_updates_score(self):
+        self.mock_llm.score_resume_against_jd.return_value = {
+            "score": 40,
+            "subScores": {},
+            "gaps": [],
+            "missingKeywords": [],
+            "improvements": [],
+        }
         old_score = self.active_link.ats_score
         job_service.update_job(self.job, {"experience_min": 5, "experience_max": 8})
         self.active_link.refresh_from_db()
         self.assertLess(self.active_link.ats_score, old_score)
-        self.assertEqual(
-            self.active_link.ats_feedback.get("experience"),
-            "0/20",
-        )

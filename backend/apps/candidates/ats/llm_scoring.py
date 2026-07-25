@@ -1,31 +1,51 @@
 import json
 import logging
-import os
-from decimal import Decimal
+import re
+from typing import Any
 
 import google.generativeai as genai
+from django.conf import settings
 
-from apps.candidates.ats.config import DEFAULT_JOB_MATCH_CONFIG
-from apps.candidates.ats.constants import JOB_MATCH_TOTAL_POINTS
+from apps.candidates.ats import errors as ats_errors
 
 logger = logging.getLogger(__name__)
 
-# Configure the Gemini API client
-# Assuming GEMINI_API_KEY is available in the environment variables
-genai.configure(api_key=os.environ.get("GEMINI_API_KEY", ""))
+
+def _configure_gemini() -> str | None:
+    api_key = (getattr(settings, "GEMINI_API_KEY", "") or "").strip()
+    if not api_key:
+        return None
+    genai.configure(api_key=api_key)
+    return api_key
+
+
+def classify_gemini_exception(exc: Exception) -> str:
+    """Map Gemini / network exceptions to stable ATS error codes."""
+    msg = str(exc).lower()
+    type_name = type(exc).__name__.lower()
+
+    if "api key" in msg or "api_key" in msg or "permission" in msg or "401" in msg:
+        return ats_errors.GEMINI_AUTH_FAILED
+    if "429" in msg or "rate" in msg or "quota" in msg or "resourceexhausted" in type_name:
+        return ats_errors.GEMINI_RATE_LIMIT
+    if "timeout" in msg or "timed out" in msg or "deadline" in msg:
+        return ats_errors.GEMINI_TIMEOUT
+    if "500" in msg or "503" in msg or "internal" in msg:
+        return ats_errors.GEMINI_INTERNAL_ERROR
+    return ats_errors.GEMINI_INTERNAL_ERROR
 
 
 class GeminiScoringService:
     def __init__(self):
-        # We use a model that supports JSON output natively
-        self.model = genai.GenerativeModel("gemini-2.5-flash-lite")
+        self._model = None
+
+    @property
+    def model(self):
+        if self._model is None:
+            self._model = genai.GenerativeModel("gemini-2.5-flash-lite")
+        return self._model
 
     def build_prompt(self, resume_text: str, jd_text: str) -> str:
-        """
-        Constructs the prompt instructing Gemini to score the resume against the JD
-        using the Node.js Adjustment Engine JSON format.
-        """
-        
         return f"""You are an expert ATS (Applicant Tracking System) and HR resume analyzer.
 
 Your task is to:
@@ -74,44 +94,126 @@ Resume:
 ```
 """
 
-    def score_resume_against_jd(self, resume_text: str, jd_text: str) -> dict:
+    def score_resume_against_jd(
+        self,
+        resume_text: str,
+        jd_text: str,
+        *,
+        candidate_id: int | None = None,
+        job_id: int | None = None,
+    ) -> dict[str, Any]:
         """
-        Calls Gemini to score the resume and returns the parsed JSON feedback dictionary.
+        Score resume against JD via Gemini.
+
+        On success returns scoring feedback dict with ``score``.
+        On failure returns structured error dict with ``code`` (no score).
         """
+        log_ctx = {"candidate_id": candidate_id, "job_id": job_id}
+
+        api_key = _configure_gemini()
+        if not api_key:
+            logger.error(
+                "ats_gemini_api_key_missing candidate_id=%s job_id=%s",
+                candidate_id,
+                job_id,
+            )
+            return ats_errors.build_ats_error_feedback(
+                ats_errors.GEMINI_API_KEY_MISSING,
+                candidate_id=candidate_id,
+                job_id=job_id,
+            )
+
         if not resume_text or not jd_text:
-            return None
+            logger.warning(
+                "ats_gemini_missing_input candidate_id=%s job_id=%s resume_len=%s jd_len=%s",
+                candidate_id,
+                job_id,
+                len(resume_text or ""),
+                len(jd_text or ""),
+            )
+            return ats_errors.build_ats_error_feedback(
+                ats_errors.ATS_SCORING_FAILED,
+                candidate_id=candidate_id,
+                job_id=job_id,
+                message_override="Resume or job description text was empty before AI scoring.",
+            )
 
         prompt = self.build_prompt(resume_text, jd_text)
-        
+
         try:
-            logger.info("[LLM ATS] Calling Gemini API for JD Scoring (Node.js Flow)...")
+            logger.info(
+                "ats_gemini_request candidate_id=%s job_id=%s resume_len=%s jd_len=%s",
+                candidate_id,
+                job_id,
+                len(resume_text),
+                len(jd_text),
+            )
             response = self.model.generate_content(
                 prompt,
                 generation_config=genai.types.GenerationConfig(
                     response_mime_type="application/json",
                     temperature=0.0,
-                )
+                ),
             )
-            
-            response_text = response.text.strip()
-            # Failsafe for markdown JSON wrapper if the model ignores the mime_type instruction
+
+            response_text = (response.text or "").strip()
             if response_text.startswith("```json"):
                 response_text = response_text[7:]
                 if response_text.endswith("```"):
                     response_text = response_text[:-3]
-                    
+            response_text = response_text.strip()
+
             feedback = json.loads(response_text)
-            
-            # Ensure required keys exist
             if "score" not in feedback:
-                logger.error("[LLM ATS] Gemini returned invalid JSON structure (missing 'score').")
-                return None
-                
-            logger.info(f"[LLM ATS] Gemini scoring successful. Base Score: {feedback.get('score')}")
+                logger.error(
+                    "ats_gemini_invalid_response candidate_id=%s job_id=%s response=%s",
+                    candidate_id,
+                    job_id,
+                    response_text[:500],
+                )
+                return ats_errors.build_ats_error_feedback(
+                    ats_errors.GEMINI_INVALID_RESPONSE,
+                    candidate_id=candidate_id,
+                    job_id=job_id,
+                    details={"response_preview": response_text[:300]},
+                )
+
+            logger.info(
+                "ats_gemini_success candidate_id=%s job_id=%s base_score=%s",
+                candidate_id,
+                job_id,
+                feedback.get("score"),
+            )
             return feedback
-            
-        except Exception as e:
-            logger.error(f"[LLM ATS] Gemini API error: {str(e)}")
-            return None
+
+        except json.JSONDecodeError as exc:
+            logger.error(
+                "ats_gemini_json_error candidate_id=%s job_id=%s error=%s",
+                candidate_id,
+                job_id,
+                exc,
+            )
+            return ats_errors.build_ats_error_feedback(
+                ats_errors.GEMINI_INVALID_RESPONSE,
+                candidate_id=candidate_id,
+                job_id=job_id,
+                details={"parse_error": str(exc)},
+            )
+        except Exception as exc:
+            code = classify_gemini_exception(exc)
+            logger.exception(
+                "ats_gemini_error candidate_id=%s job_id=%s code=%s error=%s",
+                candidate_id,
+                job_id,
+                code,
+                exc,
+            )
+            return ats_errors.build_ats_error_feedback(
+                code,
+                candidate_id=candidate_id,
+                job_id=job_id,
+                details={"exception_type": type(exc).__name__, "exception_message": str(exc)},
+            )
+
 
 llm_scoring_service = GeminiScoringService()

@@ -67,6 +67,7 @@ from core.enums import DirectionChoice
 from core.pagination.cursor import clamp_limit
 from core.mixins import SuccessResponseEnvelopeMixin
 from core.serializers import UserMiniSerializer
+from core.storage_errors import StorageConfigurationError, is_storage_configuration_error
 
 logger = logging.getLogger(__name__)
 
@@ -546,7 +547,9 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
                     with candidate.resume.open("rb") as resume_file, archive.open(member_name, "w") as member:
                         shutil.copyfileobj(resume_file, member)
                     included += 1
-                except Exception:
+                except Exception as exc:
+                    if is_storage_configuration_error(exc):
+                        raise StorageConfigurationError() from exc
                     missing.append(candidate.full_name or candidate.primary_email or f"Candidate {candidate.pk}")
 
             if missing:
