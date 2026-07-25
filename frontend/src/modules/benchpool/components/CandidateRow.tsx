@@ -22,6 +22,7 @@ import {
     type InlineBenchPoolDraft,
 } from '@/modules/benchpool/inlineEdit/benchpoolInlineEdit';
 import { TextOverflowTooltip } from '@/components/ui/TextOverflowTooltip';
+import { InstantHoverTooltip } from '@/components/ui/InstantHoverTooltip';
 import { TABLE_ACTIONS_CELL_CLASS } from '@/shared/table/tableStyles';
 import { EDITABLE_CELL, INLINE_INPUT, INLINE_SELECT } from '@/shared/inlineEdit/inlineEditStyles';
 import { cn } from '@/lib/utils';
@@ -99,7 +100,7 @@ export const CandidateRow = memo(function CandidateRow({
         clearPendingRowClick();
     };
 
-    const isolateEditableCellPointer = (e: React.MouseEvent) => {
+    const isolateCellClick = (e: React.MouseEvent) => {
         e.stopPropagation();
         clearPendingRowClick();
     };
@@ -115,8 +116,26 @@ export const CandidateRow = memo(function CandidateRow({
     };
 
     const readOnlyCell = (value: string, className?: string) => (
-        <td className={cn(cell, className)}>
+        <td className={cn(cell, className)} onClick={isolateCellClick}>
             <TextOverflowTooltip text={value} className="text-sm text-gray-600" />
+        </td>
+    );
+
+    const listSummaryCell = (
+        summary: { text: string; title: string },
+        maxWidthClass = 'max-w-[160px]',
+    ) => (
+        <td
+            className={cn(cell, 'text-[11px] text-gray-600', maxWidthClass)}
+            onClick={isolateCellClick}
+        >
+            {!summary.title ? (
+                <span className="text-gray-300">—</span>
+            ) : (
+                <InstantHoverTooltip content={summary.title}>
+                    <span className="block min-w-0 truncate">{summary.text}</span>
+                </InstantHoverTooltip>
+            )}
         </td>
     );
 
@@ -135,7 +154,6 @@ export const CandidateRow = memo(function CandidateRow({
         return (
             <td
                 className={cn(cell, EDITABLE_CELL, options?.className)}
-                onClick={isolateEditableCellPointer}
                 onDoubleClick={(e) => handleEditableCellDoubleClick(e, field)}
                 title="Double-click to edit this field"
             >
@@ -187,7 +205,6 @@ export const CandidateRow = memo(function CandidateRow({
             </td>
             <td
                 className={cn('min-w-[200px] px-3 py-3', EDITABLE_CELL)}
-                onClick={isolateEditableCellPointer}
                 onDoubleClick={(e) => handleEditableCellDoubleClick(e, 'full_name')}
                 title="Double-click to edit this field"
             >
@@ -251,7 +268,6 @@ export const CandidateRow = memo(function CandidateRow({
             })}
             <td
                 className={cn(cell, EDITABLE_CELL)}
-                onClick={isolateEditableCellPointer}
                 onDoubleClick={(e) => handleEditableCellDoubleClick(e, 'source')}
                 title="Double-click to edit this field"
             >
@@ -288,8 +304,8 @@ export const CandidateRow = memo(function CandidateRow({
                 <span>{exp}</span>,
                 { inputType: 'number', placeholder: 'Years', draftKey: 'years_of_experience' },
             )}
-            {readOnlyCell(skills.title || skills.text)}
-            {readOnlyCell(tags.title || tags.text)}
+            {listSummaryCell(skills, 'max-w-[160px]')}
+            {listSummaryCell(tags, 'max-w-[120px]')}
             {editableInputCell('notice_period', candidate.notice_period || '—', { placeholder: 'Notice period' })}
             {editableInputCell('current_ctc', formatCtc(candidate.current_ctc), {
                 inputType: 'number',
