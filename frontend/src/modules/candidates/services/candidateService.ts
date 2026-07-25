@@ -201,19 +201,52 @@ export type CandidateAtsProfile = {
 
 export type AtsAdjustmentDetails = {
     baseScore?: number | string;
+    finalScore?: number | string;
+    targetScore?: number | string;
+    adjustment?: number | string;
     gapPenalty?: number | string;
     keywordPenalty?: number | string;
     gaps?: string[];
     missingKeywords?: string[];
+    penalties?: {
+        gaps?: number | string;
+        keywords?: number | string;
+        improvements?: number | string;
+        total?: number | string;
+    };
+    counts?: {
+        actionableGapCount?: number;
+        actionableGapWeight?: number;
+        missingKeywordCount?: number;
+        improvementCount?: number;
+    };
 };
 
 export type CandidateJobAtsFeedback = {
+    code?: string;
     error?: string;
+    title?: string;
+    message?: string;
     matchReason?: string;
+    suggested_fix?: string[];
+    details?: Record<string, unknown>;
+    candidate_id?: number;
+    job_id?: number;
+    score?: number | string;
+    subScores?: Record<string, number | string>;
     adjustment_details?: AtsAdjustmentDetails;
+    gaps?: string[];
+    missingKeywords?: string[];
     raw_score?: number | string;
     normalized_score?: number | string;
-    total_score?: number | string;
+    total_score?: string;
+    scoring_version?: string;
+    mandatory_skills?: string;
+    optional_skills?: string;
+    experience?: string;
+    salary?: string;
+    location?: string;
+    notice_period?: string;
     [key: string]: unknown;
 };
 
