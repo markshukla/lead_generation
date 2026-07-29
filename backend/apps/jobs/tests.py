@@ -817,6 +817,122 @@ class JobDescriptionStructuredFieldsApiTests(APITestCase):
         self.assertEqual(detail_response.data["data"]["mandatory_skills"], ["Python"])
 
 
+class JobDescriptionWorkspaceNotesApiTests(APITestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            email="workspace-notes@example.com",
+            password="testpass123",
+        )
+        self.client.force_authenticate(user=self.user)
+        self.lead = Lead.objects.create(
+            owner=self.user,
+            first_name="Workspace",
+            last_name="Client",
+            email="workspace@example.com",
+            company_name="Workspace Co",
+        )
+
+    def test_create_and_detail_return_workspace_note_arrays(self):
+        timeline = [
+            "17 Jul - 3 candidates shortlisted",
+            "17 Jul - 2 screenings completed",
+        ]
+        actions = [
+            "Schedule 2 pending screenings",
+            "Follow up with Harsh",
+        ]
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {
+                "lead": self.lead.pk,
+                "owner_id": self.user.pk,
+                "client_job_designation": "Workspace Role",
+                "activity_timeline": timeline,
+                "next_actions": actions,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        data = response.data["data"]
+        self.assertEqual(data["activity_timeline"], timeline)
+        self.assertEqual(data["next_actions"], actions)
+
+        job = JobDescription.objects.get(pk=data["id"])
+        self.assertEqual(job.activity_timeline, timeline)
+        self.assertEqual(job.next_actions, actions)
+
+        detail_response = self.client.get(f"/jobs/job-descriptions/{job.pk}/")
+        self.assertEqual(detail_response.status_code, status.HTTP_200_OK)
+        detail = detail_response.data["data"]
+        self.assertEqual(detail["activity_timeline"], timeline)
+        self.assertEqual(detail["next_actions"], actions)
+
+    def test_create_defaults_workspace_note_arrays_to_empty_lists(self):
+        response = self.client.post(
+            "/jobs/job-descriptions/",
+            {
+                "lead": self.lead.pk,
+                "owner_id": self.user.pk,
+                "client_job_designation": "Empty Notes Role",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        data = response.data["data"]
+        self.assertEqual(data["activity_timeline"], [])
+        self.assertEqual(data["next_actions"], [])
+
+    def test_patch_updates_workspace_note_arrays(self):
+        job = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=200,
+            client_job_designation="Notes Role",
+            activity_timeline=["Old timeline"],
+            next_actions=["Old action"],
+        )
+
+        updated_timeline = ["16 Jul - Client feedback received"]
+        updated_actions = ["Submit 3 profiles by EOD"]
+        response = self.client.patch(
+            f"/jobs/job-descriptions/{job.pk}/",
+            {
+                "activity_timeline": updated_timeline,
+                "next_actions": updated_actions,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        data = response.data["data"]
+        self.assertEqual(data["activity_timeline"], updated_timeline)
+        self.assertEqual(data["next_actions"], updated_actions)
+        job.refresh_from_db()
+        self.assertEqual(job.activity_timeline, updated_timeline)
+        self.assertEqual(job.next_actions, updated_actions)
+
+    def test_patch_omitted_field_preserves_existing_workspace_notes(self):
+        job = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=201,
+            client_job_designation="Preserve Notes Role",
+            activity_timeline=["Keep me"],
+            next_actions=["Keep this too"],
+        )
+
+        response = self.client.patch(
+            f"/jobs/job-descriptions/{job.pk}/",
+            {"client_job_designation": "Renamed Role"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        job.refresh_from_db()
+        self.assertEqual(job.activity_timeline, ["Keep me"])
+        self.assertEqual(job.next_actions, ["Keep this too"])
+
+
 class JobReferLinkValidationUnitTests(TestCase):
     def test_normalize_bare_domain(self):
         self.assertEqual(

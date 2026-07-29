@@ -155,6 +155,16 @@ class JobDescription(BaseModel):
         blank=True,
         help_text="External URLs for this job posting (LinkedIn, company careers page, etc.).",
     )
+    activity_timeline = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Manual recruiter notes for the job workspace activity timeline (list of strings).",
+    )
+    next_actions = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Manual recruiter notes for job workspace next actions (list of strings).",
+    )
 
     class Meta:
         db_table       = "job_descriptions"

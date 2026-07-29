@@ -1,5 +1,6 @@
 import React from 'react';
 import { cn } from '@/lib/utils';
+import { TABLE_HEADER_BG_CLASS } from '@/shared/table/tableStyles';
 
 export function Table({ className, ...props }: React.HTMLAttributes<HTMLTableElement>) {
     return (
@@ -10,7 +11,7 @@ export function Table({ className, ...props }: React.HTMLAttributes<HTMLTableEle
 }
 
 export function TableHeader({ className, ...props }: React.HTMLAttributes<HTMLTableSectionElement>) {
-    return <thead className={cn("bg-gray-50", className)} {...props} />;
+    return <thead className={cn(TABLE_HEADER_BG_CLASS, className)} {...props} />;
 }
 
 export function TableBody({ className, ...props }: React.HTMLAttributes<HTMLTableSectionElement>) {

@@ -226,6 +226,16 @@ class JobDescriptionCreateUpdateSerializer(serializers.ModelSerializer):
         required=False,
         allow_empty=True,
     )
+    activity_timeline = serializers.ListField(
+        child=serializers.CharField(max_length=500, trim_whitespace=True),
+        required=False,
+        allow_empty=True,
+    )
+    next_actions = serializers.ListField(
+        child=serializers.CharField(max_length=500, trim_whitespace=True),
+        required=False,
+        allow_empty=True,
+    )
 
     class Meta:
         model = JobDescription
@@ -236,7 +246,7 @@ class JobDescriptionCreateUpdateSerializer(serializers.ModelSerializer):
             "experience_min", "experience_max",
             "job_location", "job_type", "status", "jd_description", "tags",
             "mandatory_skills", "optional_skills", "key_responsibilities",
-            "job_refer_links",
+            "job_refer_links", "activity_timeline", "next_actions",
         ]
 
     def __init__(self, *args, **kwargs):

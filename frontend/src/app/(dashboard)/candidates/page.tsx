@@ -26,8 +26,15 @@ import {
 import { TablePagination } from '@/components/ui/TablePagination';
 import { DEFAULT_TABLE_PAGE_SIZE, getPaginationRange } from '@/lib/paginationUtils';
 import { cn } from '@/lib/utils';
+import {
+    TABLE_ACTIONS_HEAD_CLASS,
+    TABLE_HEAD_CELL_CLASS,
+    TABLE_HEADER_BORDER_CLASS,
+    TABLE_HEADER_CLASS,
+} from '@/shared/table/tableStyles';
 import { AddCandidateModal } from './AddCandidateModal';
 import { DocumentOpenButton } from '@/modules/candidates/components/DocumentOpenButton';
+import { API_ROUTES } from '@/services/apiRoutes';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BulkImportModal } from '@/modules/candidates/bulk';
 import { useResumeUploadLimits } from '@/hooks/useResumeUploadLimits';
@@ -372,7 +379,6 @@ function CandidatesPageInner() {
     };
 
     const CP = 'px-4 py-3.5 whitespace-nowrap';
-    const TH = 'px-4 py-3 text-sm font-semibold text-blue-700 uppercase tracking-wide whitespace-nowrap';
 
     return (
         <div className="flex h-full min-h-0 max-h-full w-full flex-col overflow-hidden bg-[#F9FAFB]">
@@ -495,9 +501,9 @@ function CandidatesPageInner() {
                     {/* Table — fills remaining card height (same vertical band as contact panel) */}
                     <div className="min-h-0 min-w-0 flex-1 overflow-auto">
                         <table className="w-full text-sm text-left table-auto min-w-[2200px]">
-                            <thead className="sticky top-0 z-10 bg-gray-50/95 backdrop-blur-sm">
-                                <tr className="border-b border-gray-100">
-                                    <th className={`${TH} min-w-[44px] text-center`}>
+                            <thead className={TABLE_HEADER_CLASS}>
+                                <tr className={TABLE_HEADER_BORDER_CLASS}>
+                                    <th className={cn(TABLE_HEAD_CELL_CLASS, 'min-w-[44px] text-center')}>
                                         <input
                                             ref={selectAllCheckboxRef}
                                             type="checkbox"
@@ -509,31 +515,29 @@ function CandidatesPageInner() {
                                             title="Select visible candidates"
                                         />
                                     </th>
-                                    <th className={`${TH} min-w-[180px]`}>Full Name</th>
-                                    <th className={`${TH} min-w-[100px]`}>Status</th>
-                                    <th className={`${TH} min-w-[120px]`}>Job Applied For</th>
-                                    <th className={`${TH} min-w-[120px]`}>Industry Desig.</th>
-                                    <th className={`${TH} min-w-[100px]`}>Phone</th>
-                                    <th className={`${TH} min-w-[120px]`}>Current Title</th>
-                                    <th className={`${TH} min-w-[120px]`}>Current Desig.</th>
-                                    <th className={`${TH} min-w-[120px]`}>Company</th>
-                                    <th className={`${TH} min-w-[100px]`}>Location</th>
-                                    <th className={`${TH} min-w-[100px]`}>Pref. Location</th>
-                                    <th className={`${TH} min-w-[70px]`}>Source</th>
-                                    <th className={`${TH} min-w-[70px]`}>Yrs Exp</th>
-                                    <th className={`${TH} min-w-[100px]`}>Interviews</th>
-                                    <th className={`${TH} min-w-[100px]`}>Date Applied</th>
-                                    <th className={`${TH} min-w-[110px]`}>Skills</th>
-                                    <th className={`${TH} min-w-[90px]`}>Tags</th>
-                                    <th className={`${TH} min-w-[90px]`}>Notice</th>
-                                    <th className={`${TH} min-w-[80px]`}>Curr CTC</th>
-                                    <th className={`${TH} min-w-[80px]`}>Exp. CTC</th>
-                                    <th className={`${TH} min-w-[100px]`}>Exp. Joining</th>
-                                    <th className={`${TH} min-w-[56px] text-center`}>Resume</th>
-                                    <th className={`${TH} min-w-[56px] text-center`}>Offer</th>
-                                    <th
-                                        className={`${TH} text-right min-w-[140px] pr-3 sticky right-0 top-0 z-30 border-l border-gray-200 bg-gray-50/95 backdrop-blur-sm shadow-[-8px_0_18px_-8px_rgba(0,0,0,0.12)]`}
-                                    >
+                                    <th className={cn(TABLE_HEAD_CELL_CLASS, 'min-w-[180px]')}>Full Name</th>
+                                    <th className={cn(TABLE_HEAD_CELL_CLASS, 'min-w-[100px]')}>Status</th>
+                                    <th className={cn(TABLE_HEAD_CELL_CLASS, 'min-w-[120px]')}>Job Applied For</th>
+                                    <th className={cn(TABLE_HEAD_CELL_CLASS, 'min-w-[120px]')}>Industry Desig.</th>
+                                    <th className={cn(TABLE_HEAD_CELL_CLASS, 'min-w-[100px]')}>Phone</th>
+                                    <th className={cn(TABLE_HEAD_CELL_CLASS, 'min-w-[120px]')}>Current Title</th>
+                                    <th className={cn(TABLE_HEAD_CELL_CLASS, 'min-w-[120px]')}>Current Desig.</th>
+                                    <th className={cn(TABLE_HEAD_CELL_CLASS, 'min-w-[120px]')}>Company</th>
+                                    <th className={cn(TABLE_HEAD_CELL_CLASS, 'min-w-[100px]')}>Location</th>
+                                    <th className={cn(TABLE_HEAD_CELL_CLASS, 'min-w-[100px]')}>Pref. Location</th>
+                                    <th className={cn(TABLE_HEAD_CELL_CLASS, 'min-w-[70px]')}>Source</th>
+                                    <th className={cn(TABLE_HEAD_CELL_CLASS, 'min-w-[70px]')}>Yrs Exp</th>
+                                    <th className={cn(TABLE_HEAD_CELL_CLASS, 'min-w-[100px]')}>Interviews</th>
+                                    <th className={cn(TABLE_HEAD_CELL_CLASS, 'min-w-[100px]')}>Date Applied</th>
+                                    <th className={cn(TABLE_HEAD_CELL_CLASS, 'min-w-[110px]')}>Skills</th>
+                                    <th className={cn(TABLE_HEAD_CELL_CLASS, 'min-w-[90px]')}>Tags</th>
+                                    <th className={cn(TABLE_HEAD_CELL_CLASS, 'min-w-[90px]')}>Notice</th>
+                                    <th className={cn(TABLE_HEAD_CELL_CLASS, 'min-w-[80px]')}>Curr CTC</th>
+                                    <th className={cn(TABLE_HEAD_CELL_CLASS, 'min-w-[80px]')}>Exp. CTC</th>
+                                    <th className={cn(TABLE_HEAD_CELL_CLASS, 'min-w-[100px]')}>Exp. Joining</th>
+                                    <th className={cn(TABLE_HEAD_CELL_CLASS, 'min-w-[56px] text-center')}>Resume</th>
+                                    <th className={cn(TABLE_HEAD_CELL_CLASS, 'min-w-[56px] text-center')}>Offer</th>
+                                    <th className={cn(TABLE_ACTIONS_HEAD_CLASS, TABLE_HEAD_CELL_CLASS)}>
                                         Actions
                                     </th>
                                 </tr>
@@ -1081,7 +1085,15 @@ function CandidatesPageInner() {
                                                 </td>
                                                 {/* Resume */}
                                                 <td className={`${CP} text-center`} onClick={(e) => e.stopPropagation()}>
-                                                    <DocumentOpenButton href={candidate.resume} title="Open resume">
+                                                    <DocumentOpenButton
+                                                        href={candidate.resume}
+                                                        savedHref={candidate.resume}
+                                                        previewFetchHref={API_ROUTES.candidates.resumeFile(candidate.id)}
+                                                        resourceName="resume"
+                                                        title="View Resume"
+                                                        unavailableTitle="Resume unavailable"
+                                                        onUnavailable={(message) => toast.error(message)}
+                                                    >
                                                         <FileText className="h-4 w-4" aria-hidden />
                                                     </DocumentOpenButton>
                                                 </td>

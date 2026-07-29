@@ -64,6 +64,7 @@ from apps.email_sync.serializers import (
 )
 from apps.email_sync.config import EmailConfigurationError, EmailProviderFactory, email_not_configured_response
 from core.enums import DirectionChoice
+from core.file_stream import build_inline_file_response
 from core.pagination.cursor import clamp_limit
 from core.mixins import SuccessResponseEnvelopeMixin
 from core.serializers import UserMiniSerializer
@@ -495,6 +496,30 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
         return Response(
             {"success": True, "data": serializer.data, "count": len(serializer.data)},
             status=status.HTTP_200_OK,
+        )
+
+    @extend_schema(
+        tags=["Candidates"],
+        summary="Stream resume file (inline preview)",
+        description=(
+            "Authenticated inline stream for resume preview pipelines. "
+            "List/detail APIs return presigned URLs via build_private_file_url()."
+        ),
+        responses={200: {"content": {"application/octet-stream": {}}}},
+    )
+    @action(detail=True, methods=["get"], url_path="resume-file")
+    def resume_file(self, request, pk=None):
+        instance = self.get_object()
+        return build_inline_file_response(
+            instance.resume,
+            default_basename="resume",
+            empty_field_message="No resume file on this candidate.",
+            missing_storage_message="Resume file no longer exists in storage.",
+            log_context={
+                "resource": "candidate",
+                "resource_id": instance.pk,
+                "user_id": getattr(request.user, "pk", None),
+            },
         )
 
     @extend_schema(

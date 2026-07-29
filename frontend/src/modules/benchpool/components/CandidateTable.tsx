@@ -6,7 +6,7 @@ import type { BenchPoolCandidate } from '@/modules/benchpool/services/benchpoolS
 import { CandidateRow, type BenchPoolRowInlineEdit } from '@/modules/benchpool/components/CandidateRow';
 import { EmptyState } from '@/modules/benchpool/components/EmptyState';
 import { Table, TableBody, TableHead, TableHeader, TableRow } from '@/components/ui/Table';
-import { TABLE_ACTIONS_HEAD_CLASS, TABLE_HEAD_CELL_CLASS } from '@/shared/table/tableStyles';
+import { TABLE_ACTIONS_HEAD_CLASS, TABLE_HEAD_CELL_CLASS, TABLE_HEADER_BORDER_CLASS, TABLE_HEADER_CLASS } from '@/shared/table/tableStyles';
 import { cn } from '@/lib/utils';
 
 const COLUMNS = [
@@ -105,14 +105,13 @@ export const CandidateTable = memo(function CandidateTable({
 
     const tableContent = (
                 <Table className="min-w-max divide-y-0">
-                    <TableHeader className="sticky top-0 z-10 bg-gray-50/95 backdrop-blur-sm">
-                        <TableRow className="hover:bg-transparent">
+                    <TableHeader className={TABLE_HEADER_CLASS}>
+                        <TableRow className={cn(TABLE_HEADER_BORDER_CLASS, 'hover:bg-transparent')}>
                             {COLUMNS.map((col) => (
                                 <TableHead
                                     key={col.key}
                                     className={cn(
                                         TABLE_HEAD_CELL_CLASS,
-                                        'border-b border-gray-100',
                                         col.className,
                                     )}
                                 >

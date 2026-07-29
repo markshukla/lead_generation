@@ -5,6 +5,7 @@ import { leadsService, type LeadListItem } from '@/modules/leads/services/leadsS
 import { candidateService } from '@/modules/candidates/services/candidateService';
 import { jobsService } from '@/modules/jobs/services/jobsService';
 import { getApiError } from '@/lib/apiUtils';
+import { TABLE_HEADER_BG_CLASS, TABLE_HEADER_BORDER_CLASS } from '@/shared/table/tableStyles';
 
 type Lead = LeadListItem;
 
@@ -166,8 +167,8 @@ export function DashboardContent() {
                         </div>
                         <div className="overflow-x-auto">
                             <table className="min-w-full divide-y divide-gray-100 text-sm">
-                                <thead className="bg-gray-50">
-                                    <tr>
+                                <thead className={TABLE_HEADER_BG_CLASS}>
+                                    <tr className={TABLE_HEADER_BORDER_CLASS}>
                                         <th className="px-3 py-2 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wide">
                                             Client
                                         </th>

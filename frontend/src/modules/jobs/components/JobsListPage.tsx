@@ -51,6 +51,12 @@ import { useProfile } from '@/hooks/useProfile';
 import { buildFormErrorsFromApiError, getApiError } from '@/lib/apiUtils';
 import { TablePagination } from '@/components/ui/TablePagination';
 import { cn } from '@/lib/utils';
+import {
+    TABLE_ACTIONS_HEAD_CLASS,
+    TABLE_HEAD_CELL_CLASS,
+    TABLE_HEADER_BORDER_CLASS,
+    TABLE_HEADER_CLASS,
+} from '@/shared/table/tableStyles';
 import { toast } from 'sonner';
 import { useBulkNotesPreview } from '@/modules/notes/hooks/useBulkNotesPreview';
 import { useUploadLimits } from '@/hooks/useResumeUploadLimits';
@@ -62,9 +68,6 @@ import {
     resolveMediaUrl,
 } from '@/modules/candidates/utils/documentPreview';
 import type { JobsListPageConfig } from '@/modules/jobs/jobsListPageConfig';
-
-/** Table header cells — match Short Listed / candidates list header typography */
-const JOB_TH = 'px-4 py-3 text-sm font-semibold text-blue-700 uppercase tracking-wide whitespace-nowrap';
 
 const JOB_TYPE_OPTIONS = [
     { value: 'full_time', label: 'Full Time' },
@@ -2690,32 +2693,27 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
             <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
                 <div className="overflow-x-auto">
                     <table className="w-full min-w-[960px]">
-                        <thead className="sticky top-0 z-10 bg-gray-50/95 backdrop-blur-sm">
-                            <tr className="border-b border-gray-100">
-                                <th className="w-10 px-4 py-3" />
+                        <thead className={TABLE_HEADER_CLASS}>
+                            <tr className={TABLE_HEADER_BORDER_CLASS}>
+                                <th className="w-10 bg-violet-50 px-4 py-3" />
                                 {config.showShortlisted ? (
                                     // TODO(Job Benchpool): Implement shortlisted logic once backend APIs are available.
-                                    <th className={cn('text-left', JOB_TH)}>Short Listed</th>
+                                    <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Short Listed</th>
                                 ) : null}
-                                <th className={cn('text-left', JOB_TH)}>Company / Job Title</th>
-                                <th className={cn('text-left', JOB_TH)}>Notes</th>
-                                <th className={cn('text-center', JOB_TH)}>JD</th>
-                                <th className={cn('text-left', JOB_TH)}>Job Refer Links</th>
-                                <th className={cn('text-left', JOB_TH)}>Location</th>
-                                <th className={cn('text-left', JOB_TH)}>Salary min</th>
-                                <th className={cn('text-left', JOB_TH)}>Salary max</th>
-                                <th className={cn('text-left', JOB_TH)}>Years exp.</th>
-                                <th className={cn('text-left', JOB_TH)}>Type</th>
-                                <th className={cn('text-left', JOB_TH)}>Status</th>
-                                <th className={cn('text-left', JOB_TH)}>Date Posted</th>
-                                <th className={cn('text-left', JOB_TH)}>Job Owner</th>
-                                <th className={cn('text-left', JOB_TH)}>Applicants</th>
-                                <th
-                                    className={cn(
-                                        'sticky right-0 z-30 min-w-[148px] border-l border-gray-200 bg-gray-50 pr-4 text-right shadow-[-8px_0_18px_-8px_rgba(0,0,0,0.12)]',
-                                        JOB_TH,
-                                    )}
-                                >
+                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Company / Job Title</th>
+                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Notes</th>
+                                <th className={cn('text-center', TABLE_HEAD_CELL_CLASS)}>JD</th>
+                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Job Refer Links</th>
+                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Location</th>
+                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Salary min</th>
+                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Salary max</th>
+                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Years exp.</th>
+                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Type</th>
+                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Status</th>
+                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Date Posted</th>
+                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Job Owner</th>
+                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Applicants</th>
+                                <th className={cn(TABLE_ACTIONS_HEAD_CLASS, TABLE_HEAD_CELL_CLASS, 'min-w-[148px] pr-4')}>
                                     Actions
                                 </th>
                             </tr>

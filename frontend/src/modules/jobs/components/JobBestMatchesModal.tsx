@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { X, Loader2, ChevronDown, ChevronLeft, ChevronRight, Plus, Share2, Check, FileText, FileEdit, Info, UserMinus, BarChart2, Save, Trash2, Download, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react';
+import { X, Loader2, ChevronDown, ChevronLeft, ChevronRight, Plus, Share2, Check, FileText, FileEdit, Info, UserMinus, BarChart2, Save, Trash2, Download, ArrowUp, ArrowDown, ArrowUpDown, Building2, MapPin, UserRound, CalendarDays, ClipboardList, History, Mail, Pencil } from 'lucide-react';
 import {
     candidateService,
     type Candidate,
@@ -65,6 +65,12 @@ import {
 import { statusFiltersToParam } from '@/modules/candidates/utils/candidateListFilters';
 import { ColumnFilterPopover } from '@/shared/table';
 import {
+    TABLE_HEAD_CELL_COMPACT_CLASS,
+    TABLE_HEADER_BORDER_CLASS,
+    TABLE_HEADER_BG_CLASS,
+    TABLE_HEADER_CLASS,
+} from '@/shared/table/tableStyles';
+import {
     SHORTLIST_STATUS_COLUMN_FILTER_OPTIONS,
     shortlistStatusFilterChipLabel,
 } from '@/modules/jobs/constants/shortlistStatusColumnFilters';
@@ -124,6 +130,22 @@ function candidateNumericId(c: Candidate): number | null {
 function displayValue(value: unknown): string {
     if (value === null || value === undefined || value === '') return '—';
     return String(value);
+}
+
+function formatJobTitle(value: unknown): string {
+    const trimmed = String(value ?? '')
+        .replace(/,\s*$/, '')
+        .trim();
+    if (!trimmed) return 'Job';
+    return trimmed
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((word) => {
+            if (/^[A-Z0-9]{2,}$/.test(word)) return word;
+            const lower = word.toLowerCase();
+            return lower.charAt(0).toUpperCase() + lower.slice(1);
+        })
+        .join(' ');
 }
 
 function compactMoney(value: unknown): string {
@@ -220,8 +242,7 @@ const BEST_MATCH_COLUMNS = [
     { width: '4.25%' }, // actions
 ] as const;
 const BEST_MATCH_TABLE = 'w-full table-fixed border-collapse text-[13px] leading-normal';
-const BEST_MATCH_TH =
-    'px-0.5 py-2 text-center text-[10px] font-semibold uppercase tracking-wider text-blue-700 align-middle whitespace-nowrap';
+const BEST_MATCH_TH = TABLE_HEAD_CELL_COMPACT_CLASS;
 const BEST_MATCH_TH_COMPACT = cn(BEST_MATCH_TH, 'px-0');
 const BEST_MATCH_TH_NAME = cn(BEST_MATCH_TH, 'pl-9 pr-2 text-left');
 const BEST_MATCH_TD =
@@ -235,6 +256,12 @@ const BEST_MATCH_TD_NUMERIC = cn(BEST_MATCH_TD, 'px-2 text-center text-[13px] ta
 const BEST_MATCH_TD_TRUNC = cn(BEST_MATCH_TD, 'truncate whitespace-nowrap');
 const BEST_MATCH_TD_STATUS = cn(BEST_MATCH_TD, 'px-1.5');
 const BEST_MATCH_TD_ACTIONS = cn(BEST_MATCH_TD, 'px-2 text-center whitespace-nowrap');
+
+/** ~3 visible note lines at text-[15px] leading-relaxed with space-y-2 */
+const JOB_HEADER_NOTES_LIST_HEIGHT_CLASS = 'h-[90px]';
+const JOB_HEADER_NOTES_CARD_HEIGHT_CLASS = 'h-[204px]';
+const JOB_HEADER_NOTES_LIST_SCROLL_CLASS =
+    'overflow-y-auto overflow-x-hidden scroll-smooth break-words whitespace-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500/30';
 
 function BestMatchColGroup() {
     return (
@@ -899,6 +926,181 @@ function isScreeningRowDirty(
     return !screeningWorksheetsEqual(draftWorksheet, savedWorksheet);
 }
 
+function linesToDraftText(lines: readonly string[]): string {
+    return lines.join('\n');
+}
+
+function draftTextToLines(text: string): string[] {
+    return text
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+}
+
+function stripLeadingListBullet(line: string): string {
+    return line.trim().replace(/^[•·\-*]\s*/, '');
+}
+
+type JobHeaderEditableNotesCardProps = {
+    title: string;
+    icon: typeof ClipboardList;
+    lines: readonly string[];
+    emptyTitle: string;
+    emptyHint: string;
+    saving: boolean;
+    onSave: (lines: string[]) => Promise<void>;
+};
+
+function JobHeaderEditableNotesCard({
+    title,
+    icon: Icon,
+    lines,
+    emptyTitle,
+    emptyHint,
+    saving,
+    onSave,
+}: JobHeaderEditableNotesCardProps) {
+    const serverText = useMemo(() => linesToDraftText(lines), [lines]);
+    const [draft, setDraft] = useState(serverText);
+    const [isEditing, setIsEditing] = useState(false);
+    const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+    useEffect(() => {
+        if (!isEditing) {
+            setDraft(serverText);
+        }
+    }, [serverText, isEditing]);
+
+    useEffect(() => {
+        if (isEditing) {
+            textareaRef.current?.focus();
+        }
+    }, [isEditing]);
+
+    const isDirty = draft !== serverText;
+
+    const handleCancel = () => {
+        setDraft(serverText);
+        setIsEditing(false);
+    };
+
+    const handleSave = async () => {
+        try {
+            await onSave(draftTextToLines(draft));
+            setIsEditing(false);
+        } catch {
+            // Parent shows error toast; remain in edit mode.
+        }
+    };
+
+    return (
+        <div
+            className={cn(
+                'group relative flex w-[300px] shrink-0 flex-col overflow-hidden rounded-xl border bg-white p-4 shadow-sm transition-[border-color,box-shadow] duration-200',
+                JOB_HEADER_NOTES_CARD_HEIGHT_CLASS,
+                isEditing
+                    ? 'border-purple-200 shadow-md'
+                    : 'border-gray-200 hover:border-purple-200 hover:shadow-md',
+            )}
+            data-no-drag="true"
+        >
+            <div className={cn('-mx-4 -mt-4 mb-3 shrink-0 rounded-t-xl px-4 pb-2.5 pt-3', TABLE_HEADER_BG_CLASS, TABLE_HEADER_BORDER_CLASS)}>
+                <div className="flex h-6 shrink-0 items-center gap-3 pr-8">
+                    <Icon className="h-4 w-4 shrink-0 text-violet-600" aria-hidden />
+                    <h3 className="text-[17px] font-semibold tracking-tight text-slate-900">{title}</h3>
+                </div>
+            </div>
+
+            {!isEditing && (
+                <button
+                    type="button"
+                    data-no-drag="true"
+                    aria-label={`Edit ${title}`}
+                    onClick={() => setIsEditing(true)}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    className="absolute right-3 top-3 inline-flex h-7 w-7 items-center justify-center rounded-md text-gray-400 opacity-0 transition-opacity duration-200 hover:bg-purple-50 hover:text-purple-700 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500/30 group-hover:opacity-100"
+                >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden />
+                </button>
+            )}
+
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                <div
+                    className={cn(
+                        JOB_HEADER_NOTES_LIST_HEIGHT_CLASS,
+                        'min-h-0 shrink-0',
+                        JOB_HEADER_NOTES_LIST_SCROLL_CLASS,
+                    )}
+                    tabIndex={isEditing ? -1 : 0}
+                    role="region"
+                    aria-label={title}
+                >
+                    {isEditing ? (
+                        <textarea
+                            ref={textareaRef}
+                            value={draft}
+                            onChange={(event) => setDraft(event.target.value)}
+                            disabled={saving}
+                            aria-label={title}
+                            data-no-drag="true"
+                            onPointerDown={(event) => event.stopPropagation()}
+                            className="min-h-full w-full resize-none border-0 bg-transparent p-0 text-[15px] font-normal leading-relaxed text-gray-700 placeholder:text-gray-400 focus:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-60"
+                            placeholder="Enter one item per line…"
+                        />
+                    ) : lines.length > 0 ? (
+                        <ul className="space-y-2 text-[15px] font-normal leading-relaxed text-gray-700">
+                            {lines.map((line, index) => (
+                                <li key={`${index}-${line}`} className="flex min-w-0 gap-1.5">
+                                    <span className="shrink-0 select-none" aria-hidden="true">
+                                        •
+                                    </span>
+                                    <span className="min-w-0 flex-1 break-words whitespace-normal">
+                                        {stripLeadingListBullet(line)}
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
+                    ) : (
+                        <div className="space-y-1 text-[15px] leading-relaxed">
+                            <p className="font-medium text-gray-500">{emptyTitle}</p>
+                            <p className="text-sm text-gray-400">{emptyHint}</p>
+                        </div>
+                    )}
+                </div>
+
+                {isEditing && (
+                    <div className="mt-3 flex shrink-0 justify-end gap-1.5 transition-opacity duration-200">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 px-2.5 text-xs"
+                            disabled={saving}
+                            data-no-drag="true"
+                            onClick={handleCancel}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            type="button"
+                            size="sm"
+                            className="h-7 gap-1 px-2.5 text-xs"
+                            disabled={saving || !isDirty}
+                            data-no-drag="true"
+                            onClick={() => {
+                                void handleSave();
+                            }}
+                        >
+                            {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null}
+                            Save
+                        </Button>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
 export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: Props) {
     const [page, setPage] = useState(1);
     const candidateFilters = useCandidateListFilters(page, setPage);
@@ -971,6 +1173,9 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     const [coordinatorOptions, setCoordinatorOptions] = useState<JobOwner[]>([]);
     const [coordinatorsLoading, setCoordinatorsLoading] = useState(false);
     const [statusFilters, setStatusFilters] = useState<string[]>([]);
+    const [savingWorkspaceField, setSavingWorkspaceField] = useState<
+        'activity_timeline' | 'next_actions' | null
+    >(null);
 
     const jobIdNum = job?.id != null ? Number(job.id) : 0;
     const jobDetailQuery = useQuery({
@@ -979,6 +1184,31 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         queryFn: () => jobsService.getJob(jobIdNum),
         staleTime: 30_000,
     });
+
+    const saveWorkspaceNotes = useCallback(
+        async (field: 'activity_timeline' | 'next_actions', items: string[]) => {
+            if (!Number.isFinite(jobIdNum) || jobIdNum <= 0) {
+                return;
+            }
+            setSavingWorkspaceField(field);
+            try {
+                const updated = await jobsService.updateJob(jobIdNum, { [field]: items });
+                queryClient.setQueryData(['jobs', 'detail', jobIdNum], updated);
+                toast.success(
+                    field === 'activity_timeline'
+                        ? 'Activity timeline saved.'
+                        : 'Next actions saved.',
+                );
+            } catch (err) {
+                toast.error(getApiError(err) || 'Failed to save workspace notes.');
+                throw err;
+            } finally {
+                setSavingWorkspaceField(null);
+            }
+        },
+        [jobIdNum, queryClient],
+    );
+
     const ordering = sort ? `${sort.direction === 'desc' ? '-' : ''}${sort.key}` : undefined;
     const handleStatusFiltersChange = useCallback(
         (values: string[]) => {
@@ -1928,9 +2158,11 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     if (!open || !job) return null;
 
     const displayJob = jobDetailQuery.data ?? job;
-    const title = (displayJob.client_job_designation ?? displayJob.industry_designation ?? 'Job')
-        .replace(/,\s*$/, '')
-        .trim();
+    const activityTimelineLines = displayJob.activity_timeline ?? [];
+    const nextActionLines = displayJob.next_actions ?? [];
+    const title = formatJobTitle(
+        displayJob.client_job_designation ?? displayJob.industry_designation ?? 'Job',
+    );
     const jobOwnerDisplay = getJobOwnerDisplayFromJob(displayJob);
     const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
     const showingFrom = totalCount === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
@@ -2028,65 +2260,154 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                 aria-labelledby="best-matches-title"
             >
                 <div
-                    className={`flex shrink-0 touch-none select-none items-center justify-between gap-3 border-b border-gray-100 px-3 py-2 sm:px-4 ${
+                    className={`shrink-0 touch-none select-none border-b border-gray-100 px-3 py-3 sm:px-4 sm:py-4 ${
                         isDragging ? 'cursor-grabbing' : 'cursor-grab'
                     }`}
                     onPointerDown={handleHeaderPointerDown}
                 >
-                    <div className="min-w-0 flex-1">
-                        <h2 id="best-matches-title" className="text-base font-semibold text-gray-900">
-                            Short Listed
-                        </h2>
-                        <div className="mt-0.5 space-y-0.5 text-xs text-gray-600">
-                            <div className="flex flex-wrap items-center gap-2">
-                                <p className="font-medium text-gray-800">
-                                    {displayJob.lead?.company_name?.trim() || 'Company'} - {title}
-                                </p>
-                                {displayJob.jd_description && (
-                                    <span data-no-drag="true">
-                                        <DocumentOpenButton
-                                            href={displayJob.jd_description}
-                                            savedHref={displayJob.jd_description}
-                                            previewFetchHref={API_ROUTES.jobs.jdFile(displayJob.id)}
-                                            prepareDownloadInPreviewTab
-                                            title="Open job description"
-                                            resourceName="job description"
-                                            unavailableTitle="Job description unavailable"
-                                            onUnavailable={(message) => toast.error(message)}
-                                            className="h-6 gap-1 rounded-md border border-purple-200 bg-purple-50 px-2 text-[11px] font-semibold text-purple-700 hover:bg-purple-100"
-                                        >
-                                            <FileText className="h-3.5 w-3.5" aria-hidden />
-                                            <span>View JD</span>
-                                        </DocumentOpenButton>
-                                    </span>
-                                )}
-                            </div>
-                            <p>
-                                Job owner -{' '}
-                                <span className="font-medium text-gray-800">
-                                    {jobOwnerDisplay.isUnassigned
-                                        ? 'Unassigned'
-                                        : jobOwnerDisplay.nameLabel}
+                    <div className="relative flex flex-col lg:pr-[9rem]">
+                        <div className="absolute right-0 top-0 z-10 hidden items-center gap-2 lg:flex">
+                            {displayJob.jd_description && (
+                                <span data-no-drag="true">
+                                    <DocumentOpenButton
+                                        href={displayJob.jd_description}
+                                        savedHref={displayJob.jd_description}
+                                        previewFetchHref={API_ROUTES.jobs.jdFile(displayJob.id)}
+                                        prepareDownloadInPreviewTab
+                                        title="Open job description"
+                                        resourceName="job description"
+                                        unavailableTitle="Job description unavailable"
+                                        onUnavailable={(message) => toast.error(message)}
+                                        className="h-6 gap-1 rounded-md border border-purple-200 bg-purple-50 px-2 text-[11px] font-semibold text-purple-700 hover:bg-purple-100"
+                                    >
+                                        <FileText className="h-3.5 w-3.5" aria-hidden />
+                                        <span>View JD</span>
+                                    </DocumentOpenButton>
                                 </span>
-                            </p>
-                            <p>
-                                Email -{' '}
-                                <span className="font-medium text-gray-800">
-                                    {jobOwnerDisplay.email ?? '—'}
-                                </span>
-                            </p>
+                            )}
+                            <button
+                                type="button"
+                                data-no-drag="true"
+                                onClick={onClose}
+                                className="rounded-xl border border-gray-200 bg-white p-2.5 text-gray-400 shadow-sm transition-colors hover:bg-gray-50 hover:text-gray-700"
+                                aria-label="Close"
+                            >
+                                <X className="h-5 w-5" />
+                            </button>
                         </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-0.5">
-                        <button
-                            type="button"
-                            data-no-drag="true"
-                            onClick={onClose}
-                            className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
-                            aria-label="Close"
-                        >
-                            <X className="h-5 w-5" />
-                        </button>
+
+                        <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[auto_auto] lg:items-start lg:gap-x-4 lg:gap-y-1.5">
+                            <div className="flex items-start justify-between gap-4 lg:col-start-1 lg:row-start-1">
+                                <p className="min-w-0 text-xs font-bold uppercase tracking-[0.16em] text-purple-700">
+                                    Short Listed Candidates
+                                </p>
+                                <div className="flex shrink-0 items-center gap-2 lg:hidden">
+                                    {displayJob.jd_description && (
+                                        <span data-no-drag="true">
+                                            <DocumentOpenButton
+                                                href={displayJob.jd_description}
+                                                savedHref={displayJob.jd_description}
+                                                previewFetchHref={API_ROUTES.jobs.jdFile(displayJob.id)}
+                                                prepareDownloadInPreviewTab
+                                                title="Open job description"
+                                                resourceName="job description"
+                                                unavailableTitle="Job description unavailable"
+                                                onUnavailable={(message) => toast.error(message)}
+                                                className="h-6 gap-1 rounded-md border border-purple-200 bg-purple-50 px-2 text-[11px] font-semibold text-purple-700 hover:bg-purple-100"
+                                            >
+                                                <FileText className="h-3.5 w-3.5" aria-hidden />
+                                                <span>View JD</span>
+                                            </DocumentOpenButton>
+                                        </span>
+                                    )}
+                                    <button
+                                        type="button"
+                                        data-no-drag="true"
+                                        onClick={onClose}
+                                        className="rounded-xl border border-gray-200 bg-white p-2.5 text-gray-400 shadow-sm transition-colors hover:bg-gray-50 hover:text-gray-700"
+                                        aria-label="Close"
+                                    >
+                                        <X className="h-5 w-5" />
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div className="min-w-0 lg:col-start-1 lg:row-start-2">
+                                <div className="mt-1.5 lg:mt-0">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <h2 id="best-matches-title" className="min-w-0 text-[26px] font-semibold leading-tight text-gray-900">
+                                            {title}
+                                        </h2>
+                                        <span className="inline-flex items-center rounded-full bg-purple-50 px-2.5 py-1 text-[11px] font-semibold capitalize text-purple-700 ring-1 ring-inset ring-purple-100">
+                                            {(displayJob.status ?? 'open').replace(/_/g, ' ')}
+                                        </span>
+                                    </div>
+                                    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-gray-500">
+                                        <span className="inline-flex items-center gap-1.5">
+                                            <Building2 className="h-3.5 w-3.5 text-gray-400" aria-hidden />
+                                            <span className="font-medium text-gray-700">
+                                                {displayJob.lead?.company_name?.trim() || 'Company'}
+                                            </span>
+                                        </span>
+                                        <span className="inline-flex items-center gap-1.5">
+                                            <MapPin className="h-3.5 w-3.5 text-gray-400" aria-hidden />
+                                            <span>{displayValue(displayJob.job_location)}</span>
+                                        </span>
+                                        <span className="inline-flex items-center gap-1.5">
+                                            <CalendarDays className="h-3.5 w-3.5 text-gray-400" aria-hidden />
+                                            <span>Posted on {formatDate(displayJob.created_at)}</span>
+                                        </span>
+                                    </div>
+                                    <div className="mt-3 flex flex-wrap gap-x-6 gap-y-3">
+                                        <div className="inline-flex min-w-[140px] items-start gap-2">
+                                            <UserRound className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden />
+                                            <div className="min-w-0">
+                                                <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+                                                    Recruiter
+                                                </p>
+                                                <p className="mt-0.5 text-sm font-semibold text-gray-900">
+                                                    {jobOwnerDisplay.isUnassigned
+                                                        ? 'Unassigned'
+                                                        : jobOwnerDisplay.nameLabel}
+                                                </p>
+                                            </div>
+                                        </div>
+                                        <div className="inline-flex min-w-[180px] items-start gap-2">
+                                            <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden />
+                                            <div className="min-w-0">
+                                                <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+                                                    Email
+                                                </p>
+                                                <p className="mt-0.5 break-all text-sm font-medium text-gray-700">
+                                                    {jobOwnerDisplay.email ?? '—'}
+                                                </p>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="flex shrink-0 flex-col gap-6 sm:flex-row sm:items-stretch lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:self-start">
+                                <JobHeaderEditableNotesCard
+                                    title="Activity Timeline"
+                                    icon={History}
+                                    lines={activityTimelineLines}
+                                    emptyTitle="No activity yet."
+                                    emptyHint="Click Edit to add notes."
+                                    saving={savingWorkspaceField === 'activity_timeline'}
+                                    onSave={(items) => saveWorkspaceNotes('activity_timeline', items)}
+                                />
+                                <JobHeaderEditableNotesCard
+                                    title="Next Actions"
+                                    icon={ClipboardList}
+                                    lines={nextActionLines}
+                                    emptyTitle="No actions yet."
+                                    emptyHint="Click Edit to add notes."
+                                    saving={savingWorkspaceField === 'next_actions'}
+                                    onSave={(items) => saveWorkspaceNotes('next_actions', items)}
+                                />
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -2291,8 +2612,8 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                         <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-0.5 pb-2">
                         <table className={BEST_MATCH_TABLE}>
                             <BestMatchColGroup />
-                            <thead className="sticky top-0 z-20 bg-white shadow-[0_1px_0_0_rgb(243,244,246)]">
-                                <tr className="h-12 border-b border-gray-100">
+                            <thead className={cn(TABLE_HEADER_CLASS, 'z-20')}>
+                                <tr className={cn('h-12', TABLE_HEADER_BORDER_CLASS)}>
                                     <th className={cn(BEST_MATCH_TH_COMPACT, 'text-center')}>
                                         <span className="sr-only">Expand</span>
                                     </th>
@@ -2806,7 +3127,19 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                 />
                                             </td>
                                             <td className={cn(BEST_MATCH_TD, 'text-center group-hover:bg-purple-50')} onClick={(e) => e.stopPropagation()}>
-                                                <DocumentOpenButton href={c.resume} title="Open resume">
+                                                <DocumentOpenButton
+                                                    href={c.resume}
+                                                    savedHref={c.resume}
+                                                    previewFetchHref={
+                                                        c.id != null
+                                                            ? API_ROUTES.candidates.resumeFile(c.id)
+                                                            : undefined
+                                                    }
+                                                    resourceName="resume"
+                                                    title="View Resume"
+                                                    unavailableTitle="Resume unavailable"
+                                                    onUnavailable={(message) => toast.error(message)}
+                                                >
                                                     <FileText className="h-4 w-4" aria-hidden />
                                                 </DocumentOpenButton>
                                             </td>

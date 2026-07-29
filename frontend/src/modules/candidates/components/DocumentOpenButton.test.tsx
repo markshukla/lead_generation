@@ -1,9 +1,10 @@
 import { DocumentFetchError } from '@/lib/apiUtils';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 
-const { openDocumentInNewTab, openSavedDocumentInNewTab } = vi.hoisted(() => ({
+const { openDocumentInNewTab, openSavedDocumentInNewTab, openDocumentPreviewPlaceholder } = vi.hoisted(() => ({
     openDocumentInNewTab: vi.fn(),
     openSavedDocumentInNewTab: vi.fn(),
+    openDocumentPreviewPlaceholder: vi.fn(),
 }));
 
 vi.mock('@/modules/candidates/utils/documentPreview', async (importOriginal) => {
@@ -12,7 +13,9 @@ vi.mock('@/modules/candidates/utils/documentPreview', async (importOriginal) => 
         ...actual,
         openDocumentInNewTab,
         openSavedDocumentInNewTab,
+        openDocumentPreviewPlaceholder,
         isApiHostedDocumentUrl: (url: string) => url.includes('/api/'),
+        documentPreviewRequiresAsyncFetch: () => true,
     };
 });
 
@@ -39,13 +42,20 @@ describe('DocumentOpenButton JD integration', () => {
         openDocumentInNewTab.mockReset();
         openDocumentInNewTab.mockResolvedValue(undefined);
         openSavedDocumentInNewTab.mockReset();
+        openSavedDocumentInNewTab.mockResolvedValue(undefined);
+        openDocumentPreviewPlaceholder.mockReset();
+        openDocumentPreviewPlaceholder.mockReturnValue({
+            closed: false,
+            close: vi.fn(),
+            location: { replace: vi.fn() },
+        } as unknown as Window);
     });
 
     afterEach(() => {
         cleanup();
     });
 
-    it('uses authenticated jd-file endpoint for preview fetch when previewFetchHref is set', () => {
+    it('uses authenticated jd-file endpoint for preview fetch when previewFetchHref is set', async () => {
         const presigned =
             'https://techbeamleadgeneration.s3.amazonaws.com/jd_descriptions/pasted-job-description.txt?X-Amz-Expires=3600';
 
@@ -61,17 +71,19 @@ describe('DocumentOpenButton JD integration', () => {
         );
 
         fireEvent.click(screen.getByTitle('Open job description'));
-
-        expect(openDocumentInNewTab).toHaveBeenCalledWith({
-            file: null,
-            savedHref: presigned,
-            savedAbsoluteUrl: 'https://app.example.com/api/jobs/job-descriptions/99/jd-file/',
-            prepareDownloadInPreviewTab: false,
+        await vi.waitFor(() => {
+            expect(openDocumentInNewTab).toHaveBeenCalledWith({
+                file: null,
+                savedHref: presigned,
+                savedAbsoluteUrl: 'https://app.example.com/api/jobs/job-descriptions/99/jd-file/',
+                prepareDownloadInPreviewTab: false,
+                previewWindow: expect.any(Object),
+            });
         });
         expect(openSavedDocumentInNewTab).not.toHaveBeenCalled();
     });
 
-    it('forwards JD-only preview download preparation when requested', () => {
+    it('forwards JD-only preview download preparation when requested', async () => {
         const presigned =
             'https://techbeamleadgeneration.s3.amazonaws.com/jd_descriptions/pasted-job-description.txt?X-Amz-Expires=3600';
 
@@ -88,12 +100,14 @@ describe('DocumentOpenButton JD integration', () => {
         );
 
         fireEvent.click(screen.getByTitle('Open job description'));
-
-        expect(openDocumentInNewTab).toHaveBeenCalledWith({
-            file: null,
-            savedHref: presigned,
-            savedAbsoluteUrl: 'https://app.example.com/api/jobs/job-descriptions/99/jd-file/',
-            prepareDownloadInPreviewTab: true,
+        await vi.waitFor(() => {
+            expect(openDocumentInNewTab).toHaveBeenCalledWith({
+                file: null,
+                savedHref: presigned,
+                savedAbsoluteUrl: 'https://app.example.com/api/jobs/job-descriptions/99/jd-file/',
+                prepareDownloadInPreviewTab: true,
+                previewWindow: expect.any(Object),
+            });
         });
     });
 

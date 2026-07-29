@@ -147,12 +147,17 @@ function CandidateNotesPanelInner({
                 const created = await createNote(trimmed);
                 setSelectedNoteId(created.id);
                 setNotesText(created.note);
-            } else if (notesMode === 'edit' && selectedNote) {
+                markSaved();
+            } else if (notesMode === 'edit') {
+                if (!selectedNote) {
+                    setNotesError('Could not determine which note to update. Select a note and try again.');
+                    return;
+                }
                 const updated = await updateNote({ noteId: selectedNote.id, note: trimmed });
                 setSelectedNoteId(updated.id);
                 setNotesText(updated.note);
+                markSaved();
             }
-            markSaved();
         } catch (err: unknown) {
             const data = (err as { response?: { data?: unknown } })?.response?.data;
             const fields = extractValidationFieldErrors(data);
@@ -171,6 +176,7 @@ function CandidateNotesPanelInner({
 
     const startEditSelectedNote = useCallback(() => {
         if (!selectedNote || notesMode !== 'view') return;
+        setSelectedNoteId(selectedNote.id);
         setNotesMode('edit');
         setNotesText(selectedNote.note);
         setNotesError(null);

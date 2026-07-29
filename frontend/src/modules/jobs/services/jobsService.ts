@@ -46,6 +46,8 @@ export interface Job {
     optional_skills?: string[];
     key_responsibilities?: string[];
     job_refer_links?: string[];
+    activity_timeline?: string[];
+    next_actions?: string[];
     is_archived?: boolean;
     archived_at?: string | null;
     archived_by?: JobArchivedBy | null;
@@ -301,4 +303,6 @@ export interface CreateJobPayload {
     optional_skills?: string[];
     key_responsibilities?: string[];
     job_refer_links?: string[];
+    activity_timeline?: string[];
+    next_actions?: string[];
 }

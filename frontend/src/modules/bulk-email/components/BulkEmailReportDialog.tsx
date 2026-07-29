@@ -4,7 +4,9 @@ import { useCallback, useMemo, useState } from 'react';
 import { Copy, Download, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { ModalBackdrop } from '@/components/ui/ModalBackdrop';
+import { cn } from '@/lib/utils';
 import type { BulkEmailBatchDetail, BulkEmailRecipientResult } from '@/modules/bulk-email/services/bulkEmailService';
+import { TABLE_HEADER_BG_CLASS, TABLE_HEADER_BORDER_CLASS } from '@/shared/table/tableStyles';
 
 type Props = {
     open: boolean;
@@ -181,8 +183,8 @@ export function BulkEmailReportDialog({
                         </div>
                     ) : null}
                     <table className="w-full min-w-[960px] border-collapse text-left text-sm">
-                        <thead>
-                            <tr className="border-b border-gray-200 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                        <thead className={TABLE_HEADER_BG_CLASS}>
+                            <tr className={cn(TABLE_HEADER_BORDER_CLASS, 'text-xs font-semibold uppercase tracking-wide text-gray-500')}>
                                 <th className="px-3 py-2">Candidate Name</th>
                                 <th className="px-3 py-2">Email</th>
                                 <th className="px-3 py-2">Coordinator Used</th>

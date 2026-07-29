@@ -39,6 +39,8 @@ export const API_ROUTES = {
         /** POST JSON: { candidate_ids: number[] } — complete resume bulk upload (draft → completed). */
         resumeBulkUpload: '/candidates/candidates/resume-bulk-upload/',
         resumeDownload: '/candidates/candidates/resumes/download/',
+        /** GET — stream resume with Content-Disposition: inline (authenticated preview pipeline). */
+        resumeFile: (id: string | number) => `/candidates/candidates/${id}/resume-file/`,
         emails: (id: string | number) => `/candidates/candidates/${id}/emails/`,
         emailThreads: (id: string | number) => `/candidates/candidates/${id}/email-threads/`,
         sendEmail: (id: string | number) => `/candidates/candidates/${id}/send-email/`,

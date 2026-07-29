@@ -4,6 +4,7 @@ import { Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import type { Job } from '@/modules/jobs/services/jobsService';
 import { cn } from '@/lib/utils';
+import { TABLE_HEADER_BG_CLASS, TABLE_HEADER_BORDER_CLASS } from '@/shared/table/tableStyles';
 
 type Props = {
     open: boolean;
@@ -78,8 +79,8 @@ export function RelatedJobOpeningsModal({
 
                 <div className="overflow-auto flex-1 px-6 py-4">
                     <table className="w-full min-w-[640px] text-sm">
-                        <thead>
-                            <tr className="border-b border-gray-100 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">
+                        <thead className={TABLE_HEADER_BG_CLASS}>
+                            <tr className={cn(TABLE_HEADER_BORDER_CLASS, 'text-left text-xs font-semibold uppercase tracking-wide text-gray-500')}>
                                 <th className="pb-2 pr-3">Short Listed</th>
                                 <th className="pb-2 pr-3">Job ID</th>
                                 <th className="pb-2 pr-3">Location</th>

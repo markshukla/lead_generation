@@ -34,9 +34,11 @@ import { buildFormErrorsFromApiError, getApiError } from '@/lib/apiUtils';
 import { TablePagination } from '@/components/ui/TablePagination';
 import { DEFAULT_TABLE_PAGE_SIZE } from '@/lib/paginationUtils';
 import { cn } from '@/lib/utils';
-
-/** Table header cells — match candidates list */
-const LEAD_TH = 'px-4 py-3 text-sm font-semibold text-blue-700 uppercase tracking-wide whitespace-nowrap';
+import {
+    TABLE_HEAD_CELL_CLASS,
+    TABLE_HEADER_BORDER_CLASS,
+    TABLE_HEADER_CLASS,
+} from '@/shared/table/tableStyles';
 
 type Lead = LeadListItem & { email: string; status: string };
 type InlineDebugSnapshot = {
@@ -632,14 +634,14 @@ function LeadsPageInner() {
 
                     <div className="overflow-x-auto">
                         <Table>
-                            <TableHeader className="sticky top-0 z-10 bg-gray-50/95 backdrop-blur-sm">
-                                <TableRow className="border-b border-gray-100 hover:bg-transparent">
-                                    <TableHead className={cn(LEAD_TH, 'text-left')}>Client</TableHead>
-                                    <TableHead className={cn(LEAD_TH, 'text-left')}>Company</TableHead>
-                                    <TableHead className={cn(LEAD_TH, 'text-left')}>Status</TableHead>
-                                    <TableHead className={cn(LEAD_TH, 'text-left')}>Source</TableHead>
-                                    <TableHead className={cn(LEAD_TH, 'text-left')}>Created</TableHead>
-                                    <TableHead className={cn(LEAD_TH, 'text-right min-w-[140px] pr-3')}>Actions</TableHead>
+                            <TableHeader className={TABLE_HEADER_CLASS}>
+                                <TableRow className={cn(TABLE_HEADER_BORDER_CLASS, 'hover:bg-transparent')}>
+                                    <TableHead className={cn(TABLE_HEAD_CELL_CLASS, 'text-left')}>Client</TableHead>
+                                    <TableHead className={cn(TABLE_HEAD_CELL_CLASS, 'text-left')}>Company</TableHead>
+                                    <TableHead className={cn(TABLE_HEAD_CELL_CLASS, 'text-left')}>Status</TableHead>
+                                    <TableHead className={cn(TABLE_HEAD_CELL_CLASS, 'text-left')}>Source</TableHead>
+                                    <TableHead className={cn(TABLE_HEAD_CELL_CLASS, 'text-left')}>Created</TableHead>
+                                    <TableHead className={cn(TABLE_HEAD_CELL_CLASS, 'text-right min-w-[140px] pr-3')}>Actions</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
