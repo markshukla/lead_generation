@@ -1,0 +1,149 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches:
+      - main
+      - fullstack-dev
+  pull_request:
+    branches:
+      - main
+      - fullstack-dev
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+
+jobs:
+  # 1. Secret Scanning (GitLeaks)
+  gitleaks:
+    name: GitLeaks Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # GitLeaks needs full history for commits scan
+
+      - name: Run GitLeaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # 2. Static Analysis & Code Quality (SonarCloud)
+  sonarcloud:
+    name: SonarCloud Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Sonar needs full history for git blame analysis
+
+      - name: SonarCloud Scan
+        uses: SonarSource/sonarcloud-github-action@master
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+  # 3. Backend validation (Django)
+  backend-ci:
+    name: Backend CI
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_DB: lead_generation
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: "backend/requirements/*.txt"
+
+      - name: Create local .env from example
+        run: |
+          cp backend/.env.example backend/.env
+          # Override database settings to point to postgres container
+          echo "DATABASE_URL=postgres://postgres:password@localhost:5432/lead_generation" >> backend/.env
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements/dev.txt
+
+      - name: Lint with Ruff
+        run: |
+          pip install ruff
+          ruff check backend
+          ruff format --check backend
+
+      - name: Django System Checks
+        run: |
+          cd backend
+          python manage.py check
+          python manage.py makemigrations --check --dry-run
+
+      - name: Run Pytest
+        env:
+          DATABASE_URL: postgres://postgres:password@localhost:5432/lead_generation
+          SECRET_KEY: test-secret-key-for-ci
+        run: |
+          cd backend
+          pytest --cov=. --cov-report=xml
+
+  # 4. Frontend validation (Next.js)
+  frontend-ci:
+    name: Frontend CI
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: "frontend/package-lock.json"
+
+      - name: Create local .env from example
+        run: cp frontend/.env.example frontend/.env.local
+
+      - name: Install dependencies
+        run: |
+          cd frontend
+          npm ci
+
+      - name: Run ESlint
+        run: |
+          cd frontend
+          npm run lint
+
+      - name: Run Unit Tests
+        run: |
+          cd frontend
+          npm run test
+
+      - name: Build Next.js app
+        run: |
+          cd frontend
+          npm run build
