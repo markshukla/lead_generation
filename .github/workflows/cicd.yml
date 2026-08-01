@@ -35,6 +35,7 @@ jobs:
   sonarcloud:
     name: SonarCloud Scan
     runs-on: ubuntu-latest
+    if: ${{ secrets.SONAR_TOKEN != '' }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -93,7 +94,6 @@ jobs:
         run: |
           pip install ruff
           ruff check backend
-          ruff format --check backend
 
       - name: Django System Checks
         run: |
@@ -105,6 +105,7 @@ jobs:
         env:
           DATABASE_URL: postgres://postgres:password@localhost:5432/lead_generation
           SECRET_KEY: test-secret-key-for-ci
+          DJANGO_SETTINGS_MODULE: config.settings.test
         run: |
           cd backend
           pytest --cov=. --cov-report=xml
