@@ -12,7 +12,7 @@ from apps.email_sync.models import BulkEmailBatch, BulkEmailRecipient, EmailLog
 from apps.email_sync.services.bulk_email_batch_processor import BulkEmailBatchProcessor
 from apps.email_sync.services.bulk_email_batch_service import BulkEmailBatchService
 from apps.email_sync.services.outlook_mail_sender import OutlookMailSender
-from apps.email_sync.throttles import BulkEmailSendThrottle
+from core.throttles import BulkEmailSendThrottle
 from apps.jobs.models import JobDescription
 from apps.leads.models import Lead
 from core.enums import DirectionChoice, EmailProviderChoice

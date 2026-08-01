@@ -173,6 +173,8 @@ REST_FRAMEWORK = {
         "anon": "30/minute",
         "user": "120/minute",
         "auth": "5/minute",
+        "bulk_email_send": "12/minute",
+        "bulk_email_preview": "60/minute",
     },
     "EXCEPTION_HANDLER": "core.exception_handler.custom_exception_handler",
 }

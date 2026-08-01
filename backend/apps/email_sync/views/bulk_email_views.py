@@ -51,7 +51,7 @@ from apps.email_sync.services.bulk_email_address_list_service import (
     get_max_bcc_recipients,
     get_max_cc_recipients,
 )
-from apps.email_sync.throttles import BulkEmailPreviewThrottle, BulkEmailSendThrottle
+from core.throttles import BulkEmailPreviewThrottle, BulkEmailSendThrottle
 from apps.jobs import selectors as job_selectors
 from apps.candidates import selectors as candidate_selectors
 from apps.candidates.models import Candidate
