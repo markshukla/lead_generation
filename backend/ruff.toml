@@ -1,0 +1,26 @@
+# Ruff configuration for Django backend
+
+# Exclude auto-generated migrations and environment folders
+exclude = [
+    "**/migrations/*",
+    ".venv",
+    "venv",
+    "build",
+    "dist",
+    "manage.py"
+]
+
+# Set line length to match project conventions
+line-length = 120
+
+[lint]
+# Select rules (Pyflakes and other basic syntax/bug detection rules)
+select = ["F", "E9", "F63", "F7", "F82"]
+
+# Ignore stylistic or pre-existing code pattern warnings to prevent CI failures on legacy code:
+# - F401: Unused imports
+# - F403: Star imports (from base import *)
+# - F841: Unused local variables
+# - F541: Extraneous f-string prefixes
+# - F405: Names defined from star imports
+ignore = ["F401", "F403", "F841", "F541", "F405"]
