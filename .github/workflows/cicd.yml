@@ -31,22 +31,25 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  # TODO: Re-enable SonarCloud after SONAR_TOKEN is configured in GitHub Secrets.
+  #       GitHub → Settings → Secrets and variables → Actions → New repository secret
+  #       Name: SONAR_TOKEN  |  Value: token from https://sonarcloud.io/account/security
+  #
   # 2. Static Analysis & Code Quality (SonarCloud)
-  sonarcloud:
-    name: SonarCloud Scan
-    runs-on: ubuntu-latest
-    if: ${{ secrets.SONAR_TOKEN != '' }}
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0 # Sonar needs full history for git blame analysis
-
-      - name: SonarCloud Scan
-        uses: SonarSource/sonarcloud-github-action@master
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+  # sonarcloud:
+  #   name: SonarCloud Scan
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - name: Checkout Code
+  #       uses: actions/checkout@v4
+  #       with:
+  #         fetch-depth: 0 # Sonar needs full history for git blame analysis
+  #
+  #     - name: SonarCloud Scan
+  #       uses: SonarSource/sonarcloud-github-action@master
+  #       env:
+  #         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  #         SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
   # 3. Backend validation (Django)
   backend-ci:
