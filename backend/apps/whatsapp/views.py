@@ -1,32 +1,59 @@
 import hmac
 import hashlib
 import logging
+import os
+import tempfile
+import uuid
 
+import requests
 from django.conf import settings
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from django.http import HttpResponse
 from rest_framework import mixins, permissions, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from .meta_helpers import (
+    broadcast_chat_message,
+    build_template_header_component,
+    build_template_preview_content,
+    parse_json_form_field,
+    resolve_mime_type,
+    upload_bytes_to_meta,
+)
 from .models import WhatsAppContact, WhatsAppMessage, WhatsAppTemplate
-from .serializers import WhatsAppContactSerializer, WhatsAppMessageSerializer
-from .tasks import process_whatsapp_webhook, send_whatsapp_template
+from .serializers import WhatsAppContactSerializer, WhatsAppMessageSerializer, WhatsAppTemplateSerializer
+from .tasks import (
+    process_bulk_whatsapp_messages,
+    process_whatsapp_webhook,
+    send_whatsapp_media,
+    send_whatsapp_template,
+    send_whatsapp_text,
+    upload_media_to_meta_resumable,
+)
 
 logger = logging.getLogger(__name__)
 
 
-def _broadcast_to_contact_group(contact_id, message: dict) -> None:
-    try:
-        from asgiref.sync import async_to_sync
-        from channels.layers import get_channel_layer
+def _parse_template_components(raw_components):
+    return parse_json_form_field(raw_components, [])
 
-        channel_layer = get_channel_layer()
-        if channel_layer is None:
-            return
-        async_to_sync(channel_layer.group_send)(f"whatsapp_{contact_id}", message)
-    except Exception:
-        logger.exception("whatsapp_channel_broadcast_failed contact_id=%s", contact_id)
+
+def _serialize_outbound_message(msg):
+    return {
+        "id": msg.id,
+        "message_id": msg.message_id,
+        "direction": msg.direction,
+        "type": msg.message_type,
+        "content": msg.content,
+        "status": msg.status,
+        "created_at": msg.created_at.isoformat() if msg.created_at else None,
+        "attachment_url": msg.attachment.url if msg.attachment else None,
+        "attachment_name": msg.attachment_name,
+    }
 
 
 class WhatsAppWebhookViewSet(viewsets.ViewSet):
@@ -138,82 +165,13 @@ class WhatsAppContactViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, vie
         contact = self.get_object()
         template_name = request.data.get('templateName')
         language = request.data.get('languageCode', 'en')
-        
-        components_data = request.data.get('components', [])
-        if isinstance(components_data, str):
-            import json
-            try:
-                components = json.loads(components_data)
-            except json.JSONDecodeError:
-                components = []
-        else:
-            components = components_data
-            
+        components = _parse_template_components(request.data.get('components', []))
         file_obj = request.FILES.get('file')
 
         if not template_name:
             return Response({"error": "templateName is required"}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Here we mock sending the template and create a local WhatsAppMessage
-        # In a real scenario, we would trigger a Celery task to hit the Meta API.
-        
-        # Determine content text for preview by fetching the real template
-        content_text = f"Template: {template_name}"
-        try:
-            template_obj = WhatsAppTemplate.objects.filter(name=template_name, language=language).first()
-            if not template_obj:
-                template_obj = WhatsAppTemplate.objects.filter(name=template_name).first()
-                
-            if template_obj and template_obj.body:
-                body_text = template_obj.body
-                
-                # Replace variables {{1}}, {{2}} with parameter values
-                for comp in components:
-                    if comp.get('type') == 'body':
-                        params = comp.get('parameters', [])
-                        for i, param in enumerate(params):
-                            param_name = param.get('parameter_name') or str(i + 1)
-                            placeholder = f"{{{{{param_name}}}}}" # generates {{name}} or {{1}}
-                            param_value = param.get('text', '')
-                            body_text = body_text.replace(placeholder, str(param_value))
-                            
-                # Construct full template text including header and footer
-                full_text = []
-                if template_obj.header_content and template_obj.header_type == 'TEXT':
-                    full_text.append(f"*{template_obj.header_content}*")
-                    
-                full_text.append(body_text)
-                
-                if template_obj.footer:
-                    full_text.append(f"_{template_obj.footer}_")
-                    
-                if template_obj.buttons:
-                    try:
-                        buttons = template_obj.buttons if isinstance(template_obj.buttons, list) else json.loads(template_obj.buttons)
-                        btn_texts = []
-                        for btn in buttons:
-                            btn_text = btn.get('text', '')
-                            if btn_text:
-                                btn_texts.append(f"[{btn_text}]")
-                        if btn_texts:
-                            full_text.append(" ".join(btn_texts))
-                            
-                        # Format URLs and Phone numbers nicely for preview
-                        for btn in buttons:
-                            if btn.get('type') == 'URL':
-                                full_text.append(f"🔗 {btn.get('text')}: {btn.get('urlValue', btn.get('url', ''))}")
-                            elif btn.get('type') in ['PHONE', 'PHONE_NUMBER']:
-                                full_text.append(f"📞 {btn.get('text')}: {btn.get('phoneNumber', btn.get('phone_number', ''))}")
-                    except:
-                        pass
-                        
-                content_text = "\n\n".join(full_text)
-        except Exception as e:
-            logger.error(f"Error resolving template preview: {e}")
-            # Fallback to simple string
-            for comp in components:
-                if comp.get('type') == 'body':
-                    content_text += f" | Variables: {json.dumps(comp.get('parameters'))}"
+        content_text = build_template_preview_content(template_name, language, components)
 
         msg = WhatsAppMessage.objects.create(
             contact=contact,
@@ -223,52 +181,28 @@ class WhatsAppContactViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, vie
             content=content_text,
             status='queued'
         )
-        
+
         if file_obj:
             msg.attachment = file_obj
             msg.attachment_name = file_obj.name
             msg.save()
 
-        # Trigger Celery task to hit the Meta API
         try:
             send_whatsapp_template.delay(msg.id, template_name, language, components)
         except Exception:
             logger.exception("whatsapp_template_queue_failed message_id=%s", msg.id)
 
-        # Broadcast new message to UI instantly
-        _broadcast_to_contact_group(
+        broadcast_chat_message(
             contact.id,
-            {
-                "type": "chat_message",
-                "message": {
-                    "id": msg.id,
-                    "message_id": msg.message_id,
-                    "direction": msg.direction,
-                    "type": msg.message_type,
-                    "content": msg.content,
-                    "status": msg.status,
-                    "created_at": msg.created_at.isoformat() if msg.created_at else None,
-                    "attachment_url": msg.attachment.url if msg.attachment else None,
-                    "attachment_name": msg.attachment_name
-                }
-            },
+            msg,
+            attachment_url=msg.attachment.url if msg.attachment else None,
+            attachment_name=msg.attachment_name,
         )
 
-        # Return mock success
         return Response({
             "status": "success",
             "message": "Template queued for sending",
-            "data": {
-                "id": msg.id,
-                "message_id": msg.message_id,
-                "direction": msg.direction,
-                "type": msg.message_type,
-                "content": msg.content,
-                "status": msg.status,
-                "created_at": msg.created_at.isoformat() if msg.created_at else None,
-                "attachment_url": msg.attachment.url if msg.attachment else None,
-                "attachment_name": msg.attachment_name
-            }
+            "data": _serialize_outbound_message(msg),
         })
 
     @action(detail=True, methods=['post'], url_path='send_message')
@@ -285,7 +219,6 @@ class WhatsAppContactViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, vie
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        import uuid
         msg = WhatsAppMessage.objects.create(
             contact=contact,
             direction='outbound',
@@ -295,27 +228,12 @@ class WhatsAppContactViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, vie
             message_id=f"temp_text_{uuid.uuid4()}"
         )
 
-        from .tasks import send_whatsapp_text
         try:
             send_whatsapp_text.delay(msg.id, text_content)
         except Exception:
             logger.exception("whatsapp_text_queue_failed message_id=%s", msg.id)
 
-        _broadcast_to_contact_group(
-            contact.id,
-            {
-                "type": "chat_message",
-                "message": {
-                    "id": msg.id,
-                    "message_id": msg.message_id,
-                    "direction": msg.direction,
-                    "type": msg.message_type,
-                    "content": msg.content,
-                    "status": msg.status,
-                    "created_at": msg.created_at.isoformat() if msg.created_at else None
-                }
-            },
-        )
+        broadcast_chat_message(contact.id, msg)
 
         return Response({
             "status": "success",
@@ -357,7 +275,6 @@ class WhatsAppContactViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, vie
         custom_message = request.POST.get('message') or request.data.get('message')
         content = custom_message if custom_message else f"Sent {msg_type}: {file_obj.name}"
         
-        import uuid
         msg = WhatsAppMessage.objects.create(
             contact=contact,
             direction='outbound',
@@ -369,142 +286,71 @@ class WhatsAppContactViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, vie
             message_id=f"temp_media_{uuid.uuid4()}"
         )
 
-        from .tasks import send_whatsapp_media
         try:
             send_whatsapp_media.delay(msg.id)
         except Exception:
             logger.exception("whatsapp_media_queue_failed message_id=%s", msg.id)
 
-        _broadcast_to_contact_group(
+        broadcast_chat_message(
             contact.id,
-            {
-                "type": "chat_message",
-                "message": {
-                    "id": msg.id,
-                    "message_id": msg.message_id,
-                    "direction": msg.direction,
-                    "type": msg.message_type,
-                    "content": msg.content,
-                    "status": msg.status,
-                    "attachment_url": msg.attachment.url if msg.attachment else None,
-                    "attachment_name": msg.attachment_name,
-                    "created_at": msg.created_at.isoformat() if msg.created_at else None
-                }
-            },
+            msg,
+            attachment_url=msg.attachment.url if msg.attachment else None,
+            attachment_name=msg.attachment_name,
         )
 
         return Response({
             "status": "success",
             "message": "Media queued for sending",
-            "data": {
-                "id": msg.id,
-                "message_id": msg.message_id,
-                "content": msg.content,
-                "direction": msg.direction,
-                "status": msg.status,
-                "attachment_url": msg.attachment.url if msg.attachment else None,
-                "attachment_name": msg.attachment_name,
-                "created_at": msg.created_at.isoformat() if msg.created_at else None
-            }
+            "data": _serialize_outbound_message(msg),
         })
 
 
     @action(detail=False, methods=['post'], url_path='bulk_send')
     def bulk_send(self, request):
-        import json
-        
-        # Handle FormData stringified fields
-        candidate_ids_raw = request.data.get('candidate_ids', '[]')
-        components_raw = request.data.get('components', '[]')
-        
-        try:
-            candidate_ids = json.loads(candidate_ids_raw) if isinstance(candidate_ids_raw, str) else candidate_ids_raw
-        except:
-            candidate_ids = []
-            
-        try:
-            components = json.loads(components_raw) if isinstance(components_raw, str) else components_raw
-        except:
-            components = []
-
+        candidate_ids = parse_json_form_field(request.data.get('candidate_ids', '[]'), [])
+        components = parse_json_form_field(request.data.get('components', '[]'), [])
         template_name = request.data.get('templateName')
         language_code = request.data.get('languageCode', 'en')
 
         if not template_name:
             return Response({"error": "templateName is required"}, status=status.HTTP_400_BAD_REQUEST)
-            
+
         if not candidate_ids:
             return Response({"error": "candidate_ids are required"}, status=status.HTTP_400_BAD_REQUEST)
 
         uploaded_file = request.FILES.get('file')
         if uploaded_file:
-            # Upload to Meta immediately so we have the ID for all messages
-            from django.conf import settings
-            import requests
-            import mimetypes
-            
-            access_token = getattr(settings, 'WHATSAPP_ACCESS_TOKEN', None)
             phone_number_id = getattr(settings, 'WHATSAPP_PHONE_NUMBER_ID', None)
-            
+            access_token = getattr(settings, 'WHATSAPP_ACCESS_TOKEN', None)
             if not access_token or not phone_number_id:
                 return Response({"error": "WhatsApp credentials not configured"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-            media_url = f"https://graph.facebook.com/v17.0/{phone_number_id}/media"
-            
-            mime_type, _ = mimetypes.guess_type(uploaded_file.name)
-            if not mime_type:
-                mime_type = 'application/octet-stream'
-            elif mime_type.startswith('text/') and mime_type != 'text/plain':
-                mime_type = 'text/plain'
-                
-            files = {
-                'file': (uploaded_file.name, uploaded_file.read(), mime_type)
-            }
-            media_payload = {
-                'messaging_product': (None, 'whatsapp')
-            }
-            
-            upload_response = requests.post(media_url, headers={"Authorization": f"Bearer {access_token}"}, data=media_payload, files=files)
-            if upload_response.status_code in [200, 201]:
-                upload_data = upload_response.json()
-                meta_media_id = upload_data.get('id')
-                
-                media_component_type = 'document'
-                if mime_type.startswith('image/'):
-                    media_component_type = 'image'
-                elif mime_type.startswith('video/'):
-                    media_component_type = 'video'
+            file_bytes = uploaded_file.read()
+            mime_type = resolve_mime_type(uploaded_file.name, uploaded_file.content_type)
+            upload_result, error_msg = upload_bytes_to_meta(
+                phone_number_id,
+                access_token,
+                file_bytes,
+                uploaded_file.name,
+                mime_type,
+            )
+            if upload_result is None:
+                return Response({"error": error_msg or "Failed to upload media to Meta"}, status=status.HTTP_400_BAD_REQUEST)
 
-                header_component = {
-                    "type": "header",
-                    "parameters": [
-                        {
-                            "type": media_component_type,
-                            media_component_type: {
-                                "id": meta_media_id
-                            }
-                        }
-                    ]
-                }
-                
-                if media_component_type == 'document':
-                    header_component["parameters"][0][media_component_type]["filename"] = uploaded_file.name
-                
-                components.insert(0, header_component)
-            else:
-                return Response({"error": f"Failed to upload media to Meta: {upload_response.text}"}, status=status.HTTP_400_BAD_REQUEST)
+            header_component = build_template_header_component(
+                upload_result["id"],
+                upload_result["component_type"],
+                uploaded_file.name if upload_result["component_type"] == "document" else None,
+            )
+            components.insert(0, header_component)
 
         temp_file_path = None
         temp_file_name = None
         if uploaded_file:
-            from django.core.files.storage import default_storage
-            from django.core.files.base import ContentFile
             uploaded_file.seek(0)
             temp_file_name = uploaded_file.name
             path = f"whatsapp_media_temp/{uploaded_file.name}"
             temp_file_path = default_storage.save(path, ContentFile(uploaded_file.read()))
-
-        from .tasks import process_bulk_whatsapp_messages
 
         try:
             process_bulk_whatsapp_messages.delay(
@@ -516,7 +362,7 @@ class WhatsAppContactViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, vie
                 {"error": "WhatsApp queue is unavailable. Try again later."},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
-        
+
         return Response({
             "status": "accepted",
             "message": "Bulk WhatsApp messages queued for sending"
@@ -537,10 +383,6 @@ class WhatsAppMessageViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
             qs = qs.filter(contact_id=contact_id)
         return qs
 
-import requests
-from django.utils.crypto import get_random_string
-from .serializers import WhatsAppTemplateSerializer
-
 class WhatsAppTemplateViewSet(viewsets.ModelViewSet):
     """
     API for managing WhatsApp Templates and syncing from Meta.
@@ -550,13 +392,9 @@ class WhatsAppTemplateViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def create(self, request, *args, **kwargs):
-        import json
         data_to_serialize = request.data
         if 'data' in request.data and isinstance(request.data['data'], str):
-            try:
-                data_to_serialize = json.loads(request.data['data'])
-            except json.JSONDecodeError:
-                pass
+            data_to_serialize = parse_json_form_field(request.data['data'], request.data)
         
         serializer = self.get_serializer(data=data_to_serialize)
         serializer.is_valid(raise_exception=True)
@@ -565,16 +403,12 @@ class WhatsAppTemplateViewSet(viewsets.ModelViewSet):
         return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
 
     def update(self, request, *args, **kwargs):
-        import json
         partial = kwargs.pop('partial', False)
         instance = self.get_object()
         
         data_to_serialize = request.data
         if 'data' in request.data and isinstance(request.data['data'], str):
-            try:
-                data_to_serialize = json.loads(request.data['data'])
-            except json.JSONDecodeError:
-                pass
+            data_to_serialize = parse_json_form_field(request.data['data'], request.data)
                 
         serializer = self.get_serializer(instance, data=data_to_serialize, partial=partial)
         serializer.is_valid(raise_exception=True)
@@ -606,32 +440,23 @@ class WhatsAppTemplateViewSet(viewsets.ModelViewSet):
                 if 'file' in request.FILES:
                     uploaded_file = request.FILES['file']
                     try:
-                        from .tasks import upload_media_to_meta_resumable
-                        # The resumable upload utility can take the file content and name
                         file_content = uploaded_file.read()
                         file_type = uploaded_file.content_type
-                        
-                        import tempfile
-                        import os
-                        
-                        # We need to save it temporarily to use the existing task logic
-                        # or we can adapt upload_media_to_meta_resumable to take raw data.
-                        # It's better to save it to a temp file and upload.
                         with tempfile.NamedTemporaryFile(delete=False) as tmp:
                             tmp.write(file_content)
                             tmp_path = tmp.name
-                            
+
                         handle = upload_media_to_meta_resumable(tmp_path, file_type)
                         os.unlink(tmp_path)
-                        
+
                         if handle:
                             comp["example"] = {"header_handle": [handle]}
                         else:
-                            from rest_framework.exceptions import ValidationError
                             raise ValidationError("Failed to upload media sample to Meta.")
-                    except Exception as e:
-                        from rest_framework.exceptions import ValidationError
-                        raise ValidationError(f"Error uploading media: {str(e)}")
+                    except ValidationError:
+                        raise
+                    except Exception as exc:
+                        raise ValidationError(f"Error uploading media: {exc}") from exc
                 else:
                     # Fallback to header_content (in case of edit/view without changing file, though creation requires it)
                     if data.get('header_content'):
@@ -678,7 +503,6 @@ class WhatsAppTemplateViewSet(viewsets.ModelViewSet):
         response = requests.post(url, headers={'Authorization': f'Bearer {whatsapp_token}', 'Content-Type': 'application/json'}, json=payload)
         
         if not response.ok:
-            from rest_framework.exceptions import ValidationError
             resp_data = response.json() if response.content else {}
             logger.warning("meta_template_create_failed payload=%s response=%s", payload, resp_data)
             error_dict = resp_data.get('error', {})
@@ -705,13 +529,13 @@ class WhatsAppTemplateViewSet(viewsets.ModelViewSet):
             try:
                 response = requests.delete(url, headers={'Authorization': f'Bearer {whatsapp_token}'}, params=params)
                 if not response.ok:
-                    from rest_framework.exceptions import ValidationError
                     resp_data = response.json() if response.content else {}
                     error_msg = resp_data.get('error', {}).get('message', 'Failed to delete template from Meta')
                     raise ValidationError(error_msg)
-            except Exception as e:
-                from rest_framework.exceptions import ValidationError
-                raise ValidationError(str(e))
+            except ValidationError:
+                raise
+            except Exception as exc:
+                raise ValidationError(str(exc)) from exc
                 
         # Soft delete
         instance.is_deleted = True
