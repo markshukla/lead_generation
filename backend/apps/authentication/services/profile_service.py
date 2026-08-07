@@ -15,6 +15,8 @@ from apps.authentication.helpers import handle_file_field_update
 from apps.authentication.models import User
 from core.validations import CustomValidationError
 
+INVALID_OR_EXPIRED_TOKEN = "Invalid or expired token."
+
 
 # ---------------------------------------------------------------------------
 # Password Reset (unauthenticated, via temp-token)
@@ -43,7 +45,7 @@ def reset_password(*, token: str, new_password: str, email: str = None, phone: s
         require_lookup=True,
     )
     if verification is None:
-        raise CustomValidationError({"message": "Invalid or expired token."})
+        raise CustomValidationError({"message": INVALID_OR_EXPIRED_TOKEN})
 
     user = auth_selectors.get_user_by_lookup(email=email, phone=phone)
     if user is None:
@@ -70,7 +72,7 @@ def update_email_with_token(user: User, token: str, new_email: str) -> dict:
     """
     verification = auth_selectors.get_verification_by_temp_token(token=token)
     if verification is None:
-        raise CustomValidationError({"message": "Invalid or expired token."})
+        raise CustomValidationError({"message": INVALID_OR_EXPIRED_TOKEN})
 
     if verification.email != new_email:
         raise CustomValidationError({"message": "Token does not match the provided email."})
@@ -92,7 +94,7 @@ def update_phone_with_token(user: User, token: str, new_phone: str) -> dict:
     """
     verification = auth_selectors.get_verification_by_temp_token(token=token)
     if verification is None:
-        raise CustomValidationError({"message": "Invalid or expired token."})
+        raise CustomValidationError({"message": INVALID_OR_EXPIRED_TOKEN})
 
     if verification.phone != new_phone:
         raise CustomValidationError({"message": "Token does not match the provided phone."})

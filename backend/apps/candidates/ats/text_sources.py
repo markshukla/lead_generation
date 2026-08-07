@@ -23,8 +23,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-RESUME_EXTENSIONS = frozenset({".pdf", ".docx", ".txt"})
-JD_EXTENSIONS = frozenset({".pdf", ".docx", ".txt"})
+DOCX_EXTENSION = ".docx"
+RESUME_EXTENSIONS = frozenset({".pdf", DOCX_EXTENSION, ".txt"})
+JD_EXTENSIONS = frozenset({".pdf", DOCX_EXTENSION, ".txt"})
 
 
 def _text_length(value: str | None) -> int:
@@ -52,7 +53,7 @@ def _extract_text_from_file_field(
 
     if ext == ".pdf":
         parser = "pdfplumber/pypdf"
-    elif ext == ".docx":
+    elif ext == DOCX_EXTENSION:
         parser = "python-docx"
     elif ext == ".txt":
         parser = "text/plain"

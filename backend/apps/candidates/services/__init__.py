@@ -32,39 +32,41 @@ __all__ = [
     "update_candidate_status",
 ]
 
+_CANDIDATE_SERVICE_MODULE = "apps.candidates.services.candidate_service"
+
 _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
-    "create_candidate": ("apps.candidates.services.candidate_service", "create_candidate"),
-    "update_candidate": ("apps.candidates.services.candidate_service", "update_candidate"),
+    "create_candidate": (_CANDIDATE_SERVICE_MODULE, "create_candidate"),
+    "update_candidate": (_CANDIDATE_SERVICE_MODULE, "update_candidate"),
     "infer_job_link_source_for_write": (
-        "apps.candidates.services.candidate_service",
+        _CANDIDATE_SERVICE_MODULE,
         "infer_job_link_source_for_write",
     ),
     "link_candidate_to_job_description": (
-        "apps.candidates.services.candidate_service",
+        _CANDIDATE_SERVICE_MODULE,
         "link_candidate_to_job_description",
     ),
     "sync_recruiter_job_links": (
-        "apps.candidates.services.candidate_service",
+        _CANDIDATE_SERVICE_MODULE,
         "sync_recruiter_job_links",
     ),
     "remove_candidate_from_job_shortlist": (
-        "apps.candidates.services.candidate_service",
+        _CANDIDATE_SERVICE_MODULE,
         "remove_candidate_from_job_shortlist",
     ),
     "restore_job_shortlist_membership": (
-        "apps.candidates.services.candidate_service",
+        _CANDIDATE_SERVICE_MODULE,
         "restore_job_shortlist_membership",
     ),
     "update_candidate_status": (
-        "apps.candidates.services.candidate_service",
+        _CANDIDATE_SERVICE_MODULE,
         "update_candidate_status",
     ),
     "resume_bulk_upload_drafts": (
-        "apps.candidates.services.candidate_service",
+        _CANDIDATE_SERVICE_MODULE,
         "resume_bulk_upload_drafts",
     ),
     "export_candidates_csv": (
-        "apps.candidates.services.candidate_service",
+        _CANDIDATE_SERVICE_MODULE,
         "export_candidates_csv",
     ),
     "sync_candidate_pipeline_status": (

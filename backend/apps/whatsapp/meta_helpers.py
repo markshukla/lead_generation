@@ -198,6 +198,36 @@ def build_template_header_component(
     return header_component
 
 
+def _apply_body_placeholders(body_text: str, components: list[dict[str, Any]] | None) -> str:
+    for comp in components or []:
+        if comp.get("type") != "body":
+            continue
+        for index, param in enumerate(comp.get("parameters", [])):
+            param_name = param.get("parameter_name") or str(index + 1)
+            placeholder = f"{{{{{param_name}}}}}"
+            body_text = body_text.replace(placeholder, str(param.get("text", "")))
+    return body_text
+
+
+def _normalize_template_buttons(raw_buttons) -> list[dict[str, Any]]:
+    if isinstance(raw_buttons, list):
+        return raw_buttons
+    return json.loads(raw_buttons)
+
+
+def _append_button_preview_lines(full_text: list[str], buttons: list[dict[str, Any]]) -> None:
+    button_labels = [f"[{btn.get('text', '')}]" for btn in buttons if btn.get("text")]
+    if button_labels:
+        full_text.append(" ".join(button_labels))
+    for btn in buttons:
+        if btn.get("type") == "URL":
+            full_text.append(f"🔗 {btn.get('text')}: {btn.get('urlValue', btn.get('url', ''))}")
+        elif btn.get("type") in ["PHONE", "PHONE_NUMBER"]:
+            full_text.append(
+                f"📞 {btn.get('text')}: {btn.get('phoneNumber', btn.get('phone_number', ''))}"
+            )
+
+
 def build_template_preview_content(
     template_name: str,
     language: str,
@@ -211,15 +241,7 @@ def build_template_preview_content(
         if not template_obj or not template_obj.body:
             return content_text
 
-        body_text = template_obj.body
-        for comp in components or []:
-            if comp.get("type") != "body":
-                continue
-            for index, param in enumerate(comp.get("parameters", [])):
-                param_name = param.get("parameter_name") or str(index + 1)
-                placeholder = f"{{{{{param_name}}}}}"
-                body_text = body_text.replace(placeholder, str(param.get("text", "")))
-
+        body_text = _apply_body_placeholders(template_obj.body, components)
         full_text: list[str] = []
         if template_obj.header_content and template_obj.header_type == "TEXT":
             full_text.append(f"*{template_obj.header_content}*")
@@ -229,23 +251,7 @@ def build_template_preview_content(
 
         if template_obj.buttons:
             try:
-                buttons = (
-                    template_obj.buttons
-                    if isinstance(template_obj.buttons, list)
-                    else json.loads(template_obj.buttons)
-                )
-                button_labels = [f"[{btn.get('text', '')}]" for btn in buttons if btn.get("text")]
-                if button_labels:
-                    full_text.append(" ".join(button_labels))
-                for btn in buttons:
-                    if btn.get("type") == "URL":
-                        full_text.append(
-                            f"🔗 {btn.get('text')}: {btn.get('urlValue', btn.get('url', ''))}"
-                        )
-                    elif btn.get("type") in ["PHONE", "PHONE_NUMBER"]:
-                        full_text.append(
-                            f"📞 {btn.get('text')}: {btn.get('phoneNumber', btn.get('phone_number', ''))}"
-                        )
+                _append_button_preview_lines(full_text, _normalize_template_buttons(template_obj.buttons))
             except (TypeError, json.JSONDecodeError):
                 pass
 

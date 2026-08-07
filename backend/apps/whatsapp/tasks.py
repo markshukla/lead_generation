@@ -165,20 +165,47 @@ def process_whatsapp_webhook(payload):
     try:
         if "entry" not in payload:
             return
-
         for entry in payload["entry"]:
             for change in entry.get("changes", []):
-                value = change.get("value", {})
-                if "messages" in value:
-                    for message in value["messages"]:
-                        process_incoming_message(value, message)
-                if "statuses" in value:
-                    for status in value["statuses"]:
-                        process_message_status(status)
-                if change.get("field") == "message_template_status_update":
-                    process_template_status(value)
+                _dispatch_webhook_change(change)
     except Exception as exc:
         logger.error("Error processing WhatsApp webhook: %s", exc)
+
+
+def _dispatch_webhook_change(change: dict) -> None:
+    value = change.get("value", {})
+    for message in value.get("messages", []):
+        process_incoming_message(value, message)
+    for status in value.get("statuses", []):
+        process_message_status(status)
+    if change.get("field") == "message_template_status_update":
+        process_template_status(value)
+
+
+def _parse_incoming_message_content(message_data: dict) -> tuple[str, str | None, str]:
+    msg_type = message_data.get("type", "text")
+    if msg_type == "text":
+        return message_data.get("text", {}).get("body", ""), None, ""
+    if msg_type == "button":
+        return message_data.get("button", {}).get("text", ""), None, ""
+    if msg_type == "interactive":
+        return _parse_interactive_content(message_data.get("interactive", {})), None, ""
+
+    media_block = message_data.get(msg_type, {})
+    media_id = media_block.get("id")
+    mime_type = media_block.get("mime_type", "")
+    caption = media_block.get("caption", "")
+    content = caption if caption else f"[{msg_type} message]"
+    return content, media_id, mime_type
+
+
+def _parse_interactive_content(interactive: dict) -> str:
+    interactive_type = interactive.get("type")
+    if interactive_type == "button_reply":
+        return interactive.get("button_reply", {}).get("title", "")
+    if interactive_type == "list_reply":
+        return interactive.get("list_reply", {}).get("title", "")
+    return ""
 
 
 def process_incoming_message(value, message_data):
@@ -188,26 +215,7 @@ def process_incoming_message(value, message_data):
     phone_number = message_data.get("from")
     message_id = message_data.get("id")
     msg_type = message_data.get("type", "text")
-
-    content = ""
-    media_id = None
-    mime_type = ""
-    if msg_type == "text":
-        content = message_data.get("text", {}).get("body", "")
-    elif msg_type == "button":
-        content = message_data.get("button", {}).get("text", "")
-    elif msg_type == "interactive":
-        interactive = message_data.get("interactive", {})
-        interactive_type = interactive.get("type")
-        if interactive_type == "button_reply":
-            content = interactive.get("button_reply", {}).get("title", "")
-        elif interactive_type == "list_reply":
-            content = interactive.get("list_reply", {}).get("title", "")
-    else:
-        media_id = message_data.get(msg_type, {}).get("id")
-        mime_type = message_data.get(msg_type, {}).get("mime_type", "")
-        caption = message_data.get(msg_type, {}).get("caption", "")
-        content = caption if caption else f"[{msg_type} message]"
+    content, media_id, mime_type = _parse_incoming_message_content(message_data)
 
     with transaction.atomic():
         clean_phone = "".join(filter(str.isdigit, str(phone_number)))
@@ -391,6 +399,19 @@ def upload_media_to_meta_resumable(file_path, mime_type):
         return None
 
 
+def _apply_candidate_placeholder(text_val: str, candidate) -> str:
+    replacements = (
+        ("{first_name}", candidate.full_name.split(" ")[0] if candidate.full_name else "Candidate"),
+        ("{full_name}", candidate.full_name or "Candidate"),
+        ("{company}", candidate.company.name if candidate.company else "your company"),
+        ("{email}", candidate.email or ""),
+    )
+    for token, value in replacements:
+        if token in text_val:
+            text_val = text_val.replace(token, value)
+    return text_val
+
+
 def _replace_candidate_placeholders(components, candidate):
     candidate_components = copy.deepcopy(components) if components else []
     for comp in candidate_components:
@@ -399,18 +420,7 @@ def _replace_candidate_placeholders(components, candidate):
         for param in comp.get("parameters", []):
             if param.get("type") != "text" or not param.get("text"):
                 continue
-            text_val = param["text"]
-            if "{first_name}" in text_val:
-                first_name = candidate.full_name.split(" ")[0] if candidate.full_name else "Candidate"
-                text_val = text_val.replace("{first_name}", first_name)
-            if "{full_name}" in text_val:
-                text_val = text_val.replace("{full_name}", candidate.full_name or "Candidate")
-            if "{company}" in text_val:
-                company = candidate.company.name if candidate.company else "your company"
-                text_val = text_val.replace("{company}", company)
-            if "{email}" in text_val:
-                text_val = text_val.replace("{email}", candidate.email or "")
-            param["text"] = text_val
+            param["text"] = _apply_candidate_placeholder(param["text"], candidate)
     return candidate_components
 
 

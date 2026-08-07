@@ -7,6 +7,7 @@ Reuses Candidate multipart write field definitions so Swagger UI stays consisten
 from apps.candidates.api_descriptions import CANDIDATE_WRITE_MULTIPART_PROPERTIES
 from core.openapi_schema import openapi_multipart_request
 
+BENCH_POOL_TITLE = "Bench Pool"
 BENCHPOOL_PHONE_EXAMPLE = "+911234567890"
 BENCHPOOL_ADDITIONAL_INFORMATION_EXAMPLE = (
     '{"remarks":"Available immediately","preferred_location":"Bangalore","experience":"5 years"}'
@@ -40,12 +41,12 @@ def build_benchpool_write_multipart_request(*, required: list[str]) -> dict:
 
 BenchPoolAPIView_GET = {
     "description": "List bench pool candidates (lightweight fields).",
-    "tags": ["Bench Pool"],
+    "tags": [BENCH_POOL_TITLE],
 }
 
 BenchPoolAPIView_RETRIEVE = {
     "description": "Retrieve full bench pool candidate details by ID.",
-    "tags": ["Bench Pool"],
+    "tags": [BENCH_POOL_TITLE],
 }
 
 BenchPoolAPIView_POST = {
@@ -54,22 +55,22 @@ BenchPoolAPIView_POST = {
         "(secondary_emails, skills, tags)."
     ),
     "request": build_benchpool_write_multipart_request(required=["full_name", "primary_email"]),
-    "tags": ["Bench Pool"],
+    "tags": [BENCH_POOL_TITLE],
 }
 
 BenchPoolAPIView_PUT = {
     "description": "Update a bench pool candidate (full update). Use multipart/form-data if sending files.",
     "request": build_benchpool_write_multipart_request(required=["full_name", "primary_email"]),
-    "tags": ["Bench Pool"],
+    "tags": [BENCH_POOL_TITLE],
 }
 
 BenchPoolAPIView_PATCH = {
     "description": "Partial update of a bench pool candidate. Use multipart/form-data if sending files.",
     "request": build_benchpool_write_multipart_request(required=[]),
-    "tags": ["Bench Pool"],
+    "tags": [BENCH_POOL_TITLE],
 }
 
 BenchPoolAPIView_DELETE = {
     "description": "Delete a bench pool candidate.",
-    "tags": ["Bench Pool"],
+    "tags": [BENCH_POOL_TITLE],
 }

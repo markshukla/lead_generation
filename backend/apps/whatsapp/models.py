@@ -4,7 +4,7 @@ from core.models import BaseModel # Assuming BaseModel provides created_at/updat
 class WhatsAppContact(BaseModel):
     phone_number = models.CharField(max_length=20, unique=True, db_index=True)
     name = models.CharField(max_length=255, default="Unknown")
-    notes = models.TextField(blank=True, null=True)
+    notes = models.TextField(blank=True, default="")
     last_interaction_at = models.DateTimeField(auto_now_add=True)
     unread = models.IntegerField(default=0)
     
@@ -51,20 +51,20 @@ class WhatsAppMessage(BaseModel):
     message_id = models.CharField(max_length=255, unique=True, db_index=True)
     direction = models.CharField(max_length=20, choices=DIRECTION_CHOICES)
     message_type = models.CharField(max_length=20, choices=TYPE_CHOICES, default='text')
-    content = models.TextField(blank=True, null=True)
+    content = models.TextField(blank=True, default="")
     attachment = models.FileField(upload_to='whatsapp_media/', blank=True, null=True)
-    attachment_name = models.CharField(max_length=255, blank=True, null=True)
+    attachment_name = models.CharField(max_length=255, blank=True, default="")
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='received')
-    error_reason = models.TextField(blank=True, null=True)
-    conversation_id = models.CharField(max_length=255, blank=True, null=True)
-    conversation_category = models.CharField(max_length=50, blank=True, null=True)
+    error_reason = models.TextField(blank=True, default="")
+    conversation_id = models.CharField(max_length=255, blank=True, default="")
+    conversation_category = models.CharField(max_length=50, blank=True, default="")
 
 
     def __str__(self):
         return f"{self.direction} - {self.message_type} - {self.status}"
 
 class WhatsAppTemplate(BaseModel):
-    meta_template_id = models.CharField(max_length=255, blank=True, null=True)
+    meta_template_id = models.CharField(max_length=255, blank=True, default="")
     name = models.CharField(max_length=255)
     category = models.CharField(max_length=100)
     language = models.CharField(max_length=50)

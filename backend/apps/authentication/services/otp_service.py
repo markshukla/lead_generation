@@ -22,6 +22,8 @@ from core.mail import send_mail_func
 from core.sms import send_sms_func
 from core.validations import CustomValidationError
 
+OTP_SENT_SUCCESSFULLY = "OTP sent successfully."
+
 
 # ---------------------------------------------------------------------------
 # Internal helpers
@@ -71,7 +73,7 @@ def generate_email_otp(email: str) -> dict:
         template=_get_otp_email_template(),
         otp=otp,
     )
-    return {"message": "OTP sent successfully."}
+    return {"message": OTP_SENT_SUCCESSFULLY}
 
 
 @transaction.atomic
@@ -94,7 +96,7 @@ def generate_phone_otp(phone: str) -> dict:
     )
 
     send_sms_func(phone_number=phone, body=f"Your OTP is {otp}")
-    return {"message": "OTP sent successfully."}
+    return {"message": OTP_SENT_SUCCESSFULLY}
 
 
 # ---------------------------------------------------------------------------
@@ -201,4 +203,4 @@ def send_password_reset_otp(email: str = None, phone: str = None) -> dict:
     else:
         send_sms_func(phone_number=phone, body=f"Your password reset OTP is {otp}")
 
-    return {"message": "OTP sent successfully."}
+    return {"message": OTP_SENT_SUCCESSFULLY}
