@@ -24,7 +24,7 @@ export default function WhatsAppTemplatesPage() {
     }
 
     return (
-        <div className="h-[calc(100vh-4rem)] -mx-4 -mt-4 flex flex-col overflow-hidden bg-[var(--surface)] text-[var(--text-strong)]">
+        <div className="h-[calc(100vh-4rem)] -mx-4 -mt-4 flex flex-col overflow-hidden bg-white text-[#31115F]">
             <TemplatesManager />
         </div>
     );

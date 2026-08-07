@@ -465,15 +465,15 @@ export function TemplatesManager() {
   }, [hasHeader, headerType, headerContent]);
 
   return (
-    <div className="space-y-6 p-6 text-[var(--text-strong)]">
+    <div className="space-y-6 p-6 text-[#31115F]">
       {/* Listing Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border)] pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[var(--text-strong)] flex items-center gap-2">
+          <h1 className="text-2xl font-bold tracking-tight text-[#31115F] flex items-center gap-2">
             <Sparkles className="h-6 w-6 text-emerald-600" />
             WhatsApp Templates
           </h1>
-          <p className="text-sm text-[var(--text-muted)] mt-1">
+          <p className="text-sm text-gray-500 mt-1">
             Manage approved Meta WhatsApp Business message templates and CRUD mappings.
           </p>
         </div>
@@ -497,9 +497,9 @@ export function TemplatesManager() {
       </div>
 
       {/* Query Filters Toolbar */}
-      <div className="grid gap-3 md:grid-cols-5 bg-[var(--surface)] p-4 rounded-lg border border-[var(--border)] shadow-sm">
+      <div className="grid gap-3 md:grid-cols-5 bg-white p-4 rounded-lg border border-slate-200 shadow-sm">
         <div>
-          <label className="text-[10px] uppercase font-bold text-[var(--text-muted)]">Search Name</label>
+          <label className="text-[10px] uppercase font-bold text-gray-500">Search Name</label>
           <div className="relative mt-1">
             <Search className="absolute left-2.5 top-2 text-slate-400 h-4 w-4" />
             <input
@@ -507,17 +507,17 @@ export function TemplatesManager() {
               placeholder="Search template..."
               value={search}
               onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-              className="w-full text-xs rounded border border-[var(--border)] pl-8 pr-2 py-1.5 outline-hidden text-slate-900 focus:border-emerald-600 bg-white"
+              className="w-full text-xs rounded border border-slate-200 pl-8 pr-2 py-1.5 outline-hidden text-slate-900 focus:border-emerald-600 bg-white"
             />
           </div>
         </div>
 
         <div>
-          <label className="text-[10px] uppercase font-bold text-[var(--text-muted)]">Category</label>
+          <label className="text-[10px] uppercase font-bold text-gray-500">Category</label>
           <select
             value={category}
             onChange={(e) => { setCategory(e.target.value); setPage(1); }}
-            className="w-full mt-1 text-xs rounded border border-[var(--border)] px-2 py-1.5 outline-hidden text-slate-900 bg-white text-slate-700 font-medium cursor-pointer"
+            className="w-full mt-1 text-xs rounded border border-slate-200 px-2 py-1.5 outline-hidden text-slate-900 bg-white text-slate-700 font-medium cursor-pointer"
           >
             <option value="all">All Category</option>
             <option value="MARKETING">Marketing</option>
@@ -527,11 +527,11 @@ export function TemplatesManager() {
         </div>
 
         <div>
-          <label className="text-[10px] uppercase font-bold text-[var(--text-muted)]">Status</label>
+          <label className="text-[10px] uppercase font-bold text-gray-500">Status</label>
           <select
             value={status}
             onChange={(e) => { setStatus(e.target.value); setPage(1); }}
-            className="w-full mt-1 text-xs rounded border border-[var(--border)] px-2 py-1.5 outline-hidden text-slate-900 bg-white text-slate-700 font-medium cursor-pointer"
+            className="w-full mt-1 text-xs rounded border border-slate-200 px-2 py-1.5 outline-hidden text-slate-900 bg-white text-slate-700 font-medium cursor-pointer"
           >
             <option value="all">All Status</option>
             <option value="Draft">Draft</option>
@@ -542,11 +542,11 @@ export function TemplatesManager() {
         </div>
 
         <div>
-          <label className="text-[10px] uppercase font-bold text-[var(--text-muted)]">Language</label>
+          <label className="text-[10px] uppercase font-bold text-gray-500">Language</label>
           <select
             value={language}
             onChange={(e) => { setLanguage(e.target.value); setPage(1); }}
-            className="w-full mt-1 text-xs rounded border border-[var(--border)] px-2 py-1.5 outline-hidden text-slate-900 bg-white text-slate-700 font-medium cursor-pointer"
+            className="w-full mt-1 text-xs rounded border border-slate-200 px-2 py-1.5 outline-hidden text-slate-900 bg-white text-slate-700 font-medium cursor-pointer"
           >
             <option value="all">All Language</option>
             {LANGUAGES.map(l => (
@@ -572,7 +572,7 @@ export function TemplatesManager() {
       </div>
 
       {/* Main Table Listing */}
-      <div className="bg-[var(--surface)] border border-[var(--border)] rounded-lg shadow-sm overflow-hidden">
+      <div className="bg-white border border-slate-200 rounded-lg shadow-sm overflow-hidden">
         {isLoading ? (
           <div className="p-12 text-center text-xs text-slate-400">Loading templates list...</div>
         ) : !data?.templates || data.templates.length === 0 ? (
@@ -583,7 +583,7 @@ export function TemplatesManager() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs table-auto divide-y divide-slate-100">
-              <thead className="bg-slate-50 text-[10px] text-[var(--text-muted)] font-bold uppercase tracking-wider">
+              <thead className="bg-slate-50 text-[10px] text-gray-500 font-bold uppercase tracking-wider">
                 <tr>
                   <th className="p-3">Template Name</th>
                   <th className="p-3">Category</th>
