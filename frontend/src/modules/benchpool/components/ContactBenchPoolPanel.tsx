@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
 import {
     ArrowLeft,
     CalendarDays,
@@ -9,6 +10,7 @@ import {
     FileEdit,
     Mail,
     Maximize2,
+    Minimize2,
     Phone,
     SendHorizontal,
     X,
@@ -76,12 +78,15 @@ export function ContactBenchPoolPanel({
     initialTab = 'email',
     onClose,
     onViewCandidate,
+    fullPage = false,
 }: {
     candidate: BenchPoolCandidate;
     initialTab?: ContactBenchPoolTab;
     onClose: () => void;
     onViewCandidate?: () => void;
+    fullPage?: boolean;
 }) {
+    const router = useRouter();
     const [activeTab, setActiveTab] = useState<ContactBenchPoolTab>(initialTab);
     const color = getAvatarColor(candidate.full_name);
     const initials = getInitials(candidate.full_name);
@@ -100,15 +105,23 @@ export function ContactBenchPoolPanel({
                   ? 'Log Call'
                   : 'Open Calendar';
 
+    const contactPath = `/benchpool/${String(candidate.id)}/contact`;
+
     return (
         <div
             className={cn(
                 'flex min-h-0 max-h-full min-w-0 flex-col self-stretch overflow-hidden bg-white',
-                'w-[420px] shrink-0 animate-in slide-in-from-right duration-300',
-                'rounded-r-2xl border border-gray-100 border-l-gray-200 shadow-[-8px_0_28px_rgba(0,0,0,0.05)]',
+                fullPage
+                    ? 'w-full max-w-[1200px] shrink-0 rounded-2xl border border-gray-100 shadow-sm'
+                    : 'w-[420px] shrink-0 animate-in slide-in-from-right duration-300 rounded-r-2xl border border-gray-100 border-l-gray-200 shadow-[-8px_0_28px_rgba(0,0,0,0.05)]',
             )}
         >
-            <header className="flex shrink-0 items-center justify-between border-b border-pink-400 bg-pink-200 px-5 py-3">
+            <header
+                className={cn(
+                    'flex shrink-0 items-center justify-between border-b border-pink-400 bg-pink-200 py-3',
+                    fullPage ? 'px-6' : 'px-5',
+                )}
+            >
                 <h3 className="text-[15px] font-bold leading-none text-gray-900">Contact Candidate</h3>
                 <div className="flex items-center gap-0.5 text-gray-800">
                     <button
@@ -123,12 +136,21 @@ export function ContactBenchPoolPanel({
                     <button
                         className="rounded-md p-1.5 transition hover:bg-pink-300/85 hover:text-gray-900"
                         type="button"
-                        aria-label="Expand contact view"
-                        title="Expand to full page"
-                        disabled
-                        aria-disabled="true"
+                        aria-label={fullPage ? 'Back to bench pool list' : 'Open full-page contact view'}
+                        title={fullPage ? 'Back to list' : 'Expand to full page'}
+                        onClick={() => {
+                            if (fullPage) {
+                                router.push('/benchpool');
+                                return;
+                            }
+                            router.push(contactPath);
+                        }}
                     >
-                        <Maximize2 className="h-4 w-4 opacity-40" strokeWidth={2} />
+                        {fullPage ? (
+                            <Minimize2 className="h-4 w-4" strokeWidth={2} />
+                        ) : (
+                            <Maximize2 className="h-4 w-4" strokeWidth={2} />
+                        )}
                     </button>
                     <button
                         onClick={onClose}
@@ -143,7 +165,7 @@ export function ContactBenchPoolPanel({
 
             <div
                 id="contact-benchpool-profile"
-                className="shrink-0 border-b border-gray-100 bg-white px-5 py-3"
+                className={cn('shrink-0 border-b border-gray-100 bg-white py-3', fullPage ? 'px-6' : 'px-5')}
             >
                 <div className="grid grid-cols-[minmax(0,1fr)_11.25rem] items-start gap-5">
                     <div className="flex min-w-0 gap-3">

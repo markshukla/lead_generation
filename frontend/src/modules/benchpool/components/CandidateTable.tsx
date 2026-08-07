@@ -12,7 +12,6 @@ import { cn } from '@/lib/utils';
 const COLUMNS = [
     { key: 'select', label: '', className: 'w-10' },
     { key: 'candidate', label: 'Candidate', className: 'min-w-[200px]' },
-    { key: 'id', label: 'ID', className: 'min-w-[60px]' },
     { key: 'status', label: 'Status', className: 'min-w-[100px]' },
     { key: 'primary_email', label: 'Primary Email', className: 'min-w-[180px]' },
     { key: 'phone', label: 'Phone', className: 'min-w-[120px]' },
@@ -66,7 +65,7 @@ export const CandidateTable = memo(function CandidateTable({
     onToggleSelectAll: (checked: boolean) => void;
     allSelected: boolean;
     someSelected: boolean;
-    onRowClick: (candidate: BenchPoolCandidate) => void;
+    onRowClick?: (candidate: BenchPoolCandidate) => void;
     inlineEdit: BenchPoolRowInlineEdit;
     onContact: (candidate: BenchPoolCandidate) => void;
     onEdit: (candidate: BenchPoolCandidate) => void;
@@ -147,7 +146,7 @@ export const CandidateTable = memo(function CandidateTable({
                                     }
                                     inlineEdit={inlineEdit}
                                     onSelect={(checked) => onToggleSelect(id, checked)}
-                                    onClick={() => onRowClick(candidate)}
+                                    {...(onRowClick ? { onClick: () => onRowClick(candidate) } : {})}
                                     onContact={() => onContact(candidate)}
                                     onEdit={() => onEdit(candidate)}
                                     onDelete={() => onDelete(candidate)}

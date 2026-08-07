@@ -11,11 +11,9 @@ import { BenchPoolHeader } from '@/modules/benchpool/components/BenchPoolHeader'
 import { BenchPoolStats } from '@/modules/benchpool/components/BenchPoolStats';
 import { BenchPoolFilters } from '@/modules/benchpool/components/BenchPoolFilters';
 import { CandidateTable } from '@/modules/benchpool/components/CandidateTable';
-import { CandidateDrawer } from '@/modules/benchpool/components/CandidateDrawer';
 import { ContactBenchPoolPanel } from '@/modules/benchpool/components/ContactBenchPoolPanel';
 import { BenchPoolFormModal } from '@/modules/benchpool/components/BenchPoolFormModal';
 import { BulkToolbar } from '@/modules/benchpool/components/BulkToolbar';
-import { ResumePreviewModal } from '@/modules/candidates/components/ResumePreviewModal';
 import {
     BenchPoolFiltersSkeleton,
     BenchPoolStatsSkeleton,
@@ -27,8 +25,6 @@ import { TablePagination } from '@/components/ui/TablePagination';
 import { DEFAULT_TABLE_PAGE_SIZE } from '@/lib/paginationUtils';
 import { getApiError } from '@/lib/apiUtils';
 import { downloadBenchPoolResumes } from '@/modules/benchpool/utils/resumeDownload';
-import { resumeFilename } from '@/modules/benchpool/utils/formatters';
-import { resolveMediaUrl } from '@/modules/candidates/utils/documentLink';
 import { cn } from '@/lib/utils';
 import { useInlineFieldEdit } from '@/shared/inlineEdit/useInlineFieldEdit';
 import {
@@ -72,17 +68,13 @@ export function BenchPoolPage() {
     const totalCount = listData?.total ?? 0;
 
     const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
-    const [drawerCandidate, setDrawerCandidate] = useState<BenchPoolCandidate | null>(null);
-    const [drawerOpen, setDrawerOpen] = useState(false);
     const [formOpen, setFormOpen] = useState(false);
     const [editingCandidate, setEditingCandidate] = useState<BenchPoolCandidate | null>(null);
     const [focusResumeOnForm, setFocusResumeOnForm] = useState(false);
     const [deleteTarget, setDeleteTarget] = useState<BenchPoolCandidate | null>(null);
     const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
     const [isDeleting, setIsDeleting] = useState(false);
-    const [isDeletingResume, setIsDeletingResume] = useState(false);
     const [isDownloading, setIsDownloading] = useState(false);
-    const [previewCandidate, setPreviewCandidate] = useState<BenchPoolCandidate | null>(null);
     const [contactCandidate, setContactCandidate] = useState<BenchPoolCandidate | null>(null);
 
     const { mutateAsync: patchBenchPoolCandidate } = usePatchBenchPoolCandidate();
@@ -92,7 +84,6 @@ export function BenchPoolPage() {
         buildPayload: buildBenchPoolInlinePayload,
         onSave: async (id, payload) => {
             const updated = await patchBenchPoolCandidate({ id, data: payload });
-            setDrawerCandidate((prev) => (prev?.id === updated.id ? updated : prev));
             setContactCandidate((prev) => (prev?.id === updated.id ? updated : prev));
         },
         onStartEdit: () => setContactCandidate(null),
@@ -138,17 +129,6 @@ export function BenchPoolPage() {
 
     const openContactPanel = useCallback((candidate: BenchPoolCandidate) => {
         setContactCandidate(candidate);
-        setDrawerOpen(false);
-        setDrawerCandidate(null);
-    }, []);
-
-    const openDrawer = useCallback((candidate: BenchPoolCandidate) => {
-        setDrawerCandidate(candidate);
-        setDrawerOpen(true);
-    }, []);
-
-    const closeDrawer = useCallback(() => {
-        setDrawerOpen(false);
     }, []);
 
     const toggleSelect = useCallback((id: number, checked: boolean) => {
@@ -178,7 +158,6 @@ export function BenchPoolPage() {
         (saved: BenchPoolCandidate) => {
             invalidateList();
             void queryClient.invalidateQueries({ queryKey: benchpoolKeys.detail(saved.id) });
-            setDrawerCandidate((prev) => (prev?.id === saved.id ? saved : prev));
             setContactCandidate((prev) => (prev?.id === saved.id ? saved : prev));
             toast.success(editingCandidate ? 'Candidate updated' : 'Candidate added');
         },
@@ -195,10 +174,6 @@ export function BenchPoolPage() {
                 next.delete(Number(candidate.id));
                 return next;
             });
-            if (drawerCandidate?.id === candidate.id) {
-                setDrawerOpen(false);
-                setDrawerCandidate(null);
-            }
             if (contactCandidate?.id === candidate.id) {
                 setContactCandidate(null);
             }
@@ -209,7 +184,7 @@ export function BenchPoolPage() {
             setIsDeleting(false);
             setDeleteTarget(null);
         }
-    }, [contactCandidate?.id, drawerCandidate?.id, invalidateList]);
+    }, [contactCandidate?.id, invalidateList]);
 
     const handleBulkDelete = useCallback(async () => {
         setIsDeleting(true);
@@ -225,24 +200,6 @@ export function BenchPoolPage() {
             setBulkDeleteOpen(false);
         }
     }, [invalidateList, selectedIds]);
-
-    const handleDeleteResume = useCallback(
-        async (candidate: BenchPoolCandidate) => {
-            setIsDeletingResume(true);
-            try {
-                const updated = await benchpoolService.deleteResume(candidate.id);
-                invalidateList();
-                void queryClient.invalidateQueries({ queryKey: benchpoolKeys.detail(candidate.id) });
-                setDrawerCandidate((prev) => (prev?.id === candidate.id ? updated : prev));
-                toast.success('Resume deleted');
-            } catch (err) {
-                toast.error(getApiError(err) || 'Failed to delete resume');
-            } finally {
-                setIsDeletingResume(false);
-            }
-        },
-        [invalidateList, queryClient],
-    );
 
     const handleDownloadResumes = useCallback(async () => {
         if (selectedIds.size === 0) return;
@@ -340,7 +297,6 @@ export function BenchPoolPage() {
                                 onToggleSelectAll={toggleSelectAll}
                                 allSelected={allSelected}
                                 someSelected={someSelected}
-                                onRowClick={openDrawer}
                                 inlineEdit={{
                                     inlineDraft,
                                     editingCell,
@@ -383,21 +339,6 @@ export function BenchPoolPage() {
             </div>
             </div>
 
-            <CandidateDrawer
-                candidate={drawerCandidate}
-                open={drawerOpen}
-                onClose={closeDrawer}
-                onEdit={openEdit}
-                onPreviewResume={setPreviewCandidate}
-                onReplaceResume={(c) => {
-                    setEditingCandidate(c);
-                    setFocusResumeOnForm(true);
-                    setFormOpen(true);
-                }}
-                onDeleteResume={handleDeleteResume}
-                isDeletingResume={isDeletingResume}
-            />
-
             <BenchPoolFormModal
                 open={formOpen}
                 editing={editingCandidate}
@@ -408,19 +349,6 @@ export function BenchPoolPage() {
                     setFocusResumeOnForm(false);
                 }}
                 onSaved={handleSaved}
-            />
-
-            <ResumePreviewModal
-                open={Boolean(previewCandidate)}
-                title={resumeFilename(previewCandidate?.resume) ?? 'Resume'}
-                subtitle={previewCandidate?.full_name ?? ''}
-                savedHref={previewCandidate?.resume}
-                previewFetchHref={
-                    previewCandidate
-                        ? resolveMediaUrl(benchpoolService.resumeFileUrl(previewCandidate.id)) ?? undefined
-                        : undefined
-                }
-                onClose={() => setPreviewCandidate(null)}
             />
 
             <ConfirmDialog

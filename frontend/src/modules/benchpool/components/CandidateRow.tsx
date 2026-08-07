@@ -59,7 +59,7 @@ export const CandidateRow = memo(function CandidateRow({
     contactActive?: boolean;
     inlineEdit: BenchPoolRowInlineEdit;
     onSelect: (checked: boolean) => void;
-    onClick: () => void;
+    onClick?: () => void;
     onContact: () => void;
     onEdit: () => void;
     onDelete: () => void;
@@ -88,7 +88,7 @@ export const CandidateRow = memo(function CandidateRow({
     };
 
     const handleRowClick = () => {
-        if (isAnyInlineEditing) return;
+        if (!onClick || isAnyInlineEditing) return;
         clearPendingRowClick();
         clickTimerRef.current = setTimeout(() => {
             clickTimerRef.current = null;
@@ -180,18 +180,23 @@ export const CandidateRow = memo(function CandidateRow({
     return (
         <tr
             className={cn(
-                'group cursor-pointer transition-colors hover:bg-purple-50/40 focus-within:bg-purple-50/40',
+                'group transition-colors hover:bg-purple-50/40 focus-within:bg-purple-50/40',
+                onClick && 'cursor-pointer',
                 rowHighlighted && 'bg-purple-50/60',
             )}
-            onClick={handleRowClick}
-            onDoubleClick={handleRowDoubleClick}
-            tabIndex={0}
-            onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    if (!isAnyInlineEditing) onClick();
-                }
-            }}
+            {...(onClick
+                ? {
+                      onClick: handleRowClick,
+                      onDoubleClick: handleRowDoubleClick,
+                      tabIndex: 0,
+                      onKeyDown: (e: React.KeyboardEvent<HTMLTableRowElement>) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              if (!isAnyInlineEditing) onClick();
+                          }
+                      },
+                  }
+                : {})}
             aria-selected={selected}
         >
             <td className="w-10 px-3 py-3" onClick={(e) => e.stopPropagation()}>
@@ -236,7 +241,6 @@ export const CandidateRow = memo(function CandidateRow({
                     </div>
                 )}
             </td>
-            {readOnlyCell(String(candidate.id ?? '—'))}
             <td className={cell} onClick={(e) => e.stopPropagation()}>
                 <BenchPoolStatusSelect candidateId={candidate.id} status={candidate.status} />
             </td>
