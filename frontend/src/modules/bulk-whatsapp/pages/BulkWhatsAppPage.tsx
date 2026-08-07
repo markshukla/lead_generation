@@ -146,7 +146,7 @@ export function BulkWhatsAppPage({
         customAttachmentCount: 0,
         customSizeMb: 0,
         maxTotalAttachmentSizeMb: 0,
-        willSend: true,
+        willSend: campaign.stats.ready,
     };
 
     return (

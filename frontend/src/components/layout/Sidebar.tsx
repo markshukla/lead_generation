@@ -50,7 +50,13 @@ const bottomNavigation = [
 type MainNavItem = (typeof mainNavigation)[number];
 type ConnectNavItem = (typeof connectNavigation)[number];
 type BottomNavItem = (typeof bottomNavigation)[number];
-type SidebarItem = MainNavItem | ConnectNavItem | BottomNavItem;
+type BrandConnectNavItem = {
+    name: string;
+    href: string;
+    icon: typeof WhatsAppBrandIcon | typeof OutlookBrandIcon;
+    isBrand: true;
+};
+type SidebarItem = MainNavItem | ConnectNavItem | BottomNavItem | BrandConnectNavItem;
 
 function SidebarNavLink({
     item,
