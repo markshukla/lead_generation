@@ -93,4 +93,18 @@ export const API_ROUTES = {
         resumeDelete: (id: string | number) => `/benchpool/candidates/${id}/resume/`,
         resumeDownload: '/benchpool/candidates/resumes/download/',
     },
+    whatsapp: {
+        contacts: '/whatsapp/contacts/',
+        contactUnreadCount: '/whatsapp/contacts/unread_count/',
+        contactMarkRead: (id: string | number) => `/whatsapp/contacts/${id}/mark_read/`,
+        contactGetOrCreateByPhone: '/whatsapp/contacts/get_or_create_by_phone/',
+        contactSendTemplate: (id: string | number) => `/whatsapp/contacts/${id}/send_template/`,
+        contactSendMessage: (id: string | number) => `/whatsapp/contacts/${id}/send_message/`,
+        contactSendMedia: (id: string | number) => `/whatsapp/contacts/${id}/send_media/`,
+        contactBulkSend: '/whatsapp/contacts/bulk_send/',
+        messages: '/whatsapp/messages/',
+        templates: '/whatsapp/templates/',
+        templatesSyncMeta: '/whatsapp/templates/sync_meta/',
+        templateDetail: (id: string | number) => `/whatsapp/templates/${id}/`,
+    },
 } as const;

@@ -41,7 +41,9 @@ import { useResumeUploadLimits } from '@/hooks/useResumeUploadLimits';
 import { filterResumeFilesWithinLimit } from '@/modules/candidates/utils/resumeUploadValidation';
 import { downloadCandidateResumes } from '@/modules/candidates/utils/resumeDownload';
 import { BulkEmailModal } from '@/modules/bulk-email/components/BulkEmailModal';
+import { BulkWhatsAppModal } from '@/modules/bulk-whatsapp/components/BulkWhatsAppModal';
 import { SendChannelMenu } from '@/components/SendChannelMenu';
+import { useWhatsAppEnabled } from '@/hooks/useWhatsAppEnabled';
 import { toast } from 'sonner';
 import {
     createLaunchConfig,
@@ -148,6 +150,8 @@ function CandidatesPageInner() {
     const [selectedCandidateIds, setSelectedCandidateIds] = useState<Set<number>>(new Set());
     const [isDownloadingResumes, setIsDownloadingResumes] = useState(false);
     const [showBulkEmailModal, setShowBulkEmailModal] = useState(false);
+    const [showBulkWhatsAppModal, setShowBulkWhatsAppModal] = useState(false);
+    const { data: whatsAppEnabled } = useWhatsAppEnabled();
     const [bulkEmailLaunch, setBulkEmailLaunch] = useState<BulkEmailLaunchConfig | null>(null);
     const drawerRowRef = useRef<HTMLDivElement>(null);
     const tableCardRef = useRef<HTMLDivElement>(null);
@@ -276,9 +280,14 @@ function CandidatesPageInner() {
         setShowBulkEmailModal(true);
     }, [candidates, selectedCandidateIds]);
 
-    const openWhatsAppPlaceholder = useCallback(() => {
+    const openWhatsAppAction = useCallback(() => {
+        if (selectedCandidateIds.size === 0) return;
+        if (whatsAppEnabled) {
+            setShowBulkWhatsAppModal(true);
+            return;
+        }
         toast('WhatsApp send functionality will be implemented in a future release.');
-    }, []);
+    }, [selectedCandidateIds, whatsAppEnabled]);
 
     const {
         inlineDraft,
@@ -484,7 +493,7 @@ function CandidatesPageInner() {
                                 <SendChannelMenu
                                     disabled={isDownloadingResumes}
                                     onEmail={openBulkEmailModal}
-                                    onWhatsApp={openWhatsAppPlaceholder}
+                                    onWhatsApp={openWhatsAppAction}
                                 />
                                 <button
                                     type="button"
@@ -1179,6 +1188,15 @@ function CandidatesPageInner() {
             </div>
 
         {/* Modals */}
+            {whatsAppEnabled ? (
+                <BulkWhatsAppModal
+                    open={showBulkWhatsAppModal}
+                    onOpenChange={setShowBulkWhatsAppModal}
+                    candidates={candidates.filter(
+                        (c) => typeof c.id === 'number' && selectedCandidateIds.has(c.id),
+                    )}
+                />
+            ) : null}
             <BulkEmailModal
                 open={showBulkEmailModal}
                 onOpenChange={(nextOpen) => {

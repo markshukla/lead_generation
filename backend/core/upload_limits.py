@@ -104,8 +104,10 @@ def validate_jd_file_size(uploaded_file: Any) -> None:
 def public_upload_config() -> dict[str, Any]:
     """Serializable limits for ``GET /config/public/``."""
     from apps.candidates.services.resume_parser import get_supported_extensions
+    from core.whatsapp_feature import is_whatsapp_enabled
 
     return {
+        "enable_whatsapp": is_whatsapp_enabled(),
         "uploads": {
             "max_resume_file_size_mb": get_max_resume_file_size_mb(),
             "max_resume_file_bytes": get_max_resume_file_bytes(),

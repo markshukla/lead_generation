@@ -17,4 +17,25 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.dev")
 
 configure_spawn_safe_multiprocessing()
 
-application = get_asgi_application()
+django_asgi_app = get_asgi_application()
+
+from django.conf import settings
+
+if getattr(settings, "ENABLE_WHATSAPP", False):
+    from channels.auth import AuthMiddlewareStack
+    from channels.routing import ProtocolTypeRouter, URLRouter
+
+    from apps.whatsapp.routing import websocket_urlpatterns
+
+    application = ProtocolTypeRouter(
+        {
+            "http": django_asgi_app,
+            "websocket": AuthMiddlewareStack(
+                URLRouter(
+                    websocket_urlpatterns,
+                )
+            ),
+        }
+    )
+else:
+    application = django_asgi_app

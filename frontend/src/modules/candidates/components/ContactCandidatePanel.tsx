@@ -29,6 +29,11 @@ import {
     CandidateEmailPanel,
     type CandidateEmailPanelBackState,
 } from '@/modules/candidates/components/email/CandidateEmailPanel';
+import { ChatArea } from '@/components/whatsapp/ChatArea';
+import { useWhatsAppEnabled } from '@/hooks/useWhatsAppEnabled';
+import { useWhatsAppUnreadCount } from '@/hooks/useWhatsAppUnreadCount';
+import { apiClient } from '@/services/apiClient';
+import { API_ROUTES } from '@/services/apiRoutes';
 
 export type ContactPanelTab = 'email' | 'whatsapp' | 'notes' | 'calls' | 'calendar';
 
@@ -149,6 +154,9 @@ function ContactCandidatePanelInner({
     const [activeTab, setActiveTab] = useState<ContactPanelTab>(initialTab);
     /** Notes live in the notes API; fetch detail for full profile + documents */
     const [hydrated, setHydrated] = useState<Candidate>(candidate);
+    const [whatsappContact, setWhatsappContact] = useState<{ id: number; name: string; phone_number: string } | null>(null);
+    const { data: whatsAppEnabled } = useWhatsAppEnabled();
+    const { mutate: mutateUnreadCount } = useWhatsAppUnreadCount();
     const emailBackRef = useRef<CandidateEmailPanelBackState>({
         canBack: false,
         back: () => {},
@@ -179,6 +187,33 @@ function ContactCandidatePanelInner({
             cancelled = true;
         };
     }, [candidate]);
+
+    useEffect(() => {
+        if (!whatsAppEnabled || activeTab !== 'whatsapp' || !hydrated.phone || whatsappContact) {
+            return;
+        }
+        let cancelled = false;
+        apiClient
+            .post(API_ROUTES.whatsapp.contactGetOrCreateByPhone, {
+                phone_number: hydrated.phone,
+                name: hydrated.full_name || 'Candidate',
+            })
+            .then((res) => {
+                if (cancelled) return;
+                const contactData = res.data;
+                setWhatsappContact(contactData);
+                if (contactData.unread > 0) {
+                    apiClient
+                        .post(API_ROUTES.whatsapp.contactMarkRead(contactData.id))
+                        .then(() => mutateUnreadCount())
+                        .catch(() => undefined);
+                }
+            })
+            .catch(() => undefined);
+        return () => {
+            cancelled = true;
+        };
+    }, [activeTab, hydrated.phone, hydrated.full_name, mutateUnreadCount, whatsAppEnabled, whatsappContact]);
 
     const interviewTimeShort = hydrated.interview_schedule
         ? hydrated.interview_schedule.split(' - ')[0]?.trim() || hydrated.interview_schedule
@@ -364,6 +399,16 @@ function ContactCandidatePanelInner({
                         onBackStateChange={handleEmailBackState}
                     />
                 </div>
+            ) : activeTab === 'whatsapp' && whatsAppEnabled ? (
+                <div className="flex min-h-[550px] flex-1 flex-col overflow-hidden bg-[#efeae2]">
+                    {whatsappContact ? (
+                        <ChatArea contact={whatsappContact} hideHeader={true} />
+                    ) : (
+                        <div className="flex h-full flex-1 items-center justify-center bg-white p-8 text-sm text-gray-500">
+                            {hydrated.phone ? 'Loading WhatsApp chat...' : 'Candidate has no phone number.'}
+                        </div>
+                    )}
+                </div>
             ) : (
                 <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-white px-4 py-4">
                     <ContactTabPanelBody>
@@ -480,7 +525,7 @@ function ContactCandidatePanelInner({
                         'Cancel'
                     )}
                 </button>
-                {activeTab !== 'notes' && activeTab !== 'email' ? (
+                {activeTab !== 'notes' && activeTab !== 'email' && !(whatsAppEnabled && activeTab === 'whatsapp') ? (
                     <>
                         <button
                             type="button"

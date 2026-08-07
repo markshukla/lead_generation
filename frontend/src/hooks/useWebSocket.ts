@@ -1,0 +1,86 @@
+import { useEffect, useRef, useState } from 'react';
+import { apiClient } from '@/services/apiClient';
+import { API_ROUTES } from '@/services/apiRoutes';
+import { resolveWebSocketBaseUrl } from '@/services/apiBaseUrl';
+
+export function useWebSocket(contactId: string | null) {
+    const [messages, setMessages] = useState<any[]>([]);
+    const ws = useRef<WebSocket | null>(null);
+
+    useEffect(() => {
+        if (!contactId) return;
+
+        let reconnectTimer: ReturnType<typeof setTimeout>;
+
+        const connect = () => {
+            const wsUrl = `${resolveWebSocketBaseUrl()}/ws/whatsapp/${contactId}/`;
+            ws.current = new WebSocket(wsUrl);
+
+            ws.current.onopen = () => {
+                apiClient
+                    .get(API_ROUTES.whatsapp.messages, { params: { contact: contactId } })
+                    .then((res) => {
+                        const data = res.data;
+                        const history = data.results !== undefined ? data.results : data;
+                        setMessages(history);
+                    })
+                    .catch(() => {
+                        // WebSocket chat degrades gracefully when history fetch fails.
+                    });
+            };
+
+            ws.current.onmessage = (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+                    if (data.type === 'new_message') {
+                        setMessages((prev) => {
+                            const existingIndex = prev.findIndex((m) => m.id === data.message.id);
+                            if (existingIndex >= 0) {
+                                const newPrev = [...prev];
+                                newPrev[existingIndex] = { ...newPrev[existingIndex], ...data.message };
+                                return newPrev;
+                            }
+                            return [...prev, data.message];
+                        });
+                    } else if (data.type === 'status_update') {
+                        setMessages((prev) =>
+                            prev.map((msg) =>
+                                msg.id === data.message.id
+                                    ? {
+                                          ...msg,
+                                          status: data.message.status,
+                                          message_id: data.message.message_id,
+                                      }
+                                    : msg,
+                            ),
+                        );
+                    }
+                } catch {
+                    // Ignore malformed websocket payloads.
+                }
+            };
+
+            ws.current.onclose = () => {
+                reconnectTimer = setTimeout(connect, 3000);
+            };
+        };
+
+        connect();
+
+        return () => {
+            clearTimeout(reconnectTimer);
+            if (ws.current) {
+                ws.current.onclose = null;
+                ws.current.close();
+            }
+        };
+    }, [contactId]);
+
+    const sendMessage = (message: unknown) => {
+        if (ws.current && ws.current.readyState === WebSocket.OPEN) {
+            ws.current.send(JSON.stringify(message));
+        }
+    };
+
+    return { messages, setMessages, sendMessage };
+}

@@ -631,3 +631,32 @@ BEST_MATCH_DESIGNATION_TRIGRAM_MIN_LENGTH = env.int(
 )
 # 0 = no aggregate size cap (not recommended in production; set in .env, e.g. 52428800 for 50 MiB)
 RESUME_BULK_MAX_TOTAL_BYTES = env.int("RESUME_BULK_MAX_TOTAL_BYTES", default=0)
+
+# ------------------------------------------------------------------------------
+# WhatsApp (opt-in — default off; must not affect app when disabled)
+# ------------------------------------------------------------------------------
+ENABLE_WHATSAPP = env.bool("ENABLE_WHATSAPP", default=False)
+
+if ENABLE_WHATSAPP:
+    INSTALLED_APPS = ["daphne", *INSTALLED_APPS, "channels", "apps.whatsapp"]
+    ASGI_APPLICATION = "config.settings.asgi.application"
+
+    CELERY_BROKER_URL = env("CELERY_BROKER_URL", default="redis://localhost:6379/0")
+    CELERY_RESULT_BACKEND = env("CELERY_RESULT_BACKEND", default="redis://localhost:6379/0")
+    CELERY_ACCEPT_CONTENT = ["json"]
+    CELERY_TASK_SERIALIZER = "json"
+
+    CHANNEL_LAYERS = {
+        "default": {
+            "BACKEND": "channels_redis.core.RedisChannelLayer",
+            "CONFIG": {
+                "hosts": [env("REDIS_URL", default="redis://localhost:6379/1")],
+            },
+        },
+    }
+
+    WHATSAPP_ACCESS_TOKEN = env("WHATSAPP_TOKEN", default="")
+    WHATSAPP_PHONE_NUMBER_ID = env("PHONE_NUMBER_ID", default="")
+    WHATSAPP_VERIFY_TOKEN = env("VERIFY_TOKEN", default="lead_gen_secret_token")
+    WHATSAPP_WABA_ID = env("WABA_ID", default="")
+    WHATSAPP_APP_SECRET = env("WHATSAPP_APP_SECRET", default="")

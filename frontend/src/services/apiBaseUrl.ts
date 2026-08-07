@@ -77,3 +77,25 @@ export function resolveApiBaseUrl(): string {
     }
     return LOCAL_API_DEFAULT;
 }
+
+export function resolveWebSocketBaseUrl(): string {
+    const apiBase = resolveApiBaseUrl();
+    if (apiBase.startsWith('https://')) {
+        return `wss://${apiBase.slice('https://'.length)}`;
+    }
+    if (apiBase.startsWith('http://')) {
+        return `ws://${apiBase.slice('http://'.length)}`;
+    }
+    return apiBase.replace(/^http/, 'ws');
+}
+
+export function resolveMediaUrl(path: string): string {
+    if (!path) {
+        return path;
+    }
+    if (path.startsWith('http://') || path.startsWith('https://')) {
+        return path;
+    }
+    const normalized = path.startsWith('/') ? path : `/${path}`;
+    return `${resolveApiBaseUrl()}${normalized}`;
+}

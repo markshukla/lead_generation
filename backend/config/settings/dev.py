@@ -33,7 +33,7 @@ MIDDLEWARE.insert(4, "debug_toolbar.middleware.DebugToolbarMiddleware")
 def show_toolbar(request):
     """Disable toolbar on email sync routes (large SQL breaks sqlparse)."""
     path = getattr(request, "path", "") or ""
-    if path.startswith("/emails/"):
+    if path.startswith("/emails/") or path.startswith("/whatsapp/webhook"):
         return False
     return debug_toolbar_show(request)
 

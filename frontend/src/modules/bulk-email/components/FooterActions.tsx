@@ -16,6 +16,7 @@ type Props = {
     onViewReport?: () => void;
     onRetryFailed?: () => void;
     isRetrying?: boolean;
+    sendLabel?: string;
 };
 
 export function FooterActions({
@@ -31,6 +32,7 @@ export function FooterActions({
     onViewReport,
     onRetryFailed,
     isRetrying = false,
+    sendLabel = 'Send Emails',
 }: Props) {
     return (
         <footer className="shrink-0 border-t border-gray-200 bg-white/95 px-6 py-3 shadow-[0_-4px_24px_rgba(0,0,0,0.06)] backdrop-blur-sm">
@@ -114,7 +116,7 @@ export function FooterActions({
                         ) : (
                             <Send className="h-3.5 w-3.5" aria-hidden="true" />
                         )}
-                        {isSending ? 'Sending...' : 'Send Emails'}
+                        {isSending ? 'Sending...' : sendLabel}
                     </button>
                 </div>
             </div>

@@ -55,7 +55,9 @@ import { buildAtsTooltipContent } from '@/modules/jobs/utils/atsScoreFeedback';
 import { toast } from 'sonner';
 import { downloadCandidateResumes } from '@/modules/candidates/utils/resumeDownload';
 import { BulkEmailModal } from '@/modules/bulk-email/components/BulkEmailModal';
+import { BulkWhatsAppModal } from '@/modules/bulk-whatsapp/components/BulkWhatsAppModal';
 import type { BulkEmailLaunchConfig } from '@/modules/bulk-email/types';
+import { useWhatsAppEnabled } from '@/hooks/useWhatsAppEnabled';
 import { companiesService } from '@/modules/companies/services/companiesService';
 import { CandidatesListFilterToolbar } from '@/modules/candidates/components/CandidatesListFilterToolbar';
 import {
@@ -1128,6 +1130,8 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     const [isDownloadingResumes, setIsDownloadingResumes] = useState(false);
     const [shareFeedback, setShareFeedback] = useState<string | null>(null);
     const [showBulkEmailModal, setShowBulkEmailModal] = useState(false);
+    const [showBulkWhatsAppModal, setShowBulkWhatsAppModal] = useState(false);
+    const { data: whatsAppEnabled } = useWhatsAppEnabled();
     const [bulkEmailLaunch, setBulkEmailLaunch] = useState<BulkEmailLaunchConfig | null>(null);
     const [openingBulkEmail, setOpeningBulkEmail] = useState(false);
     const [showShortlistReport, setShowShortlistReport] = useState(false);
@@ -1590,7 +1594,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                     window.setTimeout(() => setShortlistReportModel(null), 180);
                     return;
                 }
-                if (showBulkEmailModal) {
+                if (showBulkEmailModal || showBulkWhatsAppModal) {
                     event.preventDefault();
                     return;
                 }
@@ -1612,7 +1616,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [expandedCandidateId, expandedDetailTab, onClose, open, showBulkEmailModal, showShortlistReport]);
+    }, [expandedCandidateId, expandedDetailTab, onClose, open, showBulkEmailModal, showBulkWhatsAppModal, showShortlistReport]);
 
     useEffect(() => {
         setExpandedCandidateId(null);
@@ -2121,11 +2125,16 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
 
     const openSendChannel = useCallback(
         async (channel: 'Email' | 'WhatsApp') => {
+            if (!job || selectedIds.size === 0) return;
+
             if (channel === 'WhatsApp') {
-                toast('WhatsApp send functionality will be implemented in a future release.');
+                if (whatsAppEnabled) {
+                    setShowBulkWhatsAppModal(true);
+                } else {
+                    toast('WhatsApp send functionality will be implemented in a future release.');
+                }
                 return;
             }
-            if (!job || selectedIds.size === 0) return;
 
             setOpeningBulkEmail(true);
             try {
@@ -2152,7 +2161,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                 setOpeningBulkEmail(false);
             }
         },
-        [bestMatchListParams, candidates, job, jobDetailQuery.data, jobIdNum, ordering, selectedIds, totalCount],
+        [bestMatchListParams, candidates, job, jobDetailQuery.data, jobIdNum, ordering, selectedIds, totalCount, whatsAppEnabled],
     );
 
     if (!open || !job) return null;
@@ -3294,6 +3303,15 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                 }}
                 launch={bulkEmailLaunch}
             />
+            {whatsAppEnabled ? (
+                <BulkWhatsAppModal
+                    open={showBulkWhatsAppModal}
+                    onOpenChange={setShowBulkWhatsAppModal}
+                    candidates={Array.from(selectedIds)
+                        .map((id) => candidates.find((c) => candidateNumericId(c) === id))
+                        .filter(Boolean)}
+                />
+            ) : null}
             <ShortlistStatusReportModal
                 open={showShortlistReport}
                 model={shortlistReportModel}

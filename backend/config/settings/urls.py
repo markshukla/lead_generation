@@ -41,6 +41,9 @@ urlpatterns = [
     path("master/", include("master.urls")),
 ]
 
+if getattr(settings, "ENABLE_WHATSAPP", False):
+    urlpatterns.append(path("whatsapp/", include("apps.whatsapp.urls")))
+
 urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
 urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
 

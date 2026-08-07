@@ -21,6 +21,8 @@ import {
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import { AppLogo, OutlookBrandIcon, WhatsAppBrandIcon } from '@/brand';
+import { useWhatsAppEnabled } from '@/hooks/useWhatsAppEnabled';
+import { useWhatsAppUnreadCount } from '@/hooks/useWhatsAppUnreadCount';
 
 const mainNavigation = [
     { name: 'Candidates', href: '/candidates', icon: Users },
@@ -50,7 +52,15 @@ type ConnectNavItem = (typeof connectNavigation)[number];
 type BottomNavItem = (typeof bottomNavigation)[number];
 type SidebarItem = MainNavItem | ConnectNavItem | BottomNavItem;
 
-function SidebarNavLink({ item, pathname }: { item: SidebarItem; pathname: string }) {
+function SidebarNavLink({
+    item,
+    pathname,
+    badgeCount,
+}: {
+    item: SidebarItem;
+    pathname: string;
+    badgeCount?: number;
+}) {
     const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
     const isBrand = 'isBrand' in item && item.isBrand;
     return (
@@ -80,6 +90,11 @@ function SidebarNavLink({ item, pathname }: { item: SidebarItem; pathname: strin
                     />
                 )}
                 {item.name}
+                {badgeCount ? (
+                    <span className="ml-auto bg-[#1b9e59] text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[20px] text-center shrink-0">
+                        {badgeCount}
+                    </span>
+                ) : null}
             </Link>
         </li>
     );
@@ -89,6 +104,16 @@ export function Sidebar() {
     const pathname = usePathname();
     const [isOpen, setIsOpen] = useState(false);
     const { name, role, initials, profile_picture } = useProfile();
+    const { data: whatsAppEnabled } = useWhatsAppEnabled();
+    const { unreadCount } = useWhatsAppUnreadCount();
+
+    const connectItems: SidebarItem[] = whatsAppEnabled
+        ? [
+              connectNavigation[0],
+              { name: 'WA Templates', href: '/whatsapp-templates', icon: WhatsAppBrandIcon, isBrand: true as const },
+              connectNavigation[1],
+          ]
+        : [...connectNavigation];
 
     return (
         <>
@@ -121,8 +146,13 @@ export function Sidebar() {
                             </span>
                         </li>
 
-                        {connectNavigation.map((item) => (
-                            <SidebarNavLink key={item.name} item={item} pathname={pathname} />
+                        {connectItems.map((item) => (
+                            <SidebarNavLink
+                                key={item.name}
+                                item={item}
+                                pathname={pathname}
+                                badgeCount={whatsAppEnabled && item.name === 'WhatsApp' ? unreadCount : undefined}
+                            />
                         ))}
 
                         {bottomNavigation.map((item) => (

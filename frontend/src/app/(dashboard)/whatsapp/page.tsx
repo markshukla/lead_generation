@@ -1,4 +1,15 @@
-export default function WhatsAppPage() {
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import { ContactList } from '@/components/whatsapp/ContactList';
+import { ChatArea } from '@/components/whatsapp/ChatArea';
+import { AddCustomerModal } from '@/components/whatsapp/AddCustomerModal';
+import { useWhatsAppUnreadCount } from '@/hooks/useWhatsAppUnreadCount';
+import { useWhatsAppEnabled } from '@/hooks/useWhatsAppEnabled';
+import { apiClient } from '@/services/apiClient';
+import { API_ROUTES } from '@/services/apiRoutes';
+
+function WhatsAppPlaceholder() {
     return (
         <div className="flex flex-col gap-2 max-w-2xl">
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#31115F]">WhatsApp</h1>
@@ -7,4 +18,92 @@ export default function WhatsAppPage() {
             </p>
         </div>
     );
+}
+
+function WhatsAppPageEnabled() {
+    const [contacts, setContacts] = useState<any[]>([]);
+    const [activeContact, setActiveContact] = useState<any>(null);
+    const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+    const [searchQuery, setSearchQuery] = useState('');
+    const { mutate: mutateUnreadCount } = useWhatsAppUnreadCount();
+
+    const fetchContacts = useCallback(async (search: string = '') => {
+        try {
+            const response = await apiClient.get(API_ROUTES.whatsapp.contacts, {
+                params: search ? { search } : undefined,
+            });
+            const data = response.data;
+            setContacts(data.results !== undefined ? data.results : data);
+        } catch {
+            // WhatsApp list degrades gracefully when API is unavailable.
+        }
+    }, []);
+
+    useEffect(() => {
+        const timeoutId = setTimeout(() => {
+            void fetchContacts(searchQuery);
+        }, 300);
+        return () => clearTimeout(timeoutId);
+    }, [fetchContacts, searchQuery]);
+
+    const handleSaveCustomer = async (contactData: Record<string, unknown>) => {
+        try {
+            const response = await apiClient.post(API_ROUTES.whatsapp.contacts, contactData);
+            const newContact = response.data;
+            setContacts((prev) => [newContact, ...prev]);
+            handleSelectContact(newContact.id.toString(), newContact.name);
+        } catch {
+            // Caller UI remains unchanged on failure.
+        }
+    };
+
+    const handleSelectContact = async (id: string, name: string) => {
+        const contact = contacts.find((c: any) => c.id.toString() === id.toString());
+        if (contact) {
+            setActiveContact(contact);
+
+            if (contact.unread > 0) {
+                setContacts((prev) =>
+                    prev.map((c) => (c.id.toString() === id.toString() ? { ...c, unread: 0 } : c)),
+                );
+                try {
+                    await apiClient.post(API_ROUTES.whatsapp.contactMarkRead(id));
+                    mutateUnreadCount();
+                } catch {
+                    // Unread badge refresh is best-effort.
+                }
+            }
+        } else {
+            setActiveContact({ id, name, phone_number: '' });
+        }
+    };
+
+    return (
+        <div className="h-[calc(100vh-3.5rem)] -m-4 sm:-m-6 lg:-m-8 flex overflow-hidden bg-white">
+            <ContactList
+                contacts={contacts}
+                activeContactId={activeContact?.id?.toString() || null}
+                onSelectContact={handleSelectContact}
+                onAddCustomer={() => setIsAddModalOpen(true)}
+                searchQuery={searchQuery}
+                onSearchChange={setSearchQuery}
+            />
+            <ChatArea contact={activeContact} />
+            <AddCustomerModal
+                isOpen={isAddModalOpen}
+                onClose={() => setIsAddModalOpen(false)}
+                onSave={handleSaveCustomer}
+            />
+        </div>
+    );
+}
+
+export default function WhatsAppPage() {
+    const { data: enabled, isLoading } = useWhatsAppEnabled();
+
+    if (isLoading || !enabled) {
+        return <WhatsAppPlaceholder />;
+    }
+
+    return <WhatsAppPageEnabled />;
 }
