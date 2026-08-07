@@ -49,7 +49,6 @@ from apps.email_sync.services.bulk_email_coordinator_service import (
 )
 from apps.email_sync.services.bulk_email_security_service import sanitize_email_subject
 from apps.email_sync.utils.email_identity import normalize_email
-from apps.jobs.models import JobDescription
 
 STALE_SENDING_RECOVERY_MESSAGE = user_message_for_code(BulkEmailErrorCode.UNKNOWN_ERROR)
 STALE_SENDING_UNCONFIRMED_MESSAGE = (

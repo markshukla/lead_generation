@@ -3,7 +3,7 @@ from django.db import models
 from django.db.models import Q
 
 from apps.authentication.manager import UserManager
-from core.enums import LoginMethodTypeChoice, UserRoleChoice
+from core.enums import UserRoleChoice
 from core.mixins import CustomFileField
 from core.models import BaseModel
 

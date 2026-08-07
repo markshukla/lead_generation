@@ -244,7 +244,7 @@ def _empty_result(warnings: list[str]) -> dict[str, Any]:
             },
             "extracted_by_rules": [],
             "missing_critical_fields": list(CRITICAL_FIELDS),
-            "confidence_breakdown": {key: 0.0 for key in CRITICAL_FIELDS},
+            "confidence_breakdown": dict.fromkeys(CRITICAL_FIELDS, 0.0),
             "confidence_percent": 0,
             "summary": " ".join(warnings) if warnings else "No candidate details were detected.",
             "user_message": warnings[0] if warnings else "No candidate details were detected from this resume.",

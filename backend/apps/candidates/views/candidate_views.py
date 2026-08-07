@@ -23,6 +23,7 @@ from rest_framework.filters import OrderingFilter
 from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError as DRFValidationError
 from drf_spectacular.utils import extend_schema, extend_schema_view
+from core.parsing.exceptions import UnsupportedDocumentError
 
 from apps.candidates import selectors
 from apps.candidates.services import candidate_service, resume_service
@@ -71,6 +72,24 @@ from core.serializers import UserMiniSerializer
 from core.storage_errors import StorageConfigurationError, is_storage_configuration_error
 
 logger = logging.getLogger(__name__)
+
+_RESUME_PARSE_GENERIC_ERROR = (
+    "We could not parse this resume. Try another file or fill the form manually."
+)
+
+
+def _parse_resume_upload_for_api(resume_file, *, log_event: str, request) -> dict:
+    try:
+        return resume_service.parse_resume_upload(resume_file)
+    except resume_service.ResumeParseError as exc:
+        raise DRFValidationError({"resume": str(exc)}) from exc
+    except Exception as exc:
+        logger.exception(
+            "%s request_id=%s",
+            log_event,
+            getattr(request, "request_id", "-"),
+        )
+        raise DRFValidationError({"resume": _RESUME_PARSE_GENERIC_ERROR}) from exc
 
 
 @extend_schema_view(
@@ -190,6 +209,42 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
         used.add(candidate_name)
         return candidate_name
 
+    @staticmethod
+    def _pop_job_link_write_fields(payload: dict):
+        job_links = payload.pop("candidate_job_links", None)
+        job_ids = payload.pop("job_description_ids", None)
+        payload.pop("job_description_id", None)
+        return job_links, job_ids
+
+    def _sync_recruiter_job_links_after_write(
+        self,
+        *,
+        candidate,
+        job_links,
+        job_ids,
+        link_src,
+    ):
+        try:
+            if job_links is not None:
+                candidate_service.sync_recruiter_job_links(
+                    user=self.request.user,
+                    candidate=candidate,
+                    job_links=job_links,
+                    company_id=self.request.headers.get("X-Company-Id"),
+                    link_source=link_src,
+                )
+            elif job_ids is not None:
+                candidate_service.sync_recruiter_job_links(
+                    user=self.request.user,
+                    candidate=candidate,
+                    job_description_ids=job_ids,
+                    company_id=self.request.headers.get("X-Company-Id"),
+                    link_source=link_src,
+                )
+        except ValueError as exc:
+            field = "candidate_job_links" if job_links is not None else "job_description_ids"
+            raise DRFValidationError({field: str(exc)}) from exc
+
     # ------------------------------------------------------------------
     # Write overrides — delegate to service layer
     # ------------------------------------------------------------------
@@ -197,9 +252,7 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
     def perform_create(self, serializer):
         with transaction.atomic():
             payload = dict(serializer.validated_data)
-            job_links = payload.pop("candidate_job_links", None)
-            job_ids = payload.pop("job_description_ids", None)
-            payload.pop("job_description_id", None)
+            job_links, job_ids = self._pop_job_link_write_fields(payload)
             link_src = candidate_service.infer_job_link_source_for_write(
                 bulk_import_state=payload.get("bulk_import_state"),
             )
@@ -207,33 +260,17 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
                 validated_data=payload,
                 owner=self.request.user,
             )
-            try:
-                if job_links is not None:
-                    candidate_service.sync_recruiter_job_links(
-                        user=self.request.user,
-                        candidate=serializer.instance,
-                        job_links=job_links,
-                        company_id=self.request.headers.get("X-Company-Id"),
-                        link_source=link_src,
-                    )
-                elif job_ids is not None:
-                    candidate_service.sync_recruiter_job_links(
-                        user=self.request.user,
-                        candidate=serializer.instance,
-                        job_description_ids=job_ids,
-                        company_id=self.request.headers.get("X-Company-Id"),
-                        link_source=link_src,
-                    )
-            except ValueError as exc:
-                field = "candidate_job_links" if job_links is not None else "job_description_ids"
-                raise DRFValidationError({field: str(exc)}) from exc
+            self._sync_recruiter_job_links_after_write(
+                candidate=serializer.instance,
+                job_links=job_links,
+                job_ids=job_ids,
+                link_src=link_src,
+            )
 
     def perform_update(self, serializer):
         with transaction.atomic():
             payload = dict(serializer.validated_data)
-            job_links = payload.pop("candidate_job_links", None)
-            job_ids = payload.pop("job_description_ids", None)
-            payload.pop("job_description_id", None)
+            job_links, job_ids = self._pop_job_link_write_fields(payload)
             inst = serializer.instance
             bulk_state = payload.get("bulk_import_state")
             if bulk_state is None:
@@ -245,26 +282,12 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
                 user=self.request.user,
                 company_id=self.request.headers.get("X-Company-Id"),
             )
-            try:
-                if job_links is not None:
-                    candidate_service.sync_recruiter_job_links(
-                        user=self.request.user,
-                        candidate=serializer.instance,
-                        job_links=job_links,
-                        company_id=self.request.headers.get("X-Company-Id"),
-                        link_source=link_src,
-                    )
-                elif job_ids is not None:
-                    candidate_service.sync_recruiter_job_links(
-                        user=self.request.user,
-                        candidate=serializer.instance,
-                        job_description_ids=job_ids,
-                        company_id=self.request.headers.get("X-Company-Id"),
-                        link_source=link_src,
-                    )
-            except ValueError as exc:
-                field = "candidate_job_links" if job_links is not None else "job_description_ids"
-                raise DRFValidationError({field: str(exc)}) from exc
+            self._sync_recruiter_job_links_after_write(
+                candidate=serializer.instance,
+                job_links=job_links,
+                job_ids=job_ids,
+                link_src=link_src,
+            )
 
     # ------------------------------------------------------------------
     # Extra actions
@@ -638,20 +661,11 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
     def parse_resume(self, request):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        try:
-            result = resume_service.parse_resume_upload(serializer.validated_data["resume"])
-        except resume_service.ResumeParseError as exc:
-            raise DRFValidationError({"resume": str(exc)}) from exc
-        except Exception as exc:
-            logger.exception(
-                "parse_resume_unexpected_error request_id=%s",
-                getattr(request, "request_id", "-"),
-            )
-            raise DRFValidationError({
-                "resume": (
-                    "We could not parse this resume. Try another file or fill the form manually."
-                ),
-            }) from exc
+        result = _parse_resume_upload_for_api(
+            serializer.validated_data["resume"],
+            log_event="parse_resume_unexpected_error",
+            request=request,
+        )
         return Response(result, status=status.HTTP_200_OK)
 
     @extend_schema(**CandidateAPIView_BULK_PARSE_RESUME)
@@ -680,20 +694,11 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         resume_file = serializer.validated_data["resume"]
-        try:
-            resume_payload = resume_service.parse_resume_upload(resume_file)
-        except resume_service.ResumeParseError as exc:
-            raise DRFValidationError({"resume": str(exc)}) from exc
-        except Exception as exc:
-            logger.exception(
-                "score_resume_unexpected_error request_id=%s",
-                getattr(request, "request_id", "-"),
-            )
-            raise DRFValidationError({
-                "resume": (
-                    "We could not parse this resume. Try another file or fill the form manually."
-                ),
-            }) from exc
+        resume_payload = _parse_resume_upload_for_api(
+            resume_file,
+            log_event="score_resume_unexpected_error",
+            request=request,
+        )
 
         from apps.candidates.models import Candidate
         from apps.candidates.ats.scoring import (
@@ -746,6 +751,8 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
                 jd_payload = jd_parser.parse_job_description_upload(jd_file)
             else:
                 jd_payload = jd_parser.parse_job_description_text(jd_text)
+        except UnsupportedDocumentError as exc:
+            raise DRFValidationError({"jd": str(exc)}) from exc
         except Exception as exc:
             logger.exception(
                 "score_jd_parse_unexpected_error request_id=%s",

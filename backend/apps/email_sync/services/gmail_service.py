@@ -8,7 +8,7 @@ import base64
 import logging
 import re
 from email.utils import parsedate_to_datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from django.conf import settings
 from django.utils import timezone

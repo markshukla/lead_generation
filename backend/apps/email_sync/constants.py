@@ -7,7 +7,6 @@ Tunable limits (page size, batch size, body length) live in Django settings / .e
 
 from apps.email_sync.config.constants import (
     build_outlook_auth_config_message,
-    OUTLOOK_GRAPH_REQUIRED_SETTINGS,
 )
 
 GRAPH_API_BASE_URL = "https://graph.microsoft.com/v1.0"

@@ -7,7 +7,8 @@ from io import BytesIO
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import SimpleTestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import SimpleTestCase, override_settings
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -20,16 +21,16 @@ from apps.candidates.ats.constants import JOB_MATCH_TOTAL_POINTS
 from apps.candidates.ats.scoring import (
     build_candidate_ats_profile,
     calculate_candidate_profile_ats_score,
-    calculate_job_match_ats_score,
-    calculate_job_match_ats_score_normalized,
 )
 from apps.candidates.models import Candidate
 from apps.candidates.models.candidate_job_corelation_model import CandidateJobCorelation
 from apps.candidates.choices import CandidateJobStage
+from apps.candidates.serializers import ATSScoreJDSerializer
 from apps.candidates.services import candidate_service
 from apps.jobs.models import JobDescription
 from apps.jobs.services import job_service
 from apps.leads.models.lead_model import Lead
+from core.parsing.exceptions import UnsupportedDocumentError
 
 LLM_SCORING_PATCH = "apps.candidates.ats.llm_scoring.llm_scoring_service"
 
@@ -78,6 +79,20 @@ class ATSScoringUnitTests(SimpleTestCase):
         self.assertEqual(feedback["skills"], "30/30 (Present)")
 
     # Job-match LLM scoring tests live in test_ats_scoring_errors.py
+
+
+class ATSScoreJDSerializerTests(SimpleTestCase):
+    @override_settings(MAX_JD_FILE_SIZE_MB=1)
+    def test_rejects_oversized_jd_file(self):
+        serializer = ATSScoreJDSerializer(
+            data={
+                "resume": SimpleUploadedFile("resume.pdf", b"%PDF-1.4\nresume", content_type="application/pdf"),
+                "jd": SimpleUploadedFile("jd.pdf", b"x" * (1024 * 1024 + 1), content_type="application/pdf"),
+            }
+        )
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn("jd", serializer.errors)
 
 
 class ATSScoringApiTests(APITestCase):
@@ -144,6 +159,37 @@ class ATSScoringApiTests(APITestCase):
         data = response.data["data"]
         self.assertIn("ats_score", data)
         self.assertLessEqual(float(data["ats_score"]), 100.0)
+
+    @patch("apps.candidates.services.resume_service.parse_resume_upload")
+    @patch("apps.jobs.services.jd_parser.parse_job_description_upload")
+    def test_score_jd_returns_validation_error_for_unsupported_document(
+        self,
+        mock_jd_parse,
+        mock_resume_parse,
+    ):
+        mock_resume_parse.return_value = {
+            "fields": {"skills": ["Python"], "years_of_experience": 5},
+            "raw_text": "Python developer with five years experience.",
+        }
+        mock_jd_parse.side_effect = UnsupportedDocumentError(
+            "Unsupported job description format for autofill."
+        )
+        resume_file = BytesIO(b"dummy pdf")
+        resume_file.name = "resume.pdf"
+        jd_file = BytesIO(b"dummy jd")
+        jd_file.name = "jd.docx"
+
+        response = self.client.post(
+            "/candidates/candidates/score-jd/",
+            {"resume": resume_file, "jd": jd_file},
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            response.data["error"]["fields"]["jd"],
+            "Unsupported job description format for autofill.",
+        )
 
     def test_score_jd_no_resume(self):
         response = self.client.post("/candidates/candidates/score-jd/", {}, format="multipart")

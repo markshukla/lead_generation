@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 from decimal import Decimal, InvalidOperation
+from enum import Enum
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -109,6 +110,20 @@ def validate_money_optional(value: Any, label: str) -> Decimal | None:
     if d < 0:
         raise ValueError(f"{label} cannot be negative.")
     return d
+
+
+def validate_bulk_import_state_optional(
+    value: str | None,
+    *,
+    enum_class: type[Enum],
+    default: str,
+) -> str:
+    if value in (None, ""):
+        return default
+    allowed = {member.value for member in enum_class.__members__.values()}
+    if value not in allowed:
+        raise ValueError(f"Must be one of: {sorted(allowed)}")
+    return value
 
 
 def validate_secondary_emails_list(secondary: list[str] | None, primary: str) -> list[str]:

@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from apps.authentication import selectors as auth_selectors
 from apps.authentication.helpers import handle_file_field_update
-from apps.authentication.models import EmailPhoneVerification, Session, User
+from apps.authentication.models import User
 from core.validations import CustomValidationError
 
 
@@ -36,7 +36,6 @@ def reset_password(*, token: str, new_password: str, email: str = None, phone: s
     if email and phone:
         raise CustomValidationError({"message": "Provide only one of email or phone."})
 
-    lookup = {"email": email} if email else {"phone": phone}
     verification = auth_selectors.get_verification_by_temp_token(
         token=token,
         email=email,

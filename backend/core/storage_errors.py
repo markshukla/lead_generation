@@ -52,9 +52,7 @@ def _matches_storage_configuration(exc: BaseException) -> bool:
 
     try:
         from botocore.exceptions import (
-            BotoCoreError,
             ClientError,
-            ConnectionClosedError,
             ConnectTimeoutError,
             EndpointConnectionError,
             NoCredentialsError,
@@ -62,8 +60,7 @@ def _matches_storage_configuration(exc: BaseException) -> bool:
             ReadTimeoutError,
         )
     except ImportError:
-        BotoCoreError = ClientError = ConnectionClosedError = ConnectTimeoutError = ()  # type: ignore[misc, assignment]
-        EndpointConnectionError = NoCredentialsError = PartialCredentialsError = ReadTimeoutError = ()  # type: ignore[misc, assignment]
+        return False
 
     if isinstance(exc, (NoCredentialsError, PartialCredentialsError, EndpointConnectionError)):
         return True

@@ -114,8 +114,6 @@ def verify_email_or_phone_otp(*, otp: str, email: str = None, phone: str = None)
     if not email and not phone:
         raise CustomValidationError({"message": "Email or phone must be provided."})
 
-    lookup = {"email": email} if email else {"phone": phone}
-
     verification = auth_selectors.get_verification_by_lookup(email=email, phone=phone)
     if verification is None:
         raise CustomValidationError({"message": "No verification record found."})
@@ -147,8 +145,6 @@ def validate_and_register_user(validated_data: dict, token: str) -> dict:
 
     if not email and not phone:
         raise CustomValidationError({"message": "Either email or phone is required."})
-
-    lookup = {"email": email} if email else {"phone": phone}
 
     verification = auth_selectors.get_verification_by_temp_token(
         token=token,

@@ -1,4 +1,6 @@
-from drf_spectacular.utils import OpenApiParameter, OpenApiExample
+from drf_spectacular.utils import OpenApiParameter
+
+from core.openapi_schema import openapi_error_400_schema
 
 GoogleMapLocationSearchExtender_GET = {
     "summary": "Search Google Places for location suggestions",
@@ -20,14 +22,8 @@ GoogleMapLocationSearchExtender_GET = {
                 "example": ["New York, NY, USA", "New Delhi, Delhi, India"]
             }
         },
-        "400": {
-            "description": "Bad request - missing input parameter or API error",
-            "schema": {
-                "type": "object",
-                "properties": {
-                    "error": {"type": "string"}
-                }
-            }
-        }
+        "400": openapi_error_400_schema(
+            description="Bad request - missing input parameter or API error",
+        ),
     }
 }

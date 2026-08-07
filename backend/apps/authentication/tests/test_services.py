@@ -3,7 +3,7 @@ from django.utils import timezone
 from datetime import timedelta
 from apps.authentication.models import EmailPhoneVerification
 from apps.authentication.services.auth_service import UserLoginService, save_session, extend_session_end_time
-from apps.authentication.services.otp_service import generate_email_otp, verify_email_or_phone_otp, send_password_reset_otp
+from apps.authentication.services.otp_service import generate_email_otp, verify_email_or_phone_otp
 from apps.authentication.tests.factories import UserFactory, SessionFactory
 from core.validations import CustomValidationError
 from unittest.mock import patch

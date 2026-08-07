@@ -478,7 +478,6 @@ class JobDescriptionParseDocumentUploadTests(APITestCase):
 
     @staticmethod
     def _build_pdf_upload(name: str, lines: list[str]) -> SimpleUploadedFile:
-        from io import BytesIO
 
         def _escape_pdf_text(value: str) -> str:
             return value.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
@@ -640,38 +639,56 @@ class JobDescriptionClientJobIdApiTests(APITestCase):
             company_domain="",
         )
 
+    def _create_payload(self, **fields):
+        payload = {"owner_id": self.user.pk}
+        payload.update(fields)
+        return payload
+
     def test_create_without_client_job_id_assigns_sequential_ids_per_client_company(self):
-        r1 = self.client.post("/jobs/job-descriptions/", {"lead": self.lead_a.pk}, format="json")
+        r1 = self.client.post(
+            "/jobs/job-descriptions/",
+            self._create_payload(lead=self.lead_a.pk),
+            format="json",
+        )
         self.assertEqual(r1.status_code, status.HTTP_201_CREATED)
         self.assertTrue(r1.data["success"])
         self.assertEqual(r1.data["data"]["client_job_id"], 1)
 
-        r2 = self.client.post("/jobs/job-descriptions/", {"lead": self.lead_b.pk}, format="json")
+        r2 = self.client.post(
+            "/jobs/job-descriptions/",
+            self._create_payload(lead=self.lead_b.pk),
+            format="json",
+        )
         self.assertEqual(r2.status_code, status.HTTP_201_CREATED)
         self.assertEqual(r2.data["data"]["client_job_id"], 2)
 
     def test_manual_client_job_id_supported_and_auto_fills_after_high_manual_id(self):
         r_manual = self.client.post(
             "/jobs/job-descriptions/",
-            {"lead": self.lead_a.pk, "client_job_id": 900},
+            self._create_payload(lead=self.lead_a.pk, client_job_id=900),
             format="json",
         )
         self.assertEqual(r_manual.status_code, status.HTTP_201_CREATED)
         self.assertEqual(r_manual.data["data"]["client_job_id"], 900)
 
-        r_auto = self.client.post("/jobs/job-descriptions/", {"lead": self.lead_b.pk}, format="json")
+        r_auto = self.client.post(
+            "/jobs/job-descriptions/",
+            self._create_payload(lead=self.lead_b.pk),
+            format="json",
+        )
         self.assertEqual(r_auto.status_code, status.HTTP_201_CREATED)
         self.assertEqual(r_auto.data["data"]["client_job_id"], 901)
 
     def test_duplicate_client_job_id_same_company_rejected_across_leads(self):
         JobDescription.objects.create(
             lead=self.lead_a,
+            owner=self.user,
             client_job_id=4242,
             industry_designation="Existing",
         )
         r = self.client.post(
             "/jobs/job-descriptions/",
-            {"lead": self.lead_b.pk, "client_job_id": 4242},
+            self._create_payload(lead=self.lead_b.pk, client_job_id=4242),
             format="json",
         )
         self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST)
@@ -689,19 +706,23 @@ class JobDescriptionClientJobIdApiTests(APITestCase):
         )
         self.client.post(
             "/jobs/job-descriptions/",
-            {"lead": self.lead_a.pk, "client_job_id": 55},
+            self._create_payload(lead=self.lead_a.pk, client_job_id=55),
             format="json",
         )
         r = self.client.post(
             "/jobs/job-descriptions/",
-            {"lead": other.pk, "client_job_id": 55},
+            self._create_payload(lead=other.pk, client_job_id=55),
             format="json",
         )
         self.assertEqual(r.status_code, status.HTTP_201_CREATED)
         self.assertEqual(r.data["data"]["client_job_id"], 55)
 
     def test_unscoped_lead_allocates_per_lead_only(self):
-        r1 = self.client.post("/jobs/job-descriptions/", {"lead": self.lead_solo.pk}, format="json")
+        r1 = self.client.post(
+            "/jobs/job-descriptions/",
+            self._create_payload(lead=self.lead_solo.pk),
+            format="json",
+        )
         self.assertEqual(r1.status_code, status.HTTP_201_CREATED)
         self.assertEqual(r1.data["data"]["client_job_id"], 1)
         # Second contact at same "unknown" company: new lead with empty company → independent sequence
@@ -713,7 +734,11 @@ class JobDescriptionClientJobIdApiTests(APITestCase):
             company_name="",
             company_domain="",
         )
-        r2 = self.client.post("/jobs/job-descriptions/", {"lead": lead_solo_2.pk}, format="json")
+        r2 = self.client.post(
+            "/jobs/job-descriptions/",
+            self._create_payload(lead=lead_solo_2.pk),
+            format="json",
+        )
         self.assertEqual(r2.status_code, status.HTTP_201_CREATED)
         self.assertEqual(r2.data["data"]["client_job_id"], 1)
 
@@ -733,16 +758,21 @@ class JobDescriptionStructuredFieldsApiTests(APITestCase):
             company_name="Structured Co",
         )
 
+    def _create_payload(self, **fields):
+        payload = {"owner_id": self.user.pk}
+        payload.update(fields)
+        return payload
+
     def test_create_accepts_structured_jd_arrays(self):
         response = self.client.post(
             "/jobs/job-descriptions/",
-            {
-                "lead": self.lead.pk,
-                "client_job_designation": "Backend Engineer",
-                "mandatory_skills": ["Python", "Django"],
-                "optional_skills": ["AWS"],
-                "key_responsibilities": ["Build APIs", "Improve observability"],
-            },
+            self._create_payload(
+                lead=self.lead.pk,
+                client_job_designation="Backend Engineer",
+                mandatory_skills=["Python", "Django"],
+                optional_skills=["AWS"],
+                key_responsibilities=["Build APIs", "Improve observability"],
+            ),
             format="json",
         )
 
@@ -757,7 +787,10 @@ class JobDescriptionStructuredFieldsApiTests(APITestCase):
     def test_create_defaults_structured_jd_arrays_to_empty_lists(self):
         response = self.client.post(
             "/jobs/job-descriptions/",
-            {"lead": self.lead.pk, "client_job_designation": "Empty Arrays Role"},
+            self._create_payload(
+                lead=self.lead.pk,
+                client_job_designation="Empty Arrays Role",
+            ),
             format="json",
         )
 

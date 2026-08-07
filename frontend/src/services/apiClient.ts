@@ -16,42 +16,12 @@ type RetryableConfig = InternalAxiosRequestConfig & { _retry?: boolean };
 
 let refreshInFlight: Promise<string> | null = null;
 
-function getStoredAuthState() {
-    if (typeof window === 'undefined') {
-        return { token: false, refresh: false };
-    }
-    return {
-        token: Boolean(localStorage.getItem('token')),
-        refresh: Boolean(localStorage.getItem('refresh_token')),
-    };
-}
-
-function logAuthEvent(event: 'REQUEST' | 'REFRESH' | 'LOGOUT' | 'REDIRECT', details: Record<string, unknown>) {
-    console.info(`[AUTH ${event}]`, {
-        file: 'frontend/src/services/apiClient.ts',
-        ...details,
-        ...getStoredAuthState(),
-    });
-}
-
 function clearAuthStorageAndRedirect(reason: string) {
     if (typeof window === 'undefined') return;
-    logAuthEvent('LOGOUT', {
-        function: 'clearAuthStorageAndRedirect',
-        reason,
-    });
     localStorage.removeItem('token');
     localStorage.removeItem('refresh_token');
     localStorage.removeItem('user');
     localStorage.removeItem('company_id');
-    console.info('[AUTH REDIRECT]', {
-        file: 'frontend/src/services/apiClient.ts',
-        function: 'clearAuthStorageAndRedirect',
-        reason,
-        target: '/login',
-        token: false,
-        refresh: false,
-    });
     window.location.replace('/login');
 }
 
@@ -76,11 +46,6 @@ function isRefreshAuthFailure(error: unknown): boolean {
 
 async function performTokenRefresh(): Promise<string> {
     const refreshToken = localStorage.getItem('refresh_token');
-    logAuthEvent('REFRESH', {
-        function: 'performTokenRefresh',
-        reason: 'refresh invoked',
-        refreshTokenLoaded: Boolean(refreshToken),
-    });
     if (!refreshToken) {
         throw new Error('NO_REFRESH_TOKEN');
     }
@@ -101,11 +66,6 @@ async function performTokenRefresh(): Promise<string> {
     if (payload.refresh) {
         localStorage.setItem('refresh_token', payload.refresh);
     }
-    logAuthEvent('REFRESH', {
-        function: 'performTokenRefresh',
-        reason: 'refresh succeeded',
-        rotatedRefresh: Boolean(payload.refresh),
-    });
 
     return access;
 }
@@ -128,14 +88,6 @@ apiClient.interceptors.request.use((config) => {
     }
     if (typeof window !== 'undefined') {
         const token = localStorage.getItem('token');
-        console.info('[AUTH REQUEST]', {
-            file: 'frontend/src/services/apiClient.ts',
-            function: 'request interceptor',
-            reason: 'token loaded for request',
-            url: config.url,
-            token: Boolean(token),
-            refresh: Boolean(localStorage.getItem('refresh_token')),
-        });
         if (token) {
             setAuthHeader(config, token);
         }

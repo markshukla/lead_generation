@@ -1,6 +1,5 @@
 import json
 import logging
-import re
 from typing import Any
 
 import google.generativeai as genai
@@ -108,14 +107,11 @@ Resume:
         On success returns scoring feedback dict with ``score``.
         On failure returns structured error dict with ``code`` (no score).
         """
-        log_ctx = {"candidate_id": candidate_id, "job_id": job_id}
-
         api_key = _configure_gemini()
         if not api_key:
             logger.error(
-                "ats_gemini_api_key_missing candidate_id=%s job_id=%s",
-                candidate_id,
-                job_id,
+                "ats_gemini_api_key_missing",
+                extra={"candidate_id": candidate_id, "job_id": job_id},
             )
             return ats_errors.build_ats_error_feedback(
                 ats_errors.GEMINI_API_KEY_MISSING,

@@ -1,6 +1,5 @@
 from django.db import transaction
 from core.s3_helper import upload_attachment_to_s3
-import os
 
 @transaction.atomic
 def attachments_append(file, metadata_model, folder_prefix="attachments", extra_data=None):

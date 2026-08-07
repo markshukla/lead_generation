@@ -20,7 +20,6 @@ from apps.email_sync import selectors as email_selectors
 from apps.email_sync.config import EmailProviderFactory, email_not_configured_response
 from apps.email_sync.constants import BULK_EMAIL_SUPPORTED_ATTACHMENT_TYPES
 from apps.email_sync.serializers.bulk_email_serializers import (
-    BulkEmailAttachmentOptionSerializer,
     BulkEmailBatchDetailSerializer,
     BulkEmailConfigSerializer,
     BulkEmailCustomAttachmentSerializer,
@@ -28,7 +27,6 @@ from apps.email_sync.serializers.bulk_email_serializers import (
     BulkEmailPreviewSerializer,
     BulkEmailRecipientRowSerializer,
     BulkEmailSendSerializer,
-    BulkEmailTemplateSerializer,
 )
 from apps.email_sync.services.bulk_email_batch_service import BulkEmailBatchService
 from apps.email_sync.services.bulk_email_batch_processor import BulkEmailBatchProcessor
@@ -51,6 +49,7 @@ from apps.email_sync.services.bulk_email_address_list_service import (
     get_max_bcc_recipients,
     get_max_cc_recipients,
 )
+from core.django_validation import django_validation_error_message
 from core.throttles import BulkEmailPreviewThrottle, BulkEmailSendThrottle
 from apps.jobs import selectors as job_selectors
 from apps.candidates import selectors as candidate_selectors
@@ -59,6 +58,19 @@ from apps.candidates.models import Candidate
 logger = logging.getLogger(__name__)
 _ACTIVE_BATCHES: set[int] = set()
 _ACTIVE_BATCHES_LOCK = threading.Lock()
+
+
+def _bulk_email_validation_error_response(exc: ValidationError) -> Response:
+    return Response(
+        {
+            "success": False,
+            "error": {
+                "code": "VALIDATION_ERROR",
+                "message": django_validation_error_message(exc),
+            },
+        },
+        status=status.HTTP_400_BAD_REQUEST,
+    )
 
 
 def _parse_existing_attachment_ids(raw_value) -> list[int]:
@@ -208,13 +220,7 @@ class BulkEmailSendAPIView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
         except ValidationError as exc:
-            message = exc.message_dict if getattr(exc, "message_dict", None) else (
-                exc.messages[0] if getattr(exc, "messages", None) else str(exc)
-            )
-            return Response(
-                {"success": False, "error": {"code": "VALIDATION_ERROR", "message": message}},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return _bulk_email_validation_error_response(exc)
 
         batch = email_selectors.get_bulk_email_batch_for_user(batch_id=batch.pk, user=request.user)
         _kickoff_batch_processing(batch_id=batch.pk, user_id=request.user.pk)
@@ -269,14 +275,7 @@ class BulkEmailPreviewAPIView(APIView):
                     company_id_header=request.headers.get("X-Company-Id"),
                 )
             except ValidationError as exc:
-                message = exc.messages[0] if getattr(exc, "messages", None) else str(exc)
-                return Response(
-                    {
-                        "success": False,
-                        "error": {"code": "VALIDATION_ERROR", "message": message},
-                    },
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+                return _bulk_email_validation_error_response(exc)
         else:
             try:
                 coordinator = resolve_per_candidate_coordinator(
@@ -287,14 +286,7 @@ class BulkEmailPreviewAPIView(APIView):
                     company_id_header=request.headers.get("X-Company-Id"),
                 )
             except ValidationError as exc:
-                message = exc.messages[0] if getattr(exc, "messages", None) else str(exc)
-                return Response(
-                    {
-                        "success": False,
-                        "error": {"code": "VALIDATION_ERROR", "message": message},
-                    },
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+                return _bulk_email_validation_error_response(exc)
 
         preview = render_bulk_email_preview(
             subject=data["subject"],
@@ -370,13 +362,7 @@ class BulkEmailBatchRetryAPIView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
         except ValidationError as exc:
-            message = exc.message_dict if getattr(exc, "message_dict", None) else (
-                exc.messages[0] if getattr(exc, "messages", None) else str(exc)
-            )
-            return Response(
-                {"success": False, "error": {"code": "VALIDATION_ERROR", "message": message}},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return _bulk_email_validation_error_response(exc)
 
         _kickoff_batch_processing(batch_id=batch.pk, user_id=request.user.pk)
         return Response({"success": True, "data": _serialize_batch_detail(batch)})
@@ -409,11 +395,7 @@ class BulkEmailAttachmentUploadAPIView(APIView):
             try:
                 attachment_ids = _parse_existing_attachment_ids(existing_raw)
             except ValidationError as exc:
-                message = exc.messages[0] if getattr(exc, "messages", None) else str(exc)
-                return Response(
-                    {"success": False, "error": {"code": "VALIDATION_ERROR", "message": message}},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+                return _bulk_email_validation_error_response(exc)
             pending = BulkEmailCustomAttachment.objects.filter(
                 pk__in=attachment_ids,
                 uploaded_by=request.user,
@@ -441,16 +423,13 @@ class BulkEmailAttachmentUploadAPIView(APIView):
                 existing_total_bytes=existing_total_bytes,
             )
         except ValidationError as exc:
-            message = exc.messages[0] if getattr(exc, "messages", None) else str(exc)
+            message = django_validation_error_message(exc)
             logger.warning(
                 "Bulk email custom attachment upload rejected for user=%s: %s",
                 request.user.pk,
                 message,
             )
-            return Response(
-                {"success": False, "error": {"code": "VALIDATION_ERROR", "message": message}},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return _bulk_email_validation_error_response(exc)
 
         payload = BulkEmailCustomAttachmentService.serialize_attachment(row)
         serializer = BulkEmailCustomAttachmentSerializer(payload)
@@ -467,9 +446,5 @@ class BulkEmailAttachmentDeleteAPIView(APIView):
                 user=request.user,
             )
         except ValidationError as exc:
-            message = exc.messages[0] if getattr(exc, "messages", None) else str(exc)
-            return Response(
-                {"success": False, "error": {"code": "VALIDATION_ERROR", "message": message}},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return _bulk_email_validation_error_response(exc)
         return Response({"success": True, "data": {"id": attachment_id}})

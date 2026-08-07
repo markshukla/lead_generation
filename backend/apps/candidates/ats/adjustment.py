@@ -1,5 +1,4 @@
 import math
-import re
 
 SEVERITY_RULES = [
     {

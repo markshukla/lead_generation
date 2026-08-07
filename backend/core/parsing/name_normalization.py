@@ -76,7 +76,7 @@ _LABELED_PHONE_INLINE_RE = re.compile(
     re.IGNORECASE,
 )
 _PAREN_FRAGMENT_RE = re.compile(r"\([^)]*\)")
-_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z'-]*|[A-Za-z]")
+_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z'-]*")
 _MIN_CORE_NAME_TOKENS = 2
 _MAX_CORE_NAME_TOKENS = 4
 _MAX_DISPLAY_NAME_TOKENS = 8

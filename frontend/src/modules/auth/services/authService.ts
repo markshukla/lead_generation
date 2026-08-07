@@ -28,21 +28,14 @@ export const authService = {
 
     logout: async () => {
         const refresh = typeof window !== 'undefined' ? localStorage.getItem('refresh_token') : null;
-        if (typeof window !== 'undefined') {
-            console.info('[AUTH LOGOUT]', {
-                file: 'frontend/src/modules/auth/services/authService.ts',
-                function: 'authService.logout',
-                reason: 'explicit user logout',
-                token: Boolean(localStorage.getItem('token')),
-                refresh: Boolean(refresh),
-            });
-        }
         try {
             if (refresh) {
                 await apiClient.post(API_ROUTES.auth.logout, { refresh });
             }
         } catch (error) {
-            console.error('Logout API call failed:', error);
+            if (error instanceof Error) {
+                console.warn('Remote logout failed before local session cleanup.');
+            }
         } finally {
             if (typeof window !== 'undefined') {
                 localStorage.removeItem('token');

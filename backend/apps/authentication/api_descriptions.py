@@ -3,7 +3,13 @@
 # =====================================================
 # COMMON TAGS
 # =====================================================
-from apps.authentication import serializers
+
+from apps.authentication.openapi_schema import (
+    PROFILE_PICTURE_PROPERTY,
+    USER_PROFILE_WRITE_PROPERTIES,
+    USER_REGISTRATION_PROPERTIES,
+)
+from core.openapi_schema import openapi_multipart_request
 
 TAG_AUTH = ["Authentication"]
 TAG_SSO = ["Social Login"]
@@ -141,23 +147,10 @@ USER_REGISTRATION_DESCRIPTION = {
         "OTP verification must be completed before registration."
     ),
     "tags": TAG_AUTH,
-    "request": {
-        "multipart/form-data": {
-            "type": "object",
-            "properties": {
-                "first_name": {"type": "string", "description": "User's first name."},
-                "last_name": {"type": "string", "description": "User's last name."},
-                "email": {"type": "string", "format": "email", "description": "User's email."},
-                "phone": {"type": "string", "description": "User's phone."},
-                "password": {"type": "string", "format": "password", "description": "User's password."},
-                "confirm_password": {"type": "string", "format": "password", "description": "Confirm password."},
-                "designation": {"type": "string", "description": "User's designation or title."},
-                "token": {"type": "string", "description": "Verified OTP token."},
-                "profile_picture": {"type": "string", "format": "binary", "description": "Profile picture upload (optional)."},
-            },
-            "required": ["first_name", "last_name", "password", "confirm_password", "token"],
-        }
-    }
+    "request": openapi_multipart_request(
+        properties=USER_REGISTRATION_PROPERTIES,
+        required=["first_name", "last_name", "password", "confirm_password", "token"],
+    ),
 }
 
 
@@ -175,18 +168,10 @@ PROFILE_UPDATE_DESCRIPTION = {
     "summary": "Update user profile",
     "description": "Update authenticated user's profile details (PUT/PATCH).",
     "tags": TAG_PROFILE,
-    "request": {
-        "multipart/form-data": {
-            "type": "object",
-            "properties": {
-                "first_name": {"type": "string", "description": "User's first name."},
-                "last_name": {"type": "string", "description": "User's last name."},
-                "designation": {"type": "string", "description": "User's designation or title."},
-                "profile_picture": {"type": "string", "format": "binary", "description": "Profile picture upload (optional)."},
-            },
-            "required": [],
-        }
-    }
+    "request": openapi_multipart_request(
+        properties=USER_PROFILE_WRITE_PROPERTIES,
+        required=[],
+    ),
 }
 
 RECENT_ACTIVITY_DESCRIPTION = {
@@ -211,15 +196,10 @@ UPDATE_PROFILE_PICTURE_DESCRIPTION = {
         "Send null to remove existing image."
     ),
     "tags": TAG_PROFILE,
-    "request": {
-        "multipart/form-data": {
-            "type": "object",
-            "properties": {
-                "profile_picture": {"type": "string", "format": "binary", "description": "Profile picture upload (optional)."},
-            },
-            "required": [],
-        }
-    }
+    "request": openapi_multipart_request(
+        properties={"profile_picture": PROFILE_PICTURE_PROPERTY},
+        required=[],
+    ),
 }
 
 

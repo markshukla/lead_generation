@@ -1,15 +1,17 @@
 import json
+from datetime import timedelta
+
 from django.contrib import admin
-from django.utils.html import format_html, mark_safe
 from django.contrib import messages
 from django.utils import timezone
-from datetime import timedelta
+from django.utils.html import format_html, format_html_join
+
 from apps.email_sync.models import EmailLog, EmailSyncState, LinkedInRawData
-from core.enums import EmailStatusChoice
-from apps.email_sync.services import LeadGenerationService
-from apps.leads.models import Lead
 from apps.email_sync.models import TeamsChannelConfig
+from apps.email_sync.services import LeadGenerationService
 from apps.email_sync.webhooks.teams_notification import TeamsNotificationService
+from apps.leads.models import Lead
+from core.enums import EmailStatusChoice
 
 
 @admin.register(EmailSyncState)
@@ -122,18 +124,22 @@ class LinkedInRawDataAdmin(admin.ModelAdmin):
         """Displays the first few key-value pairs as a mini-table."""
         if not obj.data:
             return "-"
-        
-        # Create a simple HTML table for the JSON data (first 4 fields)
-        html = '<table style="border-collapse: collapse; width: 100%; font-size: 11px;">'
-        count = 0
-        for k, v in obj.data.items():
-            if count >= 3: break # Limit to 3 rows to keep admin clean
-            html += f'<tr><td style="border: 1px solid #eee; padding: 2px; font-weight: bold; color: #666;">{k}</td>'
-            html += f'<td style="border: 1px solid #eee; padding: 2px;">{str(v)[:30]}</td></tr>'
-            count += 1
-        html += '</table>'
-        
-        return mark_safe(html)
+
+        rows = []
+        for count, (key, value) in enumerate(obj.data.items()):
+            if count >= 3:
+                break
+            rows.append((key, str(value)[:30]))
+
+        return format_html(
+            '<table style="border-collapse: collapse; width: 100%; font-size: 11px;">{}</table>',
+            format_html_join(
+                "",
+                '<tr><td style="border: 1px solid #eee; padding: 2px; font-weight: bold; color: #666;">{}</td>'
+                '<td style="border: 1px solid #eee; padding: 2px;">{}</td></tr>',
+                rows,
+            ),
+        )
     formatted_data_preview.short_description = "Data Preview (First 3 Fields)"
 
     # Pretty JSON Viewer for the Detail Page
@@ -142,7 +148,7 @@ class LinkedInRawDataAdmin(admin.ModelAdmin):
 
     def formatted_data(self, obj):
         """Pretty Print JSON"""
-        return mark_safe(f"<pre>{json.dumps(obj.data, indent=2)}</pre>")
+        return format_html("<pre>{}</pre>", json.dumps(obj.data, indent=2))
     formatted_data.short_description = "Raw Data (JSON)"
 
     # --- ACTION: Convert to Lead ---

@@ -31,6 +31,7 @@ backend/.venv/
 backend/venv/
 backend/_env/
 backend/**/__pycache__/
+scripts/**/__pycache__/
 backend/**/*.py[cod]
 backend/**/$py.class
 backend/*.sqlite3
@@ -43,21 +44,36 @@ backend/*.log
 backend/token_cache.json
 
 # Python tests and coverage
-backend/.coverage
+.coverage
+**/.coverage
 backend/.coveragerc
+backend/.coveragerc.example
+backend/coverage.xml
 backend/.pytest_cache/
-backend/htmlcov/
 backend/pytest.ini
+backend/htmlcov/
+
+# SonarQube
+.scannerwork/
+report-task.txt
+.env.sonar
+backend/sonar-project.properties
+frontend/sonar-project.properties
+scripts/sonar/
 backend/test_logging.py
 backend/test_s3_upload.py
 backend/find_chat_id.py
 
 # Backend generated docs / schema
+backend/docs/
 backend/_api_docs.json
 backend/_api_docs.md
 backend/_api_docs.html
 backend/schema.dbml
 backend/schema_api_docs.json
+
+# Backend migration / DB scripts (local dumps, cutover SQL)
+backend/scripts/
 
 # Backend local deployment artifacts
 backend/nginx/
@@ -66,6 +82,7 @@ backend/Dockerfile
 backend/auth_setup.py
 
 # Node / Next.js frontend
+.next/
 frontend/node_modules/
 frontend/.pnp
 frontend/.pnp.*

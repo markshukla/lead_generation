@@ -9,23 +9,29 @@ Three-tier serializer strategy:
 
 import re
 
-from django.conf import settings
 from rest_framework import serializers
 from apps.candidates import candidate_validation
 from apps.candidates.choices import BulkImportState, CandidateJobLinkSource, CandidateJobStage
 from apps.candidates.models import Candidate
 from apps.candidates.models.candidate_job_corelation_model import CandidateJobCorelation
 from apps.candidates import selectors as candidate_selectors
+from apps.candidates.serializers.validation_mixins import CandidateProfileWriteValidationMixin
 from apps.companies.validators import validate_assignable_company_member
-from core.s3_helper import build_private_file_url
-from core.serializers import LenientListField, LenientUploadedFileField, UserMiniSerializer
+from core.resume_upload import validate_resume_upload_file
+from core.serializers import (
+    LenientListField,
+    LenientUploadedFileField,
+    PrivateFileUrlSerializerMixin,
+    UserMiniSerializer,
+)
+from core.upload_limits import validate_jd_file_size
 
 
 # ---------------------------------------------------------------------------
 # Read serializers
 # ---------------------------------------------------------------------------
 
-class CandidateListSerializer(serializers.ModelSerializer):
+class CandidateListSerializer(PrivateFileUrlSerializerMixin, serializers.ModelSerializer):
     """
     Lightweight serializer for list views.
     Omits large text / file fields to keep response fast.
@@ -113,14 +119,8 @@ class CandidateListSerializer(serializers.ModelSerializer):
             return start_at.strftime("%I:%M %p - %b %d, %Y")
         return None
 
-    def get_resume(self, obj):
-        return build_private_file_url(obj.resume, request=self.context.get("request"))
 
-    def get_offer_letter(self, obj):
-        return build_private_file_url(obj.offer_letter, request=self.context.get("request"))
-
-
-class CandidateDetailSerializer(serializers.ModelSerializer):
+class CandidateDetailSerializer(PrivateFileUrlSerializerMixin, serializers.ModelSerializer):
     """
     Full read-only representation of a candidate including all fields.
     """
@@ -146,12 +146,6 @@ class CandidateDetailSerializer(serializers.ModelSerializer):
         model            = Candidate
         fields           = "__all__"
         read_only_fields = ["id", "created_at", "updated_at"]
-
-    def get_resume(self, obj):
-        return build_private_file_url(obj.resume, request=self.context.get("request"))
-
-    def get_offer_letter(self, obj):
-        return build_private_file_url(obj.offer_letter, request=self.context.get("request"))
 
     def to_representation(self, instance):
         rep = super().to_representation(instance)
@@ -257,7 +251,7 @@ class CandidateJobLinkWriteSerializer(serializers.Serializer):
         return validated.pk if validated else None
 
 
-class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
+class CandidateCreateUpdateSerializer(CandidateProfileWriteValidationMixin, serializers.ModelSerializer):
     """
     Write serializer used for POST, PUT, and PATCH.
 
@@ -347,16 +341,6 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
         if links_field is not None:
             links_field.child.context["existing_recruiter_job_ids"] = self._existing_recruiter_job_ids()
 
-    # ------------------------------------------------------------------
-    # Field-level validation
-    # ------------------------------------------------------------------
-
-    def validate_full_name(self, value: str) -> str:
-        try:
-            return candidate_validation.validate_full_name(value)
-        except ValueError as exc:
-            raise serializers.ValidationError(str(exc)) from exc
-
     def validate_primary_email(self, value: str) -> str:
         """
         Format, then uniqueness among active candidates (soft-deleted duplicates allowed).
@@ -377,68 +361,15 @@ class CandidateCreateUpdateSerializer(serializers.ModelSerializer):
 
         return email
 
-    def validate_resume(self, value):
-        if value in (None, ""):
-            return value
-        from apps.candidates.services import resume_service
-
-        name = getattr(value, "name", "") or ""
-        try:
-            resume_service.validate_supported_extension(name)
-            resume_service.validate_resume_upload_security(value)
-        except resume_service.ResumeParseError as exc:
-            raise serializers.ValidationError(str(exc)) from exc
-        return value
-
-    def validate_phone(self, value):
-        try:
-            return candidate_validation.validate_phone_optional(value)
-        except ValueError as exc:
-            raise serializers.ValidationError(str(exc)) from exc
-
-    def validate_linkedin_url(self, value):
-        if value in (None, ""):
-            return None
-        try:
-            return candidate_validation.normalize_optional_http_url(value)
-        except ValueError:
-            raise serializers.ValidationError(
-                "Enter a valid LinkedIn URL (e.g. https://…), or leave blank."
-            ) from None
-
-    def validate_github_url(self, value):
-        if value in (None, ""):
-            return None
-        try:
-            return candidate_validation.normalize_optional_http_url(value)
-        except ValueError:
-            raise serializers.ValidationError(
-                "Enter a valid GitHub URL (e.g. https://…), or leave blank."
-            ) from None
-
-    def validate_portfolio_url(self, value):
-        if value in (None, ""):
-            return None
-        try:
-            return candidate_validation.normalize_optional_http_url(value)
-        except ValueError:
-            raise serializers.ValidationError(
-                "Enter a valid portfolio URL (e.g. https://…), or leave blank."
-            ) from None
-
-    def validate_years_of_experience(self, value):
-        try:
-            return candidate_validation.validate_years_of_experience_optional(value)
-        except ValueError as exc:
-            raise serializers.ValidationError(str(exc)) from exc
-
     def validate_bulk_import_state(self, value):
-        if value in (None, ""):
-            return BulkImportState.NA
-        allowed = {c.value for c in BulkImportState}
-        if value not in allowed:
-            raise serializers.ValidationError(f"Must be one of: {sorted(allowed)}")
-        return value
+        try:
+            return candidate_validation.validate_bulk_import_state_optional(
+                value,
+                enum_class=BulkImportState,
+                default=BulkImportState.NA,
+            )
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
 
     def _existing_recruiter_job_ids(self) -> set[int]:
         if not self.instance:
@@ -607,18 +538,12 @@ class ResumeParseUploadSerializer(serializers.Serializer):
     resume = LenientUploadedFileField(required=True, allow_null=False)
 
     def validate_resume(self, value):
-        # Delegate the extension check to the resume service so supported
-        # formats live in exactly one place (the parser config). Any future
-        # additions (e.g. .rtf) automatically propagate to the API layer.
-        from apps.candidates.services import resume_service
+        from apps.candidates.services.resume_parser import ResumeParseError
 
-        name = getattr(value, "name", "") or ""
         try:
-            resume_service.validate_supported_extension(name)
-            resume_service.validate_resume_upload_security(value)
-        except resume_service.ResumeParseError as exc:
+            return validate_resume_upload_file(value, allow_empty=False)
+        except ResumeParseError as exc:
             raise serializers.ValidationError(str(exc)) from exc
-        return value
 
 
 def resume_upload_list_from_request(request) -> list:
@@ -751,6 +676,7 @@ class ATSScoreJDSerializer(serializers.Serializer):
             return value
         import os
 
+        validate_jd_file_size(value)
         name = getattr(value, "name", "") or ""
         ext = os.path.splitext(name)[1].lower()
         if ext not in {".pdf", ".docx", ".txt"}:

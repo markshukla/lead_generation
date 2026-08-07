@@ -4,7 +4,6 @@ import logging
 
 from apps.email_sync.channels.base_channel import BaseEmailChannel
 from apps.email_sync.services.outlook_service import OutlookService
-from apps.email_sync.services.sync_result import SyncResult
 from apps.email_sync.utils.email_identity import get_outlook_inbox_folder
 
 logger = logging.getLogger(__name__)

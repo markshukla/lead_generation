@@ -4,7 +4,6 @@ from rest_framework import serializers
 
 from apps.candidates.services.resume_parser import ResumeParseError
 from core.upload_limits import (
-    get_max_jd_file_bytes,
     get_max_resume_file_bytes,
     get_resume_bulk_max_total_bytes,
     jd_file_too_large_message,

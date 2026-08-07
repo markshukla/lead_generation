@@ -55,6 +55,14 @@ describe('document preview helpers', () => {
         expect(html).toContain('href="https://example.com/doc.pdf"');
     });
 
+    it('sanitizes unsafe preview body markup before wrapping it', () => {
+        const html = wrapDocumentPreviewHtmlDocument('<p>Hello</p><script>alert(1)</script>');
+
+        expect(html).toContain('<p>Hello</p>');
+        expect(html).not.toContain('<script>alert(1)</script>');
+        expect(html).not.toContain('alert(1)');
+    });
+
     it('builds download links from fetched bytes instead of expiring presigned URLs', () => {
         const action = createDownloadActionFromBytes(
             new TextEncoder().encode('hello').buffer,

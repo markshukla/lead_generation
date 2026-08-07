@@ -30,6 +30,79 @@ def _validate_merge_mode_fields(*, merge_mode: str, merge_coordinator_id: int | 
     raise serializers.ValidationError({"merge_mode": "Unsupported merge_mode value."})
 
 
+def validate_bulk_email_subject(value: str) -> str:
+    subject = sanitize_email_subject(value or "")
+    if not subject:
+        raise serializers.ValidationError("Subject is required.")
+    return subject
+
+
+def validate_bulk_email_address_list_field(
+    value,
+    *,
+    field_name: str,
+    max_count: int,
+):
+    try:
+        return normalize_bulk_email_address_list(
+            value,
+            field_name=field_name,
+            max_count=max_count,
+        )
+    except ValidationError as exc:
+        if getattr(exc, "message_dict", None):
+            raise serializers.ValidationError(exc.message_dict.get(field_name, exc.messages))
+        raise serializers.ValidationError(str(exc))
+
+
+class BulkEmailMergeModeSerializerBase(serializers.Serializer):
+    """Shared merge-mode, subject, and cc/bcc validation for bulk email serializers."""
+
+    merge_mode = serializers.ChoiceField(
+        choices=BulkEmailMergeMode.choices,
+        default=BulkEmailMergeMode.PER_CANDIDATE,
+    )
+    merge_coordinator_id = serializers.IntegerField(required=False, allow_null=True)
+    cc_addresses = serializers.ListField(
+        child=serializers.CharField(max_length=254),
+        required=False,
+        default=list,
+    )
+    bcc_addresses = serializers.ListField(
+        child=serializers.CharField(max_length=254),
+        required=False,
+        default=list,
+    )
+
+    def validate_subject(self, value):
+        return validate_bulk_email_subject(value)
+
+    def validate_cc_addresses(self, value):
+        return validate_bulk_email_address_list_field(
+            value,
+            field_name="cc_addresses",
+            max_count=get_max_cc_recipients(),
+        )
+
+    def validate_bcc_addresses(self, value):
+        return validate_bulk_email_address_list_field(
+            value,
+            field_name="bcc_addresses",
+            max_count=get_max_bcc_recipients(),
+        )
+
+    def validate(self, attrs):
+        merge_mode = attrs.get("merge_mode", BulkEmailMergeMode.PER_CANDIDATE)
+        merge_coordinator_id = attrs.get("merge_coordinator_id")
+        _validate_merge_mode_fields(
+            merge_mode=merge_mode,
+            merge_coordinator_id=merge_coordinator_id,
+        )
+        if merge_mode == BulkEmailMergeMode.PER_CANDIDATE:
+            attrs["merge_coordinator_id"] = None
+        return attrs
+
+
 class BulkEmailRecipientInputSerializer(serializers.Serializer):
     candidate_id = serializers.IntegerField()
     coordinator_id = serializers.IntegerField(required=False, allow_null=True)
@@ -45,15 +118,10 @@ class BulkEmailCoordinatorSerializer(serializers.Serializer):
     label = serializers.CharField()
 
 
-class BulkEmailSendSerializer(serializers.Serializer):
+class BulkEmailSendSerializer(BulkEmailMergeModeSerializerBase):
     job_id = serializers.IntegerField(required=False, allow_null=True)
     subject = serializers.CharField(max_length=255)
     body_html = serializers.CharField()
-    merge_mode = serializers.ChoiceField(
-        choices=BulkEmailMergeMode.choices,
-        default=BulkEmailMergeMode.PER_CANDIDATE,
-    )
-    merge_coordinator_id = serializers.IntegerField(required=False, allow_null=True)
     attachment_types = serializers.ListField(
         child=serializers.CharField(),
         required=False,
@@ -66,22 +134,6 @@ class BulkEmailSendSerializer(serializers.Serializer):
         required=False,
         default=list,
     )
-    cc_addresses = serializers.ListField(
-        child=serializers.CharField(max_length=254),
-        required=False,
-        default=list,
-    )
-    bcc_addresses = serializers.ListField(
-        child=serializers.CharField(max_length=254),
-        required=False,
-        default=list,
-    )
-
-    def validate_subject(self, value):
-        subject = sanitize_email_subject(value or "")
-        if not subject:
-            raise serializers.ValidationError("Subject is required.")
-        return subject
 
     def validate_body_html(self, value):
         if not (value or "").strip():
@@ -104,105 +156,13 @@ class BulkEmailSendSerializer(serializers.Serializer):
             raise serializers.ValidationError("Duplicate custom attachment ids are not allowed.")
         return ids
 
-    def validate_cc_addresses(self, value):
-        try:
-            return normalize_bulk_email_address_list(
-                value,
-                field_name="cc_addresses",
-                max_count=get_max_cc_recipients(),
-            )
-        except ValidationError as exc:
-            if getattr(exc, "message_dict", None):
-                raise serializers.ValidationError(exc.message_dict.get("cc_addresses", exc.messages))
-            raise serializers.ValidationError(str(exc))
 
-    def validate_bcc_addresses(self, value):
-        try:
-            return normalize_bulk_email_address_list(
-                value,
-                field_name="bcc_addresses",
-                max_count=get_max_bcc_recipients(),
-            )
-        except ValidationError as exc:
-            if getattr(exc, "message_dict", None):
-                raise serializers.ValidationError(exc.message_dict.get("bcc_addresses", exc.messages))
-            raise serializers.ValidationError(str(exc))
-
-    def validate(self, attrs):
-        merge_mode = attrs.get("merge_mode", BulkEmailMergeMode.PER_CANDIDATE)
-        merge_coordinator_id = attrs.get("merge_coordinator_id")
-        _validate_merge_mode_fields(
-            merge_mode=merge_mode,
-            merge_coordinator_id=merge_coordinator_id,
-        )
-        if merge_mode == BulkEmailMergeMode.PER_CANDIDATE:
-            attrs["merge_coordinator_id"] = None
-        return attrs
-
-
-class BulkEmailPreviewSerializer(serializers.Serializer):
+class BulkEmailPreviewSerializer(BulkEmailMergeModeSerializerBase):
     candidate_id = serializers.IntegerField()
     coordinator_id = serializers.IntegerField(required=False, allow_null=True)
     job_id = serializers.IntegerField(required=False, allow_null=True)
     subject = serializers.CharField(max_length=255)
-
-    def validate_subject(self, value):
-        subject = sanitize_email_subject(value or "")
-        if not subject:
-            raise serializers.ValidationError("Subject is required.")
-        return subject
-
     body_html = serializers.CharField()
-    merge_mode = serializers.ChoiceField(
-        choices=BulkEmailMergeMode.choices,
-        default=BulkEmailMergeMode.PER_CANDIDATE,
-    )
-    merge_coordinator_id = serializers.IntegerField(required=False, allow_null=True)
-    cc_addresses = serializers.ListField(
-        child=serializers.CharField(max_length=254),
-        required=False,
-        default=list,
-    )
-    bcc_addresses = serializers.ListField(
-        child=serializers.CharField(max_length=254),
-        required=False,
-        default=list,
-    )
-
-    def validate(self, attrs):
-        merge_mode = attrs.get("merge_mode", BulkEmailMergeMode.PER_CANDIDATE)
-        merge_coordinator_id = attrs.get("merge_coordinator_id")
-        _validate_merge_mode_fields(
-            merge_mode=merge_mode,
-            merge_coordinator_id=merge_coordinator_id,
-        )
-        if merge_mode == BulkEmailMergeMode.PER_CANDIDATE:
-            attrs["merge_coordinator_id"] = None
-        return attrs
-
-    def validate_cc_addresses(self, value):
-        try:
-            return normalize_bulk_email_address_list(
-                value,
-                field_name="cc_addresses",
-                max_count=get_max_cc_recipients(),
-            )
-        except ValidationError as exc:
-            if getattr(exc, "message_dict", None):
-                raise serializers.ValidationError(exc.message_dict.get("cc_addresses", exc.messages))
-            raise serializers.ValidationError(str(exc))
-
-    def validate_bcc_addresses(self, value):
-        try:
-            return normalize_bulk_email_address_list(
-                value,
-                field_name="bcc_addresses",
-                max_count=get_max_bcc_recipients(),
-            )
-        except ValidationError as exc:
-            if getattr(exc, "message_dict", None):
-                raise serializers.ValidationError(exc.message_dict.get("bcc_addresses", exc.messages))
-            raise serializers.ValidationError(str(exc))
 
 
 class BulkEmailTemplateSerializer(serializers.Serializer):

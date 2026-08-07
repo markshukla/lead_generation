@@ -1,8 +1,10 @@
 'use client';
 
+import { useMemo } from 'react';
 import type { BulkEmailRecipient } from '@/modules/bulk-email/types';
 import { PreviewHeader } from '@/modules/bulk-email/components/PreviewHeader';
 import { panelClass, panelHeaderClass } from '@/modules/bulk-email/components/shared';
+import { sanitizeRichHtml } from '@/shared/html';
 
 type Props = {
     subject: string;
@@ -47,6 +49,10 @@ export function EmailPreview({
     const activeRecipient = recipient ?? FALLBACK_RECIPIENT;
     const previewFrom = senderEmail || fromLabel;
     const toLabel = activeRecipient.email || activeRecipient.full_name;
+    const previewHtml = useMemo(
+        () => sanitizeRichHtml(bodyHtml || '<p class="text-gray-400">Start composing your email…</p>'),
+        [bodyHtml],
+    );
 
     return (
         <section className={panelClass}>
@@ -70,7 +76,7 @@ export function EmailPreview({
                             <div
                                 className="prose prose-sm max-w-none [&_p]:mb-3"
                                 dangerouslySetInnerHTML={{
-                                    __html: bodyHtml || '<p class="text-gray-400">Start composing your email…</p>',
+                                    __html: previewHtml,
                                 }}
                             />
                         )}

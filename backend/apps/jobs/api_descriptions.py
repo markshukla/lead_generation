@@ -3,8 +3,10 @@ from apps.jobs.job_refer_link_validation import MAX_JOB_REFER_LINKS
 # jobs/api_descriptions.py
 
 from core import enums
+from core.openapi_schema import MULTIPART_FORM_DATA, openapi_multipart_request
 
 JOBS_TAG = ["Job Descriptions"]
+LINKEDIN_JOB_EXAMPLE = "https://linkedin.com/jobs/view/123"
 
 # ViewSet filter config
 SEARCH_FIELDS = ["client_job_designation", "industry_designation", "job_location", "lead__company_name"]
@@ -33,10 +35,8 @@ JobDescriptionViewSet_POST = {
         "Create a job description for a lead. "
         "`lead` is required. `jd_description` supports file upload."
     ),
-    "request": {
-        "multipart/form-data": {
-            "type": "object",
-            "properties": {
+    "request": openapi_multipart_request(
+        properties={
                 "lead": {"type": "integer", "description": "Lead ID (required)."},
                 "client_job_id": {
                     "type": "integer",
@@ -98,7 +98,7 @@ JobDescriptionViewSet_POST = {
                             "Duplicates differing only by host case or trailing slash are collapsed."
                         ),
                         "examples": [
-                            "https://linkedin.com/jobs/view/123",
+                            LINKEDIN_JOB_EXAMPLE,
                             "company.com/careers/senior-engineer",
                         ],
                     },
@@ -108,14 +108,13 @@ JobDescriptionViewSet_POST = {
                         "Rejected examples: ftp://, mailto:, javascript:, data:, file:."
                     ),
                     "example": [
-                        "https://linkedin.com/jobs/view/123",
+                        LINKEDIN_JOB_EXAMPLE,
                         "https://company.com/careers/senior-engineer",
                     ],
                 },
-            },
-            "required": ["lead"],
-        }
-    },
+        },
+        required=["lead"],
+    ),
     "tags": JOBS_TAG,
 }
 
@@ -135,13 +134,10 @@ JobDescriptionViewSet_id_PUT = {
 # Partial Update Job Description (PATCH) - multipart/form-data
 JobDescriptionViewSet_id_PATCH = {
     "description": "Partially update a job description by ID.",
-    "request": {
-        "multipart/form-data": {
-            "type": "object",
-            "properties": JobDescriptionViewSet_POST["request"]["multipart/form-data"]["properties"],
-            "required": [],
-        }
-    },
+    "request": openapi_multipart_request(
+        properties=JobDescriptionViewSet_POST["request"][MULTIPART_FORM_DATA]["properties"],
+        required=[],
+    ),
     "tags": JOBS_TAG,
 }
 

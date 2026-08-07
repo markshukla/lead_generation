@@ -7,7 +7,6 @@ from __future__ import annotations
 import logging
 import mimetypes
 import os
-from typing import BinaryIO
 
 from django.core.exceptions import ValidationError
 from django.db import transaction

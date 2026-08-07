@@ -22,11 +22,11 @@ from django.db.models import Count, OuterRef, Q, QuerySet, Subquery, Case, When,
 from django.db.models.functions import Coalesce, Lower, Trim
 from django.utils.dateparse import parse_date
 
-from apps.candidates.choices import CandidateJobStage
 from apps.candidates.models import Candidate
-from apps.candidates.models.candidate_job_corelation_model import CandidateJobCorelation
-from apps.candidates.ats.selectors import annotate_job_ats_for_queryset
 from apps.event_calendar.models import CalendarEvent
+
+# Re-export for views that import from apps.candidates.selectors
+from apps.candidates.ats.selectors import annotate_job_ats_for_queryset  # noqa: F401
 
 
 def apply_user_visibility(qs: QuerySet[Candidate], user) -> QuerySet[Candidate]:

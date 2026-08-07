@@ -2,6 +2,9 @@ from drf_spectacular.utils import extend_schema
 
 from apps.email_sync.serializers import EmailLogSerializer
 
+TAG_EMAIL_SYNC = ["Email Sync"]
+TAG_LINKEDIN_RAW_DATA = ["LinkedIn Raw Data"]
+
 _OUTLOOK_SYNC_DESCRIPTION = (
     "Trigger Outlook sync via Microsoft Graph delta API. "
     "Tuning is controlled only via .env: OUTLOOK_SYNC_MODE, OUTLOOK_MAX_PAGES_PER_SYNC, "
@@ -12,26 +15,37 @@ _OUTLOOK_SYNC_DESCRIPTION = (
     "Optional request body matches EmailLog schema and is ignored by sync."
 )
 
-EMAIL_LOG_VIEWSET_SCHEMA = {
 
-    # CRUD
-    "list": extend_schema(tags=["Email Sync"], summary="List email logs"),
-    "retrieve": extend_schema(tags=["Email Sync"], summary="Retrieve email log"),
-    "create": extend_schema(tags=["Email Sync"], summary="Create email log"),
-    "update": extend_schema(tags=["Email Sync"], summary="Update email log (PUT)"),
-    "partial_update": extend_schema(tags=["Email Sync"], summary="Update email log (PATCH)"),
-    "destroy": extend_schema(tags=["Email Sync"], summary="Delete email log"),
+def _extend_schema_viewset_crud(*, tag: str, resource_name: str, list_description: str | None = None) -> dict:
+    """Build standard list/retrieve/create/update/destroy extend_schema entries."""
+    tags = [tag]
+    return {
+        "list": extend_schema(
+            tags=tags,
+            summary=f"List {resource_name}",
+            **({"description": list_description} if list_description else {}),
+        ),
+        "retrieve": extend_schema(tags=tags, summary=f"Retrieve {resource_name}"),
+        "create": extend_schema(tags=tags, summary=f"Create {resource_name}"),
+        "update": extend_schema(tags=tags, summary=f"Update {resource_name} (PUT)"),
+        "partial_update": extend_schema(tags=tags, summary=f"Update {resource_name} (PATCH)"),
+        "destroy": extend_schema(tags=tags, summary=f"Delete {resource_name}"),
+    }
+
+
+EMAIL_LOG_VIEWSET_SCHEMA = {
+    **_extend_schema_viewset_crud(tag=TAG_EMAIL_SYNC[0], resource_name="email logs"),
 
     # OUTLOOK
     "sync_outlook_inbox": extend_schema(
-        tags=["Email Sync"],
+        tags=TAG_EMAIL_SYNC,
         summary="Sync Outlook Inbox",
         description=_OUTLOOK_SYNC_DESCRIPTION,
         request=EmailLogSerializer,
     ),
 
     "sync_outlook_sent": extend_schema(
-        tags=["Email Sync"],
+        tags=TAG_EMAIL_SYNC,
         summary="Sync Outlook Sent",
         description=_OUTLOOK_SYNC_DESCRIPTION,
         request=EmailLogSerializer,
@@ -39,48 +53,31 @@ EMAIL_LOG_VIEWSET_SCHEMA = {
 
     # GMAIL
     "sync_gmail_inbox": extend_schema(
-        tags=["Email Sync"],
+        tags=TAG_EMAIL_SYNC,
         summary="Sync Gmail Inbox",
         description="Fetch emails from Gmail Inbox",
     ),
 
     "sync_gmail_sent": extend_schema(
-        tags=["Email Sync"],
+        tags=TAG_EMAIL_SYNC,
         summary="Sync Gmail Sent",
         description="Fetch emails from Gmail Sent",
     ),
 }
 
 
-
-
-# 1. Define the schema to fix the tag and summaries
-LINKEDIN_SCHEMA = {
-    "list": extend_schema(
-        tags=["LinkedIn Raw Data"],
-        summary="List LinkedIn raw data",
-        description="Retrieve a list of raw LinkedIn data entries.",
-    ),
-    "retrieve": extend_schema(
-        tags=["LinkedIn Raw Data"],
-        summary="Retrieve LinkedIn raw data",
-        description="Get details of a specific LinkedIn data entry.",
-    ),
-    "create": extend_schema(
-        tags=["LinkedIn Raw Data"],
-        summary="Create LinkedIn raw data",
-        description="Add a new LinkedIn raw data entry.",
-    ),
-    "update": extend_schema(
-        tags=["LinkedIn Raw Data"],
-        summary="Update LinkedIn raw data (PUT)",
-    ),
-    "partial_update": extend_schema(
-        tags=["LinkedIn Raw Data"],
-        summary="Update LinkedIn raw data (PATCH)",
-    ),
-    "destroy": extend_schema(
-        tags=["LinkedIn Raw Data"],
-        summary="Delete LinkedIn raw data",
-    ),
-}
+LINKEDIN_SCHEMA = _extend_schema_viewset_crud(
+    tag=TAG_LINKEDIN_RAW_DATA[0],
+    resource_name="LinkedIn raw data",
+    list_description="Retrieve a list of raw LinkedIn data entries.",
+)
+LINKEDIN_SCHEMA["retrieve"] = extend_schema(
+    tags=TAG_LINKEDIN_RAW_DATA,
+    summary="Retrieve LinkedIn raw data",
+    description="Get details of a specific LinkedIn data entry.",
+)
+LINKEDIN_SCHEMA["create"] = extend_schema(
+    tags=TAG_LINKEDIN_RAW_DATA,
+    summary="Create LinkedIn raw data",
+    description="Add a new LinkedIn raw data entry.",
+)

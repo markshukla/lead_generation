@@ -5,6 +5,7 @@ Reuses Candidate multipart write field definitions so Swagger UI stays consisten
 """
 
 from apps.candidates.api_descriptions import CANDIDATE_WRITE_MULTIPART_PROPERTIES
+from core.openapi_schema import openapi_multipart_request
 
 BENCHPOOL_PHONE_EXAMPLE = "+911234567890"
 BENCHPOOL_ADDITIONAL_INFORMATION_EXAMPLE = (
@@ -34,13 +35,7 @@ def build_benchpool_write_multipart_request(*, required: list[str]) -> dict:
         ),
         "example": BENCHPOOL_ADDITIONAL_INFORMATION_EXAMPLE,
     }
-    return {
-        "multipart/form-data": {
-            "type": "object",
-            "properties": properties,
-            "required": required,
-        }
-    }
+    return openapi_multipart_request(properties=properties, required=required)
 
 
 BenchPoolAPIView_GET = {

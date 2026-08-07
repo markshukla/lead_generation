@@ -1,6 +1,6 @@
 'use client';
 
-import { forwardRef, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useImperativeHandle, useMemo, useRef } from 'react';
 import {
     AlignLeft,
     Bold,
@@ -17,6 +17,7 @@ import {
     Undo2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { sanitizeRichHtml } from '@/shared/html';
 
 type Props = {
     value: string;
@@ -36,9 +37,15 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, Props>(function R
     ref,
 ) {
     const editorRef = useRef<HTMLDivElement>(null);
+    const sanitizedValue = useMemo(() => sanitizeRichHtml(value), [value]);
 
     const syncContent = () => {
-        if (editorRef.current) onChange(editorRef.current.innerHTML);
+        if (!editorRef.current) return;
+        const sanitized = sanitizeRichHtml(editorRef.current.innerHTML);
+        if (editorRef.current.innerHTML !== sanitized) {
+            editorRef.current.innerHTML = sanitized;
+        }
+        onChange(sanitized);
     };
 
     const exec = (command: string, valueArg?: string) => {
@@ -127,7 +134,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, Props>(function R
                     fill ? 'min-h-[250px] flex-1 overflow-y-auto' : 'min-h-[220px]',
                     '[&_a]:text-purple-700 [&_a]:underline [&_blockquote]:border-l-4 [&_blockquote]:border-gray-200 [&_blockquote]:pl-3',
                 )}
-                dangerouslySetInnerHTML={{ __html: value }}
+                dangerouslySetInnerHTML={{ __html: sanitizedValue }}
                 onInput={syncContent}
             />
         </div>

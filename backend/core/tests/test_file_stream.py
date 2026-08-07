@@ -1,4 +1,3 @@
-from io import BytesIO
 from unittest import mock
 
 from django.core.files.base import ContentFile

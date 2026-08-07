@@ -9,7 +9,6 @@ Rich admin interface for the Candidate model with:
 """
 
 from django.contrib import admin
-from django.http import HttpResponse
 from django.utils.html import format_html
 
 from apps.candidates.choices import CandidateSource, CandidateStatus

@@ -9,7 +9,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema_view
 
-from apps.email_sync.models import EmailLog, LinkedInRawData
+from apps.email_sync.models import LinkedInRawData
 from apps.email_sync import selectors as email_selectors
 from apps.email_sync.channels.outlook_channel import OutlookChannel
 from apps.email_sync.config import EmailProviderFactory, email_not_configured_response

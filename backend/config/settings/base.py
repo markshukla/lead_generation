@@ -131,19 +131,44 @@ TEMPLATES = [
 DATABASE_URL = env("DATABASE_URL", default=None)
 
 if DATABASE_URL:
-    DATABASES = {"default": env.db("DATABASE_URL")}
+    DATABASES = {
+        "default": env.db(),
+    }
 else:
     DATABASES = {
         "default": {
-            "ENGINE": "django.db.backends.postgresql_psycopg2",
-            "NAME": env.str("DATABASE_NAME", default="postgres"),
-            "USER": env.str("DATABASE_USER", default="postgres"),
-            "PASSWORD": env.str("DATABASE_PASSWORD", default=""),
-            "HOST": env.str("DATABASE_HOST", default="127.0.0.1"),
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": env("DATABASE_NAME"),
+            "USER": env("DATABASE_USER"),
+            "PASSWORD": env("DATABASE_PASSWORD"),
+            "HOST": env("DATABASE_HOST"),
             "PORT": env.int("DATABASE_PORT", default=5432),
         }
     }
 
+SSL_MODE = env("DATABASE_SSLMODE", default=None)
+
+if SSL_MODE:
+    DATABASES["default"].setdefault("OPTIONS", {})
+    DATABASES["default"]["OPTIONS"]["sslmode"] = SSL_MODE
+
+DATABASE_SEARCH_PATH = env("DATABASE_SEARCH_PATH", default="")
+
+if DATABASE_SEARCH_PATH:
+    from django.db.backends.signals import connection_created
+
+    def _set_search_path(sender, connection, **kwargs):
+        if connection.vendor != "postgresql":
+            return
+        # Compatibility fallback for environments that do not already enforce
+        # search_path at the database role level.
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT set_config('search_path', %s, false)",
+                [DATABASE_SEARCH_PATH],
+            )
+
+    connection_created.connect(_set_search_path, dispatch_uid="set_postgres_search_path")
 # ------------------------------------------------------------------------------
 # Password validation
 # ------------------------------------------------------------------------------

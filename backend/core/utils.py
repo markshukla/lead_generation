@@ -4,7 +4,7 @@ core/utils.py
 Shared utility functions used across multiple apps.
 """
 
-from typing import Any, Callable, Iterable, TypeVar
+from typing import Iterable, TypeVar
 
 from django.db import models
 

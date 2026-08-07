@@ -5,7 +5,6 @@ Tests for email provider configuration and factory.
 from __future__ import annotations
 
 import inspect
-
 from django.test import SimpleTestCase, TestCase, override_settings
 
 from apps.email_sync.config import (

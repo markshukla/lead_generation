@@ -158,7 +158,7 @@ def resolve_resume_text(candidate: Candidate) -> tuple[str | None, str | None, d
     if not candidate.resume:
         return None, ats_errors.RESUME_NOT_UPLOADED, details
 
-    text, parser, extract_details = _extract_text_from_file_field(
+    text, _, extract_details = _extract_text_from_file_field(
         candidate.resume,
         supported_extensions=RESUME_EXTENSIONS,
         resource_label="resume",
@@ -190,7 +190,7 @@ def resolve_jd_text(job: JobDescription) -> tuple[str | None, str | None, dict[s
         return raw, None, details
 
     if job.jd_description:
-        text, parser, extract_details = _extract_text_from_file_field(
+        text, _, extract_details = _extract_text_from_file_field(
             job.jd_description,
             supported_extensions=JD_EXTENSIONS,
             resource_label="job description",

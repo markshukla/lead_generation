@@ -1,6 +1,5 @@
 """Tests for core.storage_errors."""
 
-from unittest import mock
 
 from django.test import SimpleTestCase
 

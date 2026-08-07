@@ -1,6 +1,7 @@
 # leads/api_descriptions.py
 
 from core.enums import LeadStatusChoice
+from core.openapi_schema import MULTIPART_FORM_DATA, PHONE_OPTIONAL_DESC, openapi_multipart_request, openapi_string_property
 
 LEADS_TAG = ["Leads"]
 
@@ -26,36 +27,32 @@ LeadViewSet_POST = {
         "Create a new lead. `owner` is set automatically from the logged-in user. "
         "`company_domain` is derived from the email domain."
     ),
-    "request": {
-        "multipart/form-data": {
-            "type": "object",
-            "properties": {
-                "first_name": {"type": "string", "description": "Lead first name."},
-                "last_name": {"type": "string", "description": "Lead last name (optional)."},
-                "role": {"type": "string", "description": "HR / CEO / Manager / Freelancer (optional)."},
-                "email": {"type": "string", "format": "email", "description": "Unique contact email."},
-                "phone": {"type": "string", "description": "Phone number (optional)."},
-                "company_name": {"type": "string", "description": "Company name (optional)."},
-                "industry": {"type": "string", "description": "Industry (optional)."},
-                "address": {"type": "string", "description": "Address (optional)."},
-                "city": {"type": "string", "description": "City (optional)."},
-                "country": {"type": "string", "description": "Country (optional)."},
-                "timezone": {"type": "string", "description": "Timezone (optional)."},
-                "lead_source": {
-                    "type": "string",
-                    "description": "Source (Microsoft Graph / Manual / Referral / WhatsApp / Other).",
-                },
+    "request": openapi_multipart_request(
+        properties={
+                "first_name": openapi_string_property("Lead first name."),
+                "last_name": openapi_string_property("Lead last name (optional)."),
+                "role": openapi_string_property("HR / CEO / Manager / Freelancer (optional)."),
+                "email": openapi_string_property("Unique contact email.", fmt="email"),
+                "phone": openapi_string_property(PHONE_OPTIONAL_DESC),
+                "company_name": openapi_string_property("Company name (optional)."),
+                "industry": openapi_string_property("Industry (optional)."),
+                "address": openapi_string_property("Address (optional)."),
+                "city": openapi_string_property("City (optional)."),
+                "country": openapi_string_property("Country (optional)."),
+                "timezone": openapi_string_property("Timezone (optional)."),
+                "lead_source": openapi_string_property(
+                    "Source (Microsoft Graph / Manual / Referral / WhatsApp / Other).",
+                ),
                 "status": {
                     "type": "string",
-                    "enum": LEAD_STATUS_ENUM,  # ✅ only values, clean dropdown [web:921]
+                    "enum": LEAD_STATUS_ENUM,
                     "description": f"Lead status (optional). Allowed: {LEAD_STATUS_HELP}",
                 },
-                "referred_through": {"type": "string", "description": "Referred through (optional)."},
-                "notes": {"type": "string", "description": "Additional notes (optional)."},
-            },
-            "required": ["first_name", "email"],
-        }
-    },
+                "referred_through": openapi_string_property("Referred through (optional)."),
+                "notes": openapi_string_property("Additional notes (optional)."),
+        },
+        required=["first_name", "email"],
+    ),
     "tags": LEADS_TAG,
 }
 
@@ -81,13 +78,10 @@ LeadViewSet_id_PUT = {
 # Partial Update Lead (PATCH) - multipart/form-data
 LeadViewSet_id_PATCH = {
     "description": "Partially update a lead by ID. Only provided fields will be updated.",
-    "request": {
-        "multipart/form-data": {
-            "type": "object",
-            "properties": LeadViewSet_POST["request"]["multipart/form-data"]["properties"],
-            "required": [],
-        }
-    },
+    "request": openapi_multipart_request(
+        properties=LeadViewSet_POST["request"][MULTIPART_FORM_DATA]["properties"],
+        required=[],
+    ),
     "tags": LEADS_TAG,
 }
 

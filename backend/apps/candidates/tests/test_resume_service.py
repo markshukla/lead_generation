@@ -85,7 +85,7 @@ class ResumeParserNameExtractionTests(SimpleTestCase):
             ])
         )
         self.assertEqual(fields["full_name"], "Colonel Sanjay Gupta")
-        self.assertEqual(fields["phone"], "+91 98745 31293")
+        self.assertEqual(fields["phone"], "+919874531293")
 
     def test_extract_name_with_email_on_same_line(self):
         fields = resume_parser.parse_candidate_fields_from_text(
@@ -167,7 +167,7 @@ class ResumeServiceTests(APITestCase):
 
         self.assertEqual(fields["full_name"], "SHORVEER SINGH")
         self.assertEqual(fields["primary_email"], "shoor_negi@hotmail.com")
-        self.assertEqual(fields["phone"], "+91 9599479146")
+        self.assertEqual(fields["phone"], "+919599479146")
         self.assertEqual(fields["current_title"], "Senior Data Engineer")
         self.assertEqual(fields["current_company"], "APPLE")
 
@@ -191,7 +191,7 @@ class ResumeServiceTests(APITestCase):
         self.assertEqual(result["warnings"], [])
         self.assertEqual(result["fields"]["full_name"], "Jane Doe")
         self.assertEqual(result["fields"]["primary_email"], "jane@example.com")
-        self.assertEqual(result["fields"]["phone"], "+91 98765 43210")
+        self.assertEqual(result["fields"]["phone"], "+919876543210")
         self.assertEqual(result["fields"]["current_title"], "Senior Python Developer")
         self.assertEqual(result["fields"]["current_company"], "Example Labs")
         self.assertEqual(result["fields"]["linkedin_url"], "https://linkedin.com/in/janedoe")

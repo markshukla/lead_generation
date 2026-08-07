@@ -6,13 +6,11 @@ Covers:
   - UserCreateSerializer    → new user registration (OTP-token gated)
 """
 
-import secrets
 
 from rest_framework import serializers
 
 from apps.authentication import helpers, services
 from apps.authentication.models import User
-from core.validations import CustomValidationError
 
 
 class ConfirmPasswordInMixin(serializers.Serializer):

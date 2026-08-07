@@ -7,10 +7,11 @@ import os
 import uuid
 import logging
 import mimetypes
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Optional
 from urllib.parse import urlparse, unquote
 from django.conf import settings
+from django.utils import timezone
 from botocore.exceptions import ClientError
 
 from core.storage_errors import StorageConfigurationError, is_storage_configuration_error
@@ -181,7 +182,7 @@ def upload_attachment_to_s3(
     bucket_name = settings.AWS_STORAGE_BUCKET_NAME
 
     
-    now = datetime.utcnow()
+    now = timezone.now()
     unique_id = str(uuid.uuid4())[:8]
     filename = os.path.basename(original_filename)
     
@@ -236,7 +237,7 @@ def mark_attachment_uploaded(email_log, attachment_id: str, s3_url: str) -> bool
     for att in attachments:
         if att.get("id") == attachment_id:
             att["stored_path"] = s3_url
-            att["uploaded_at"] = datetime.utcnow().isoformat()
+            att["uploaded_at"] = datetime.now(UTC).replace(tzinfo=None).isoformat()
             updated = True
             break
 

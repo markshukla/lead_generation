@@ -158,9 +158,6 @@ export function useBulkEmail({
                 setTemplateId((prev) => (prev === EMPTY_TEMPLATE.id ? firstTemplate.id : prev));
                 setSubject((prev) => prev || firstTemplate.subject);
                 setBodyHtml((prev) => prev || firstTemplate.body);
-                setCheckedAttachments((prev) =>
-                    prev.size > 0 ? prev : new Set(config.supported_attachment_types || []),
-                );
                 setBaseline((current) =>
                     current.templateId !== EMPTY_TEMPLATE.id || current.subject || current.bodyHtml
                         ? current
@@ -168,9 +165,7 @@ export function useBulkEmail({
                               templateId: firstTemplate.id,
                               subject: firstTemplate.subject,
                               bodyHtml: firstTemplate.body,
-                              checkedAttachmentIds: snapshotAttachmentIds(
-                                  new Set(config.supported_attachment_types || []),
-                              ),
+                              checkedAttachmentIds: [],
                           },
                 );
                 const fromOptions = buildFromAccountOptions(config.coordinators || []);

@@ -17,6 +17,7 @@ __all__ = [
     "JobDescriptionDetailSerializer",
     "JobDescriptionCreateUpdateSerializer",
     "BestMatchCountsSerializer",
+    "RemoveFromShortlistSerializer",
     "JobDescriptionParseUploadSerializer",
     "JobDescriptionParseTextSerializer",
 ]

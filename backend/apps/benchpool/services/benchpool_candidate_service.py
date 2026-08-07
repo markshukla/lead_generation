@@ -6,7 +6,6 @@ Write operations for bench pool records and resume file lifecycle.
 
 from __future__ import annotations
 
-from typing import Any
 
 from django.db import transaction
 from django.db.models.fields.files import FieldFile

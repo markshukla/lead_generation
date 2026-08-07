@@ -9,7 +9,6 @@ import logging
 import uuid
 from typing import Any
 
-from django.conf import settings
 from django.utils import timezone
 
 from apps.authentication.models import User

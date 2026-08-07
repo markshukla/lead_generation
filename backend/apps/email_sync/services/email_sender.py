@@ -10,7 +10,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
-from apps.authentication.models import User
 from apps.candidates.models import Candidate
 from apps.email_sync.models import EmailLog
 

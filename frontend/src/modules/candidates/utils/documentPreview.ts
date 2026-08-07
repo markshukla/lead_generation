@@ -10,6 +10,7 @@ import {
 } from '@/modules/candidates/utils/documentLink';
 import { buildHtmlDocument } from '@/shared/html/buildHtmlDocument';
 import { escapeHtml } from '@/shared/html/escapeHtml';
+import { sanitizeRichHtml } from '@/shared/html';
 
 export {
     getApiBaseUrl,
@@ -38,8 +39,12 @@ export function openDocumentPreviewPlaceholder(): DocumentPreviewWindow {
             previewWindow.opener = null;
             try {
                 previewWindow.document.title = 'Loading document…';
-                previewWindow.document.body.innerHTML =
-                    '<p style="font-family:system-ui,sans-serif;padding:24px;color:#444">Loading document…</p>';
+                const message = previewWindow.document.createElement('p');
+                message.style.fontFamily = 'system-ui,sans-serif';
+                message.style.padding = '24px';
+                message.style.color = '#444';
+                message.textContent = 'Loading document…';
+                previewWindow.document.body.replaceChildren(message);
             } catch {
                 // Ignore if the blank document is not writable in this browser.
             }
@@ -306,9 +311,7 @@ function buildDownloadToolbarScript(): string {
     window.addEventListener('beforeunload', () => {
       URL.revokeObjectURL(downloadUrl);
     });
-  } catch (error) {
-    console.error('Document preview download preparation failed', error);
-  }
+  } catch (_error) {}
 })();`;
     return `<script>${source}</script>`;
 }
@@ -331,11 +334,12 @@ export function wrapDocumentPreviewHtmlDocument(
     innerBody: string,
     download?: DocumentDownloadAction,
 ): string {
+    const safeInnerBody = sanitizeRichHtml(innerBody);
     const toolbar = download ? buildDownloadToolbarMarkup(download) : '';
     const script = download?.preparedInPreviewTab ? buildDownloadToolbarScript() : '';
     return buildHtmlDocument({
         title: download?.filename ?? 'Document preview',
-        bodyHtml: `${toolbar}${script}<div class="doc-content">${innerBody}</div>`,
+        bodyHtml: `${toolbar}${script}<div class="doc-content">${safeInnerBody}</div>`,
         styles: DOCUMENT_PREVIEW_BASE_STYLES,
     });
 }

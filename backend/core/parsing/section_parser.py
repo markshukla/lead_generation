@@ -4,7 +4,6 @@ import re
 
 from core.parsing.heading_matcher import (
     is_section_stop_heading,
-    line_starts_with_section_heading,
     matches_any_section_heading,
     heading_base_pattern,
 )

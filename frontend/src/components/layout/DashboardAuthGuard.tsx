@@ -46,20 +46,6 @@ export function DashboardAuthGuard({ children }: { children: React.ReactNode }) 
 
     useEffect(() => {
         if (!hydrated || token) return;
-        const refreshToken = localStorage.getItem('refresh_token');
-        console.info('[AUTH LOGOUT]', {
-            file: 'frontend/src/components/layout/DashboardAuthGuard.tsx',
-            function: 'DashboardAuthGuard',
-            reason: 'missing access token after hydration',
-            token: Boolean(token),
-            refresh: Boolean(refreshToken),
-        });
-        console.info('[AUTH REDIRECT]', {
-            file: 'frontend/src/components/layout/DashboardAuthGuard.tsx',
-            function: 'DashboardAuthGuard',
-            reason: 'missing access token after hydration',
-            target: '/login',
-        });
         window.location.replace('/login');
     }, [hydrated, token]);
 

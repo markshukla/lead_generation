@@ -1,6 +1,14 @@
 from drf_spectacular.utils import OpenApiExample, OpenApiParameter
 
 from apps.candidates.choices import CandidateSource, CandidateStatus
+from core.openapi_schema import (
+    RESUME_PARSE_SCORE_DESC,
+    openapi_binary_property,
+    openapi_multipart_request,
+    openapi_string_property,
+)
+
+CANDIDATES_TAG = ["Candidates"]
 
 
 def _text_choices_openapi_property(choices_class, *, summary: str) -> dict:
@@ -83,17 +91,14 @@ CANDIDATE_WRITE_MULTIPART_PROPERTIES = {
 
 
 def build_candidate_write_multipart_request(*, required: list[str]) -> dict:
-    return {
-        "multipart/form-data": {
-            "type": "object",
-            "properties": CANDIDATE_WRITE_MULTIPART_PROPERTIES,
-            "required": required,
-        }
-    }
+    return openapi_multipart_request(
+        properties=CANDIDATE_WRITE_MULTIPART_PROPERTIES,
+        required=required,
+    )
 
 CandidateAPIView_GET = {
     "description": "List candidates (lightweight fields).",
-    "tags": ["Candidates"],
+    "tags": CANDIDATES_TAG,
 }
 
 CandidateAPIView_POST = {
@@ -102,44 +107,41 @@ CandidateAPIView_POST = {
         "(secondary_emails, skills, tags)."
     ),
     "request": build_candidate_write_multipart_request(required=["full_name", "primary_email"]),
-    "tags": ["Candidates"],
+    "tags": CANDIDATES_TAG,
 }
 
 
 CandidateAPIView_RETRIEVE = {
     "description": "Retrieve full candidate details by ID.",
-    "tags": ["Candidates"],
+    "tags": CANDIDATES_TAG,
 }
 
 CandidateAPIView_PUT = {
     "description": "Update a candidate (full update). Use multipart/form-data if sending files.",
     "request": build_candidate_write_multipart_request(required=["full_name", "primary_email"]),
-    "tags": ["Candidates"],
+    "tags": CANDIDATES_TAG,
 }
 
 CandidateAPIView_PATCH = {
     "description": "Partial update of a candidate. Use multipart/form-data if sending files.",
     "request": build_candidate_write_multipart_request(required=[]),
-    "tags": ["Candidates"],
+    "tags": CANDIDATES_TAG,
 }
 
 CandidateAPIView_DELETE = {
     "description": "Delete a candidate (soft-delete if your BaseModel uses is_active).",
-    "tags": ["Candidates"],
+    "tags": CANDIDATES_TAG,
 }
 
 CandidateAPIView_PARSE_RESUME = {
     "description": "Parse an uploaded PDF or DOCX resume and return autofill candidate fields without saving a candidate.",
-    "request": {
-        "multipart/form-data": {
-            "type": "object",
-            "properties": {
-                "resume": {"type": "string", "format": "binary", "description": "Resume file to parse."},
-            },
-            "required": ["resume"],
-        }
-    },
-    "tags": ["Candidates"],
+    "request": openapi_multipart_request(
+        properties={
+            "resume": openapi_binary_property("Resume file to parse."),
+        },
+        required=["resume"],
+    ),
+    "tags": CANDIDATES_TAG,
 }
 
 CandidateAPIView_BULK_PARSE_RESUME = {
@@ -154,24 +156,21 @@ CandidateAPIView_BULK_PARSE_RESUME = {
         "From code or curl, repeat the same field name: "
         "`-F 'resumes=@/path/one.pdf' -F 'resumes=@/path/two.pdf'` (or HTML `<input name='resumes' multiple>`)."
     ),
-    "request": {
-        "multipart/form-data": {
-            "type": "object",
-            "properties": {
-                "resumes": {
-                    "type": "array",
-                    "items": {"type": "string", "format": "binary"},
-                    "minItems": 1,
-                    "description": (
-                        "One file per array entry in this UI. In Swagger, add one item per file (Add string item). "
-                        "In HTTP, send multiple parts all named `resumes` (see operation description)."
-                    ),
-                },
+    "request": openapi_multipart_request(
+        properties={
+            "resumes": {
+                "type": "array",
+                "items": openapi_binary_property("Resume file."),
+                "minItems": 1,
+                "description": (
+                    "One file per array entry in this UI. In Swagger, add one item per file (Add string item). "
+                    "In HTTP, send multiple parts all named `resumes` (see operation description)."
+                ),
             },
-            "required": ["resumes"],
-        }
-    },
-    "tags": ["Candidates"],
+        },
+        required=["resumes"],
+    ),
+    "tags": CANDIDATES_TAG,
 }
 
 CandidateAPIView_RESUME_BULK_UPLOAD = {
@@ -196,7 +195,7 @@ CandidateAPIView_RESUME_BULK_UPLOAD = {
             },
         }
     },
-    "tags": ["Candidates"],
+    "tags": CANDIDATES_TAG,
 }
 
 CandidateAPIView_BEST_MATCH = {
@@ -205,7 +204,7 @@ CandidateAPIView_BEST_MATCH = {
         "Distinct string values for filter autosuggest fields "
         "(same visibility as list). Path: best-match."
     ),
-    "tags": ["Candidates"],
+    "tags": CANDIDATES_TAG,
     "parameters": [
         OpenApiParameter(
             name="field",
@@ -250,20 +249,13 @@ CandidateAPIView_SCORE = {
         "Upload a resume to get an instant general ATS profile score. "
         "Does not save to database."
     ),
-    "request": {
-        "multipart/form-data": {
-            "type": "object",
-            "properties": {
-                "resume": {
-                    "type": "string",
-                    "format": "binary",
-                    "description": "Resume file to parse and score.",
-                },
-            },
-            "required": ["resume"],
-        }
-    },
-    "tags": ["Candidates"],
+    "request": openapi_multipart_request(
+        properties={
+            "resume": openapi_binary_property(RESUME_PARSE_SCORE_DESC),
+        },
+        required=["resume"],
+    ),
+    "tags": CANDIDATES_TAG,
 }
 
 CandidateAPIView_SCORE_JD = {
@@ -271,27 +263,15 @@ CandidateAPIView_SCORE_JD = {
         "Upload a resume and job description to get an instant match-based ATS score. "
         "Does not save to database."
     ),
-    "request": {
-        "multipart/form-data": {
-            "type": "object",
-            "properties": {
-                "resume": {
-                    "type": "string",
-                    "format": "binary",
-                    "description": "Resume file to parse and score.",
-                },
-                "jd": {
-                    "type": "string",
-                    "format": "binary",
-                    "description": "Job Description file (optional if jd_text provided).",
-                },
-                "jd_text": {
-                    "type": "string",
-                    "description": "Job Description plain text (optional alternative to jd file).",
-                },
-            },
-            "required": ["resume"],
-        }
-    },
-    "tags": ["Candidates"],
+    "request": openapi_multipart_request(
+        properties={
+            "resume": openapi_binary_property(RESUME_PARSE_SCORE_DESC),
+            "jd": openapi_binary_property("Job Description file (optional if jd_text provided)."),
+            "jd_text": openapi_string_property(
+                "Job Description plain text (optional alternative to jd file).",
+            ),
+        },
+        required=["resume"],
+    ),
+    "tags": CANDIDATES_TAG,
 }

@@ -5,7 +5,6 @@ Companies Admin
 
 from django.contrib import admin
 from django.db import models
-from django.utils.html import format_html
 
 from apps.companies.models import Company, CompanyMember, Permission, Role
 

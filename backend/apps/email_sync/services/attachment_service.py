@@ -6,7 +6,7 @@ Parses CSV/Excel files from emails and saves rows to LinkedInRawData.
 import io
 import logging
 import os
-from typing import Callable, Iterable, Optional
+from typing import Callable, Iterable
 
 from apps.email_sync.constants import LINKEDIN_ATTACHMENT_EXTENSIONS
 from apps.email_sync.models import LinkedInRawData

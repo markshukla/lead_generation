@@ -9,7 +9,6 @@ from drf_spectacular.utils import extend_schema
 
 from apps.authentication import api_descriptions, serializers
 from core.mixins import PublicAPIMixin
-from core.throttles import AuthRateThrottle
 
 
 @extend_schema(**api_descriptions.USER_REGISTRATION_DESCRIPTION)

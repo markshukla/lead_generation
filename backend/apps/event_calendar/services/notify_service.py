@@ -2,7 +2,7 @@ from django.conf import settings
 from django.core.mail import EmailMessage
 
 from apps.event_calendar import selectors
-from apps.event_calendar.models import CalendarEvent, CalendarEventRecipient
+from apps.event_calendar.models import CalendarEvent
 from apps.event_calendar.choices import RecipientType
 from apps.notifications.services.notification_create import create_notifications
 from core.utils import dedupe_by_id

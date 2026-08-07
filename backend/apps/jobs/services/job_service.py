@@ -9,7 +9,6 @@ from typing import Optional
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Max
-from django.utils import timezone
 
 from apps.candidates import selectors as candidate_selectors
 from apps.candidates.ats.refresh import (

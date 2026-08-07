@@ -87,7 +87,13 @@ class GmailConnectAPIView(APIView):
         except Exception as exc:
             logger.exception("Gmail connect URL generation failed: %s", exc)
             return Response(
-                {"success": False, "error": {"code": "SERVER_ERROR", "message": str(exc)}},
+                {
+                    "success": False,
+                    "error": {
+                        "code": "SERVER_ERROR",
+                        "message": "We could not start Gmail connect right now. Please try again later.",
+                    },
+                },
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 

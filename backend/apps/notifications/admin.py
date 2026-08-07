@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.utils import timezone
 
 from apps.notifications.models import Notification
-from apps.notifications.choices import NotificationStatus, NotificationChannel
+from apps.notifications.choices import NotificationStatus
 
 
 @admin.register(Notification)

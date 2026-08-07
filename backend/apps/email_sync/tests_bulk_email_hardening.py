@@ -475,7 +475,6 @@ class BulkEmailHardeningTests(TestCase):
 
     @patch("apps.email_sync.services.outlook_mail_sender.OutlookMailSender.send_new_to_candidate")
     def test_graph_correlation_ids_persisted_on_send(self, send_mock):
-        from core.enums import EmailProviderChoice, DirectionChoice
 
         def _accept_send(**kwargs):
             existing = kwargs.get("existing_email_log")

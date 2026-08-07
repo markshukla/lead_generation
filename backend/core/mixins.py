@@ -16,8 +16,6 @@ import uuid
 from django.utils import timezone
 from django.db import models
 from rest_framework.settings import api_settings
-from rest_framework.permissions import IsAuthenticated
-from rest_framework.exceptions import PermissionDenied
 from rest_framework import viewsets
 from rest_framework.response import Response
 

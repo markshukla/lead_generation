@@ -2,20 +2,15 @@
 ATS scoring error handling and structured feedback tests.
 """
 
-from decimal import Decimal
-from io import BytesIO
 from unittest.mock import MagicMock, patch
 
-from django.contrib.auth import get_user_model
-from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import SimpleTestCase, override_settings
 
 from apps.candidates.ats import errors as ats_errors
 from apps.candidates.ats.scoring import calculate_job_match_ats_score
 from apps.candidates.ats.text_sources import resolve_jd_text, resolve_resume_text
 from apps.candidates.models import Candidate
 from apps.jobs.models import JobDescription
-from apps.leads.models.lead_model import Lead
 
 LLM_SCORING_PATCH = "apps.candidates.ats.llm_scoring.llm_scoring_service"
 

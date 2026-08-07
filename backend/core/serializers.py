@@ -12,6 +12,8 @@ from django.contrib.auth import get_user_model
 from rest_framework import serializers
 from rest_framework.fields import empty
 
+from core.s3_helper import build_private_file_url
+
 User = get_user_model()
 
 INVALID_JSON_OBJECT_MESSAGE = "Enter valid JSON."
@@ -134,3 +136,13 @@ class UserMiniSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ("id", "first_name", "last_name", "email")
+
+
+class PrivateFileUrlSerializerMixin:
+    """Shared resume / offer_letter URL builders for private storage fields."""
+
+    def get_resume(self, obj):
+        return build_private_file_url(obj.resume, request=self.context.get("request"))
+
+    def get_offer_letter(self, obj):
+        return build_private_file_url(obj.offer_letter, request=self.context.get("request"))

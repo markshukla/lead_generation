@@ -4,7 +4,7 @@ from rest_framework.test import APIClient
 from rest_framework import status
 from django.urls import reverse
 from apps.authentication.models import Session
-from apps.authentication.tests.factories import UserFactory, SessionFactory
+from apps.authentication.tests.factories import UserFactory
 from django.utils import timezone
 from datetime import timedelta
 

@@ -17,13 +17,13 @@ class ParsingConfigLoaderTests(SimpleTestCase):
         self.assertGreater(len(skills), 0)
         self.assertIn("Python", skills)
         self.assertIn("AWS", skills)
-        self.assertEqual(len(skills), 32)
+        self.assertEqual(len(skills), 91)
 
     def test_load_title_keywords_returns_lowercase_frozenset(self):
         titles = load_title_keywords()
         self.assertIn("engineer", titles)
         self.assertIn("developer", titles)
-        self.assertEqual(len(titles), 31)
+        self.assertEqual(len(titles), 32)
 
     def test_load_name_banned_words(self):
         banned = load_name_banned_words()
