@@ -38,7 +38,16 @@ def show_toolbar(request):
     return debug_toolbar_show(request)
 
 
+# DEBUG_TOOLBAR_CONFIG = {
+#     "SHOW_TOOLBAR_CALLBACK": "config.settings.dev.show_toolbar",
+#     "DISABLE_PANELS": ["debug_toolbar.panels.sql.SQLPanel"],
+# }
+
+
 DEBUG_TOOLBAR_CONFIG = {
     "SHOW_TOOLBAR_CALLBACK": "config.settings.dev.show_toolbar",
-    "DISABLE_PANELS": ["debug_toolbar.panels.sql.SQLPanel"],
+    "DISABLE_PANELS": [
+        "debug_toolbar.panels.sql.SQLPanel",
+        "debug_toolbar.panels.profiling.ProfilingPanel",
+    ],
 }
