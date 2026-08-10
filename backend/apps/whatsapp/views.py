@@ -140,14 +140,20 @@ class WhatsAppContactViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, vie
     def get_or_create_by_phone(self, request):
         phone_number = request.data.get('phone_number')
         name = request.data.get('name', 'Candidate')
+        candidate_id = request.data.get('candidate')
         if not phone_number:
             return Response({"error": "phone_number is required"}, status=status.HTTP_400_BAD_REQUEST)
         
         phone_str = str(phone_number).replace('+', '')
-        contact, _ = WhatsAppContact.objects.get_or_create(
+        contact, created = WhatsAppContact.objects.get_or_create(
             phone_number=phone_str,
             defaults={'name': name}
         )
+        
+        if candidate_id and not contact.candidate_id:
+            contact.candidate_id = candidate_id
+            contact.save(update_fields=['candidate_id'])
+            
         serializer = self.get_serializer(contact)
         return Response(serializer.data)
 
@@ -375,9 +381,8 @@ class WhatsAppMessageViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     """
     serializer_class = WhatsAppMessageSerializer
     permission_classes = [IsAuthenticated]
-
     def get_queryset(self):
-        qs = WhatsAppMessage.objects.all().order_by('created_at')
+        qs = WhatsAppMessage.objects.all().order_by('-created_at')
         contact_id = self.request.query_params.get('contact')
         if contact_id:
             qs = qs.filter(contact_id=contact_id)

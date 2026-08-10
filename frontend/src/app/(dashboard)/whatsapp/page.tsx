@@ -48,10 +48,16 @@ function WhatsAppPageEnabled() {
 
     const handleSaveCustomer = async (contactData: Record<string, unknown>) => {
         try {
-            const response = await apiClient.post(API_ROUTES.whatsapp.contacts, contactData);
+            const response = await apiClient.post(API_ROUTES.whatsapp.contactGetOrCreateByPhone, contactData);
             const newContact = response.data;
-            setContacts((prev) => [newContact, ...prev]);
-            handleSelectContact(newContact.id.toString(), newContact.name);
+            setContacts((prev) => {
+                const exists = prev.some(c => c.id === newContact.id);
+                if (exists) {
+                    return prev.map(c => c.id === newContact.id ? newContact : c);
+                }
+                return [newContact, ...prev];
+            });
+            setActiveContact(newContact);
         } catch {
             // Caller UI remains unchanged on failure.
         }

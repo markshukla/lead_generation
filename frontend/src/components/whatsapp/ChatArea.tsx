@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useWebSocket } from '@/hooks/useWebSocket';
 import { useWhatsAppTemplatesQuery } from '@/hooks/useWhatsAppTemplates';
-import { Check, CheckCheck, Clock, AlertCircle } from 'lucide-react';
+import { Check, CheckCheck, Clock, AlertCircle, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiClient } from '@/services/apiClient';
 import { API_ROUTES } from '@/services/apiRoutes';
@@ -9,7 +9,7 @@ import { resolveMediaUrl } from '@/services/apiBaseUrl';
 import { useWhatsAppUnreadCount } from '@/hooks/useWhatsAppUnreadCount';
 
 export function ChatArea({ contact, hideHeader }: { contact: any | null; hideHeader?: boolean }) {
-    const { messages, sendMessage, setMessages } = useWebSocket(contact?.id || null);
+    const { messages, sendMessage, setMessages, loadMoreMessages, hasMore, isLoadingMore } = useWebSocket(contact?.id || null);
     const { mutate: mutateUnreadCount } = useWhatsAppUnreadCount();
     const [inputText, setInputText] = useState('');
     const [selectedTemplate, setSelectedTemplate] = useState<any>(null);
@@ -33,7 +33,17 @@ export function ChatArea({ contact, hideHeader }: { contact: any | null; hideHea
     const [previewIndex, setPreviewIndex] = useState(0);
     const [previewUrls, setPreviewUrls] = useState<Record<number, string>>({});
     const messagesEndRef = useRef<HTMLDivElement>(null);
+    const scrollContainerRef = useRef<HTMLDivElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const [previousScrollHeight, setPreviousScrollHeight] = useState<number>(0);
+
+    const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
+        const target = e.target as HTMLDivElement;
+        if (target.scrollTop === 0 && hasMore && !isLoadingMore) {
+            setPreviousScrollHeight(target.scrollHeight);
+            loadMoreMessages();
+        }
+    };
     
     // Manage object URLs for image previews to prevent memory leaks
     useEffect(() => {
@@ -56,9 +66,15 @@ export function ChatArea({ contact, hideHeader }: { contact: any | null; hideHea
         };
     }, [selectedFiles]);
     
-    // Auto-scroll to bottom when messages change
+    // Auto-scroll to bottom when messages change or preserve position on load more
     useEffect(() => {
-        messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+        if (previousScrollHeight > 0 && scrollContainerRef.current) {
+            const newScrollHeight = scrollContainerRef.current.scrollHeight;
+            scrollContainerRef.current.scrollTop = newScrollHeight - previousScrollHeight;
+            setPreviousScrollHeight(0);
+        } else if (messagesEndRef.current && previousScrollHeight === 0) {
+            messagesEndRef.current.scrollIntoView({ behavior: "smooth" });
+        }
         
         // If the last message is inbound, clear the unread count as it is actively being viewed
         if (messages.length > 0 && contact?.id) {
@@ -156,8 +172,9 @@ export function ChatArea({ contact, hideHeader }: { contact: any | null; hideHea
             } else {
                 toast.error('Failed to send template.');
             }
-        } catch {
-            toast.error('Error sending template.');
+        } catch (error: any) {
+            const errorMsg = error.response?.data?.error || 'Error sending template.';
+            toast.warning(errorMsg);
         } finally {
             setIsSendingTemplate(false);
         }
@@ -256,8 +273,9 @@ export function ChatArea({ contact, hideHeader }: { contact: any | null; hideHea
                     toast.error('Failed to send text message.');
                 }
             }
-        } catch {
-            toast.error('Error sending message.');
+        } catch (error: any) {
+            const errorMsg = error.response?.data?.error || 'Error sending message.';
+            toast.warning(errorMsg);
         }
     };
 
@@ -387,7 +405,11 @@ export function ChatArea({ contact, hideHeader }: { contact: any | null; hideHea
                 </div>
             ) : (
                 <>
-                    <div className={`overflow-y-auto p-4 flex flex-col ${messages.length === 0 ? 'shrink-0' : 'flex-1'}`}>
+                    <div 
+                        ref={scrollContainerRef}
+                        onScroll={handleScroll}
+                        className={`overflow-y-auto p-4 flex flex-col ${messages.length === 0 ? 'shrink-0' : 'flex-1'}`}
+                    >
                 {messages.length === 0 ? (
                     <div className="flex-1 flex items-center justify-center">
                         <div className="text-center">
@@ -397,84 +419,133 @@ export function ChatArea({ contact, hideHeader }: { contact: any | null; hideHea
                     </div>
                 ) : (
                     <div className="space-y-4">
-                        {messages.map((msg, idx) => (
-                            <div key={idx} className={`flex ${msg.direction === 'outbound' ? 'justify-end' : 'justify-start'}`}>
-                                <div className={`max-w-[75%] rounded-lg p-2 shadow-sm ${msg.direction === 'outbound' ? 'bg-[#dcf8c6] text-gray-800 rounded-tr-none' : 'bg-white text-gray-800 rounded-tl-none'}`}>
-                                    {(msg.type || msg.message_type) === 'image' ? (
-                                        <div className="mb-2 relative group inline-block">
-                                            {msg.attachment_url ? (
-                                                <>
-                                                    <img src={msg.attachment_url.startsWith('http') ? msg.attachment_url : resolveMediaUrl(msg.attachment_url)} alt="attachment" className="rounded max-w-full max-h-[250px] object-cover" />
-                                                    <button 
-                                                        onClick={() => handleDownload(msg.attachment_url.startsWith('http') ? msg.attachment_url : resolveMediaUrl(msg.attachment_url), msg.attachment_name || 'image.jpg')}
-                                                        className="absolute top-2 right-2 p-1.5 bg-black/50 hover:bg-black/70 text-white rounded opacity-0 group-hover:opacity-100 transition-opacity"
-                                                        title="Download image"
-                                                    >
-                                                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                                                        </svg>
-                                                    </button>
-                                                </>
-                                            ) : (
-                                                <div className="w-[200px] h-[150px] bg-gray-200 animate-pulse rounded flex items-center justify-center text-gray-500 text-xs">Downloading image...</div>
-                                            )}
-                                            {msg.content && msg.content !== `[image message]` && msg.content !== `Sent image: ${msg.attachment_name}` && <p className="text-sm mt-1">{msg.content}</p>}
+                        {isLoadingMore && (
+                            <div className="flex justify-center py-2">
+                                <Loader2 className="w-5 h-5 text-gray-400 animate-spin" />
+                            </div>
+                        )}
+                        {messages.map((msg, idx) => {
+                            const currentMsgDate = new Date(msg.created_at || Date.now());
+                            const prevMsgDate = idx > 0 ? new Date(messages[idx - 1].created_at || Date.now()) : null;
+                            const isSameDay = prevMsgDate && 
+                                currentMsgDate.getDate() === prevMsgDate.getDate() && 
+                                currentMsgDate.getMonth() === prevMsgDate.getMonth() && 
+                                currentMsgDate.getFullYear() === prevMsgDate.getFullYear();
+                            
+                            const showDateLabel = !isSameDay;
+                            
+                            let dateLabel = 'Today';
+                            if (showDateLabel) {
+                                const today = new Date();
+                                const yesterday = new Date();
+                                yesterday.setDate(yesterday.getDate() - 1);
+                                
+                                const isToday = currentMsgDate.getDate() === today.getDate() && currentMsgDate.getMonth() === today.getMonth() && currentMsgDate.getFullYear() === today.getFullYear();
+                                const isYesterday = currentMsgDate.getDate() === yesterday.getDate() && currentMsgDate.getMonth() === yesterday.getMonth() && currentMsgDate.getFullYear() === yesterday.getFullYear();
+                                
+                                if (isToday) {
+                                    dateLabel = 'Today';
+                                } else if (isYesterday) {
+                                    dateLabel = 'Yesterday';
+                                } else {
+                                    const diffTime = Math.abs(today.getTime() - currentMsgDate.getTime());
+                                    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+                                    if (diffDays < 7) {
+                                        dateLabel = currentMsgDate.toLocaleDateString('en-US', { weekday: 'long' });
+                                    } else {
+                                        dateLabel = currentMsgDate.toLocaleDateString('en-GB'); // DD/MM/YYYY
+                                    }
+                                }
+                            }
+
+                            return (
+                                <React.Fragment key={idx}>
+                                    {showDateLabel && (
+                                        <div className="flex justify-center my-3">
+                                            <div className="bg-white/90 border border-gray-100 px-3 py-1 rounded-lg shadow-sm text-xs text-gray-500 font-medium">
+                                                {dateLabel}
+                                            </div>
                                         </div>
-                                    ) : (msg.type || msg.message_type) === 'document' ? (
-                                        <div className="mb-2 p-2 bg-black/5 rounded flex items-center justify-between gap-2 group">
-                                            <div className="flex items-center gap-2 overflow-hidden">
-                                                <svg className="w-5 h-5 text-gray-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                                                </svg>
-                                                {msg.attachment_url ? (
-                                                    <a href={msg.attachment_url.startsWith('http') ? msg.attachment_url : resolveMediaUrl(msg.attachment_url)} target="_blank" rel="noreferrer" className="text-sm text-blue-600 hover:underline truncate">
-                                                        {msg.attachment_name || 'Document'}
-                                                    </a>
-                                                ) : (
-                                                    <span className="text-sm text-gray-500 animate-pulse">Downloading document...</span>
+                                    )}
+                                    <div className={`flex ${msg.direction === 'outbound' ? 'justify-end' : 'justify-start'}`}>
+                                        <div className={`max-w-[75%] rounded-lg p-2 shadow-sm ${msg.direction === 'outbound' ? 'bg-[#dcf8c6] text-gray-800 rounded-tr-none' : 'bg-white text-gray-800 rounded-tl-none'}`}>
+                                            {(msg.type || msg.message_type) === 'image' ? (
+                                                <div className="mb-2 relative group inline-block">
+                                                    {msg.attachment_url ? (
+                                                        <>
+                                                            <img src={msg.attachment_url.startsWith('http') ? msg.attachment_url : resolveMediaUrl(msg.attachment_url)} alt="attachment" className="rounded max-w-full max-h-[250px] object-cover" />
+                                                            <button 
+                                                                onClick={() => handleDownload(msg.attachment_url.startsWith('http') ? msg.attachment_url : resolveMediaUrl(msg.attachment_url), msg.attachment_name || 'image.jpg')}
+                                                                className="absolute top-2 right-2 p-1.5 bg-black/50 hover:bg-black/70 text-white rounded opacity-0 group-hover:opacity-100 transition-opacity"
+                                                                title="Download image"
+                                                            >
+                                                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                                                                </svg>
+                                                            </button>
+                                                        </>
+                                                    ) : (
+                                                        <div className="w-[200px] h-[150px] bg-gray-200 animate-pulse rounded flex items-center justify-center text-gray-500 text-xs">Downloading image...</div>
+                                                    )}
+                                                    {msg.content && msg.content !== `[image message]` && msg.content !== `Sent image: ${msg.attachment_name}` && <p className="text-sm mt-1">{msg.content}</p>}
+                                                </div>
+                                            ) : (msg.type || msg.message_type) === 'document' ? (
+                                                <div className="mb-2 p-2 bg-black/5 rounded flex items-center justify-between gap-2 group">
+                                                    <div className="flex items-center gap-2 overflow-hidden">
+                                                        <svg className="w-5 h-5 text-gray-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                                        </svg>
+                                                        {msg.attachment_url ? (
+                                                            <a href={msg.attachment_url.startsWith('http') ? msg.attachment_url : resolveMediaUrl(msg.attachment_url)} target="_blank" rel="noreferrer" className="text-sm text-blue-600 hover:underline truncate">
+                                                                {msg.attachment_name || 'Document'}
+                                                            </a>
+                                                        ) : (
+                                                            <span className="text-sm text-gray-500 animate-pulse">Downloading document...</span>
+                                                        )}
+                                                    </div>
+                                                    {msg.attachment_url && (
+                                                        <button 
+                                                            onClick={() => handleDownload(msg.attachment_url.startsWith('http') ? msg.attachment_url : resolveMediaUrl(msg.attachment_url), msg.attachment_name || 'document')}
+                                                            className="p-1.5 text-gray-500 hover:bg-black/10 hover:text-gray-700 rounded transition-colors opacity-0 group-hover:opacity-100 shrink-0"
+                                                            title="Download document"
+                                                        >
+                                                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                                                            </svg>
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            ) : (msg.type || msg.message_type) === 'template' ? (
+                                                <div className="flex flex-col">
+                                                    {msg.attachment_url && (
+                                                        <div className="mb-2 relative group inline-block">
+                                                            <img src={msg.attachment_url.startsWith('http') ? msg.attachment_url : resolveMediaUrl(msg.attachment_url)} alt="Template Media" className="rounded max-w-full max-h-[250px] object-cover" />
+                                                        </div>
+                                                    )}
+                                                    <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
+                                                </div>
+                                            ) : (
+                                                <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
+                                            )}
+                                            <div className="text-[10px] mt-1 flex justify-end items-center gap-1 text-gray-500">
+                                                <span>
+                                                    {new Date(msg.created_at || Date.now()).toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true })}
+                                                </span>
+                                                {msg.direction === 'outbound' && (
+                                                    <span className="ml-1">
+                                                        {msg.status === 'queued' && <Clock className="w-3 h-3 text-gray-400" />}
+                                                        {msg.status === 'sent' && <Check className="w-3.5 h-3.5 text-gray-400" />}
+                                                        {msg.status === 'delivered' && <CheckCheck className="w-3.5 h-3.5 text-gray-400" />}
+                                                        {msg.status === 'read' && <CheckCheck className="w-3.5 h-3.5 text-[#34B7F1]" />}
+                                                        {msg.status === 'failed' && <span title={msg.error_reason}><AlertCircle className="w-3.5 h-3.5 text-red-500" /></span>}
+                                                    </span>
                                                 )}
                                             </div>
-                                            {msg.attachment_url && (
-                                                <button 
-                                                    onClick={() => handleDownload(msg.attachment_url.startsWith('http') ? msg.attachment_url : resolveMediaUrl(msg.attachment_url), msg.attachment_name || 'document')}
-                                                    className="p-1.5 text-gray-500 hover:bg-black/10 hover:text-gray-700 rounded transition-colors opacity-0 group-hover:opacity-100 shrink-0"
-                                                    title="Download document"
-                                                >
-                                                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                                                    </svg>
-                                                </button>
-                                            )}
                                         </div>
-                                    ) : (msg.type || msg.message_type) === 'template' ? (
-                                        <div className="flex flex-col">
-                                            {msg.attachment_url && (
-                                                <div className="mb-2 relative group inline-block">
-                                                    <img src={msg.attachment_url.startsWith('http') ? msg.attachment_url : resolveMediaUrl(msg.attachment_url)} alt="Template Media" className="rounded max-w-full max-h-[250px] object-cover" />
-                                                </div>
-                                            )}
-                                            <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
-                                        </div>
-                                    ) : (
-                                        <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
-                                    )}
-                                    <div className="text-[10px] mt-1 flex justify-end items-center gap-1 text-gray-500">
-                                        <span>
-                                            {new Date(msg.created_at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                                        </span>
-                                        {msg.direction === 'outbound' && (
-                                            <span className="ml-1">
-                                                {msg.status === 'queued' && <Clock className="w-3 h-3 text-gray-400" />}
-                                                {msg.status === 'sent' && <Check className="w-3.5 h-3.5 text-gray-400" />}
-                                                {msg.status === 'delivered' && <CheckCheck className="w-3.5 h-3.5 text-gray-400" />}
-                                                {msg.status === 'read' && <CheckCheck className="w-3.5 h-3.5 text-[#34B7F1]" />}
-                                                {msg.status === 'failed' && <span title={msg.error_reason}><AlertCircle className="w-3.5 h-3.5 text-red-500" /></span>}
-                                            </span>
-                                        )}
                                     </div>
-                                </div>
-                            </div>
-                        ))}
+                                </React.Fragment>
+                            );
+                        })}
                         <div ref={messagesEndRef} />
                     </div>
                 )}

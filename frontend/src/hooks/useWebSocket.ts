@@ -5,6 +5,8 @@ import { resolveWebSocketBaseUrl } from '@/services/apiBaseUrl';
 
 export function useWebSocket(contactId: string | null) {
     const [messages, setMessages] = useState<any[]>([]);
+    const [nextPageUrl, setNextPageUrl] = useState<string | null>(null);
+    const [isLoadingMore, setIsLoadingMore] = useState(false);
     const ws = useRef<WebSocket | null>(null);
 
     useEffect(() => {
@@ -22,7 +24,8 @@ export function useWebSocket(contactId: string | null) {
                     .then((res) => {
                         const data = res.data;
                         const history = data.results !== undefined ? data.results : data;
-                        setMessages(history);
+                        setMessages([...history].reverse());
+                        setNextPageUrl(data.next || null);
                     })
                     .catch(() => {
                         // WebSocket chat degrades gracefully when history fetch fails.
@@ -76,11 +79,38 @@ export function useWebSocket(contactId: string | null) {
         };
     }, [contactId]);
 
+    const loadMoreMessages = async () => {
+        if (!nextPageUrl || isLoadingMore) return;
+        setIsLoadingMore(true);
+        try {
+            const res = await apiClient.get(nextPageUrl);
+            const data = res.data;
+            const olderHistory = data.results !== undefined ? data.results : data;
+            
+            setMessages((prev) => {
+                // Reverse the older messages so they are chronological, then prepend them
+                return [...[...olderHistory].reverse(), ...prev];
+            });
+            setNextPageUrl(data.next || null);
+        } catch (error) {
+            console.error("Failed to load more messages", error);
+        } finally {
+            setIsLoadingMore(false);
+        }
+    };
+
     const sendMessage = (message: unknown) => {
         if (ws.current && ws.current.readyState === WebSocket.OPEN) {
             ws.current.send(JSON.stringify(message));
         }
     };
 
-    return { messages, setMessages, sendMessage };
+    return { 
+        messages, 
+        setMessages, 
+        sendMessage, 
+        loadMoreMessages, 
+        hasMore: !!nextPageUrl, 
+        isLoadingMore 
+    };
 }

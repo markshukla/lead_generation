@@ -22,7 +22,7 @@ class WhatsAppContactSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = WhatsAppContact
-        fields = ['id', 'phone_number', 'name', 'notes', 'unread', 'last_interaction_at', 'last_message', 'last_message_time', 'last_message_direction', 'last_message_status']
+        fields = ['id', 'phone_number', 'name', 'notes', 'unread', 'last_interaction_at', 'last_message', 'last_message_time', 'last_message_direction', 'last_message_status', 'candidate']
 
     def validate_phone_number(self, value):
         # Strip all non-digits (like +, -, spaces) to ensure uniform formatting
