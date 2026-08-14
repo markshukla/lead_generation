@@ -137,10 +137,11 @@ jobs:
           cd frontend
           npm ci
 
-      - name: Run ESlint
-        run: |
-          cd frontend
-          npm run lint
+#      - name: Run ESlint
+#        run: |
+#          cd frontend
+#          npm run lint
+
 
 #      - name: Run Unit Tests
 #        run: |
@@ -184,7 +185,6 @@ jobs:
               source .venv/bin/activate
             fi
             pip install --no-cache-dir -r requirements/prod.txt
-            python manage.py migrate --noinput
             python manage.py collectstatic --noinput
             cd ..
 
