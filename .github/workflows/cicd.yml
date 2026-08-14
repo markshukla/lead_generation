@@ -167,7 +167,9 @@ jobs:
           username: ${{ secrets.HOSTINGER_SSH_USER }}
           key: ${{ secrets.HOSTINGER_SSH_KEY }}
           port: ${{ secrets.HOSTINGER_SSH_PORT }}
+          timeout: 60s
           script_stop: true
+
           script: |
             set -e
             echo "==> Navigating to project root..."
