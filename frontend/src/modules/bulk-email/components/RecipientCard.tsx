@@ -54,6 +54,9 @@ export function RecipientCard({
                         <p className="truncate text-xs text-gray-600">{recipient.job_title}</p>
                         <p className="truncate text-xs text-gray-500">{recipient.company_name}</p>
                         <p className="mt-1 truncate text-xs text-gray-500">{recipient.email || 'No email'}</p>
+                        {recipient.phone ? (
+                            <p className="truncate text-xs text-gray-500">{recipient.phone}</p>
+                        ) : null}
                         <div className="mt-2 flex flex-wrap gap-1.5">
                             {recipient.resume_attached ? (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-gray-50 px-2 py-0.5 text-[10px] font-medium text-gray-600">
