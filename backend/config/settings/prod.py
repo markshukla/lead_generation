@@ -27,8 +27,8 @@ ENABLE_AUTO_SHORTLIST = env.bool("ENABLE_AUTO_SHORTLIST", default=True)
 DEBUG = False
 
 # Override these from .env / .env.prod on the server
-SECRET_KEY = env("SECRET_KEY", default=SECRET_KEY if 'SECRET_KEY' in globals() else "django-insecure-prod-placeholder")
-ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=ALLOWED_HOSTS if 'ALLOWED_HOSTS' in globals() else ["*"])
+SECRET_KEY = env("SECRET_KEY", default=SECRET_KEY)
+ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=ALLOWED_HOSTS)
 CORS_ORIGIN_ALLOW_ALL = False
 CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
 

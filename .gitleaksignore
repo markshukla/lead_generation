@@ -1,21 +1,2 @@
-# GitLeaks ignore file to suppress false positives on test mocks, documentation templates, etc.
-
-[rules]
-# Suppress alerts on specific rule IDs if needed, e.g.:
-# id = "generic-api-key"
-
-[paths]
-# Ignore dummy credentials in documentation examples/templates
-backend/.env.example
-frontend/.env.example
-backend/docs/environment-setup.md
-
-# Ignore package lockfiles (which contain integrity hashes that resemble entropy matches)
-frontend/package-lock.json
-
-# Ignore test fixture data and mock files
-**/tests/**
-**/test/**
-**/*.test.ts
-**/*.test.tsx
-**/factories.py
+# GitLeaks ignore file for specific commit/fingerprint suppressions.
+# Path and rule allowlists are configured in .gitleaks.toml.

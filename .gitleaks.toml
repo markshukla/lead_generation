@@ -1,0 +1,11 @@
+title = "Gitleaks configuration"
+
+[allowlist]
+description = "Global allowlist for examples, docs, lockfiles, and tests"
+paths = [
+    '''backend/\.env\.example''',
+    '''frontend/\.env\.example''',
+    '''backend/docs/.*''',
+    '''frontend/package-lock\.json''',
+    '''.*test.*'''
+]
