@@ -3,11 +3,9 @@ name: CI/CD Pipeline
 on:
   push:
     branches:
-      - main
       - fullstack-dev
   pull_request:
     branches:
-      - main
       - fullstack-dev
 
 permissions:
@@ -159,7 +157,7 @@ jobs:
     name: Deploy to Production (Hostinger)
     needs: [gitleaks, backend-ci, frontend-ci]
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/fullstack-dev' && github.event_name == 'push'
 
     steps:
       - name: Execute Remote SSH Commands
@@ -175,9 +173,10 @@ jobs:
             echo "==> Navigating to project root..."
             cd /root/lead_generation
 
-            echo "==> Fetching latest changes from main branch..."
-            git fetch origin main
-            git reset --hard origin/main
+            echo "==> Fetching latest changes from fullstack-dev branch..."
+            git fetch origin fullstack-dev
+            git reset --hard origin/fullstack-dev
+
 
             echo "==> Deploying Django Backend..."
             cd backend
