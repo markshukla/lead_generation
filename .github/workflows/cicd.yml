@@ -186,6 +186,8 @@ jobs:
               source .venv/bin/activate
             fi
             pip install --no-cache-dir -r requirements/prod.txt
+            export DJANGO_SETTINGS_MODULE=config.settings.prod
+            python manage.py migrate --noinput
             python manage.py collectstatic --noinput
             cd ..
 

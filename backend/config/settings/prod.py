@@ -12,7 +12,11 @@ from .base import *
 # Load production-specific env file
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 env = environ.Env()
-environ.Env.read_env(os.environ.get("DJANGO_ENV_FILE", os.path.join(BASE_DIR, ".env.prod")))
+env_file = os.environ.get("DJANGO_ENV_FILE")
+if not env_file:
+    prod_env = os.path.join(BASE_DIR, ".env.prod")
+    env_file = prod_env if os.path.exists(prod_env) else os.path.join(BASE_DIR, ".env")
+environ.Env.read_env(env_file)
 
 # Short Listed / best-match: when False, only explicit CandidateJobCorelation links count.
 ENABLE_AUTO_SHORTLIST = env.bool("ENABLE_AUTO_SHORTLIST", default=True)
@@ -22,9 +26,9 @@ ENABLE_AUTO_SHORTLIST = env.bool("ENABLE_AUTO_SHORTLIST", default=True)
 # ------------------------------------------------------------------------------
 DEBUG = False
 
-# Override these from .env.prod on the server
-SECRET_KEY = env("SECRET_KEY")
-ALLOWED_HOSTS = env.list("ALLOWED_HOSTS")
+# Override these from .env / .env.prod on the server
+SECRET_KEY = env("SECRET_KEY", default=SECRET_KEY if 'SECRET_KEY' in globals() else "django-insecure-prod-placeholder")
+ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=ALLOWED_HOSTS if 'ALLOWED_HOSTS' in globals() else ["*"])
 CORS_ORIGIN_ALLOW_ALL = False
 CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
 
