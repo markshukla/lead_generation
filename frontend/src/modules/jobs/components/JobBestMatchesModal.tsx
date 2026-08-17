@@ -3309,7 +3309,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                     onOpenChange={setShowBulkWhatsAppModal}
                     candidates={Array.from(selectedIds)
                         .map((id) => candidates.find((c) => candidateNumericId(c) === id))
-                        .filter(Boolean)}
+                        .filter((c): c is Candidate => c != null)}
                 />
             ) : null}
             <ShortlistStatusReportModal
