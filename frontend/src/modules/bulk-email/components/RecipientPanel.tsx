@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { Search } from 'lucide-react';
 import type { BulkEmailRecipient, RecipientFilter } from '@/modules/bulk-email/types';
 import { RecipientCard } from '@/modules/bulk-email/components/RecipientCard';
@@ -23,6 +24,8 @@ type Props = {
     onToggleSelected: (id: number) => void;
     onRemove: (id: number) => void;
     onSelectAllVisible: () => void;
+    filtersSlot?: ReactNode;
+    variant?: 'email' | 'whatsapp';
 };
 
 export function RecipientPanel({
@@ -38,6 +41,8 @@ export function RecipientPanel({
     onToggleSelected,
     onRemove,
     onSelectAllVisible,
+    filtersSlot,
+    variant = 'email',
 }: Props) {
     return (
         <section className={panelClass}>
@@ -63,7 +68,7 @@ export function RecipientPanel({
                         className={`${fieldClass} pl-9`}
                     />
                 </div>
-                <RecipientFilters activeFilter={activeFilter} onChange={onFilterChange} />
+                {filtersSlot ?? <RecipientFilters activeFilter={activeFilter} onChange={onFilterChange} />}
             </div>
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
                 {filteredRecipients.length === 0 ? (
@@ -74,6 +79,7 @@ export function RecipientPanel({
                             key={recipient.id}
                             recipient={recipient}
                             active={recipient.id === previewRecipientId}
+                            variant={variant}
                             onSelectPreview={() => onSelectPreview(recipient.id)}
                             onToggleSelected={() => onToggleSelected(recipient.id)}
                             onRemove={() => onRemove(recipient.id)}

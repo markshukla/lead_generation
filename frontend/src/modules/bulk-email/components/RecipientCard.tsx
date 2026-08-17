@@ -1,13 +1,16 @@
 'use client';
 
-import { AlertTriangle, Check, FileText, Mail, X } from 'lucide-react';
+import { AlertTriangle, Check, FileText, Mail, Phone, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { InstantHoverTooltip } from '@/components/ui/InstantHoverTooltip';
 import type { BulkEmailRecipient } from '@/modules/bulk-email/types';
 import { STATUS_LABELS, STATUS_STYLES } from '@/modules/bulk-email/components/shared';
+import { DuplicatePhoneTooltipContent } from '@/modules/bulk-whatsapp/components/DuplicatePhoneTooltip';
 
 type Props = {
     recipient: BulkEmailRecipient;
     active: boolean;
+    variant?: 'email' | 'whatsapp';
     onSelectPreview: () => void;
     onToggleSelected: () => void;
     onRemove: () => void;
@@ -22,10 +25,35 @@ function initials(name: string): string {
 export function RecipientCard({
     recipient,
     active,
+    variant = 'email',
     onSelectPreview,
     onToggleSelected,
     onRemove,
 }: Props) {
+    const isWhatsApp = variant === 'whatsapp';
+    const phoneValid = recipient.status === 'ready' || recipient.status === 'duplicate';
+    const showMissingIcon =
+        recipient.status === 'missing_email' || recipient.status === 'missing_phone';
+    const StatusIcon = isWhatsApp ? Phone : Mail;
+    const showDuplicateTooltip =
+        isWhatsApp && recipient.status === 'duplicate' && recipient.duplicate_of != null;
+
+    const statusBadge = (
+        <span
+            className={cn(
+                'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium',
+                STATUS_STYLES[recipient.status],
+            )}
+        >
+            {showMissingIcon ? (
+                <AlertTriangle className="h-3 w-3" />
+            ) : (
+                <StatusIcon className="h-3 w-3" />
+            )}
+            {STATUS_LABELS[recipient.status]}
+        </span>
+    );
+
     return (
         <div
             className={cn(
@@ -63,9 +91,14 @@ export function RecipientCard({
                                     <FileText className="h-3 w-3" /> Resume
                                 </span>
                             ) : null}
-                            {recipient.email_valid ? (
+                            {!isWhatsApp && recipient.email_valid ? (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
                                     <Check className="h-3 w-3" /> Email Valid
+                                </span>
+                            ) : null}
+                            {isWhatsApp && phoneValid ? (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+                                    <Check className="h-3 w-3" /> Phone Valid
                                 </span>
                             ) : null}
                             {recipient.shortlisted ? (
@@ -73,19 +106,26 @@ export function RecipientCard({
                                     Shortlisted
                                 </span>
                             ) : null}
-                            <span
-                                className={cn(
-                                    'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium',
-                                    STATUS_STYLES[recipient.status],
-                                )}
-                            >
-                                {recipient.status === 'missing_email' ? (
-                                    <AlertTriangle className="h-3 w-3" />
-                                ) : (
-                                    <Mail className="h-3 w-3" />
-                                )}
-                                {STATUS_LABELS[recipient.status]}
-                            </span>
+                            {showDuplicateTooltip ? (
+                                <InstantHoverTooltip
+                                    content={
+                                        <DuplicatePhoneTooltipContent
+                                            match={recipient.duplicate_of!}
+                                            phone={recipient.phone}
+                                        />
+                                    }
+                                >
+                                    <span
+                                        className="inline-flex"
+                                        onClick={(event) => event.stopPropagation()}
+                                        onKeyDown={(event) => event.stopPropagation()}
+                                    >
+                                        {statusBadge}
+                                    </span>
+                                </InstantHoverTooltip>
+                            ) : (
+                                statusBadge
+                            )}
                         </div>
                     </div>
                 </button>

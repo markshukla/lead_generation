@@ -41,6 +41,12 @@ class IsStorageConfigurationErrorTests(SimpleTestCase):
     def test_access_denied(self):
         self.assertTrue(is_storage_configuration_error(_client_error("AccessDenied")))
 
+    def test_not_signed_up(self):
+        self.assertTrue(is_storage_configuration_error(_client_error("NotSignedUp")))
+
+    def test_bucket_region_error(self):
+        self.assertTrue(is_storage_configuration_error(_client_error("BucketRegionError")))
+
     def test_no_such_key_is_not_configuration(self):
         self.assertFalse(is_storage_configuration_error(_client_error("NoSuchKey")))
 

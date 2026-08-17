@@ -23,6 +23,8 @@ _CLIENT_ERROR_CONFIGURATION_CODES = frozenset({
     "InvalidBucketName",
     "NoSuchBucket",
     "IllegalLocationConstraintException",
+    "NotSignedUp",
+    "BucketRegionError",
 })
 
 # Transient network errors are not configuration failures — excluded on purpose.

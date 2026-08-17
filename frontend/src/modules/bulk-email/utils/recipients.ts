@@ -76,6 +76,7 @@ export function recipientInputsFromCandidates(
             full_name: candidate.full_name,
             primary_email: candidate.primary_email ?? null,
             phone: candidate.phone ?? null,
+            linkedin_url: candidate.linkedin_url ?? candidate.linkedin_profile ?? null,
             job_title:
                 jobContext?.jobTitle ||
                 candidate.job_applied_for ||

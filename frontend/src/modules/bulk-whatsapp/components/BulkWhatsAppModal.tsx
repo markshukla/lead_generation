@@ -8,11 +8,14 @@ import { cn } from '@/lib/utils';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { BulkWhatsAppPage } from '@/modules/bulk-whatsapp/pages/BulkWhatsAppPage';
 import type { BulkEmailRecipient } from '@/modules/bulk-email/types';
+import { recipientInputsFromCandidates } from '@/modules/bulk-email/utils/recipients';
+import { whatsappRecipientsFromInputs } from '@/modules/bulk-whatsapp/utils/recipients';
+import type { Candidate } from '@/modules/candidates/services/candidateService';
 
 type Props = {
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    candidates: any[];
+    candidates: Candidate[];
 };
 
 type ModalSize = {
@@ -220,21 +223,9 @@ export function BulkWhatsAppModal({ open, onOpenChange, candidates }: Props) {
 
     if (!canPortal || !shouldRender) return null;
 
-    // Convert candidates to BulkEmailRecipient format
-    const bulkRecipients: BulkEmailRecipient[] = candidates.map(c => ({
-        id: c.id,
-        full_name: c.full_name || 'Unknown',
-        job_title: c.current_title || '',
-        company_name: c.current_company || '',
-        email: c.primary_email || null,
-        phone: c.phone || null,
-        candidate_status: c.status || 'New',
-        status: c.phone ? 'ready' : 'skipped',
-        resume_attached: !!c.resume,
-        email_valid: !!c.primary_email,
-        shortlisted: true,
-        selected: true,
-    }));
+    const bulkRecipients: BulkEmailRecipient[] = whatsappRecipientsFromInputs(
+        recipientInputsFromCandidates(candidates),
+    );
 
     return createPortal(
         <div

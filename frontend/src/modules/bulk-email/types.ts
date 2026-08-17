@@ -4,6 +4,8 @@ export type RecipientStatus =
     | 'ready'
     | 'missing_email'
     | 'invalid_email'
+    | 'missing_phone'
+    | 'invalid_phone'
     | 'duplicate'
     | 'skipped';
 
@@ -11,8 +13,10 @@ export type RecipientFilter =
     | 'all'
     | 'ready'
     | 'missing_email'
+    | 'missing_phone'
     | 'duplicate'
     | 'invalid_email'
+    | 'invalid_phone'
     | 'skipped'
     | 'selected';
 
@@ -36,6 +40,7 @@ export type BulkEmailRecipientInput = {
     candidate_status?: string;
     resume?: string | null;
     shortlisted?: boolean;
+    linkedin_url?: string | null;
     candidate_coordinator?: JobOwner | null;
     candidate_coordinator_id?: number | null;
 };
@@ -47,6 +52,14 @@ export type BulkEmailLaunchConfig = {
     sessionKey: string;
 };
 
+export type DuplicatePhoneMatch = {
+    id: number;
+    full_name: string;
+    phone: string | null;
+    email: string | null;
+    linkedin_url?: string | null;
+};
+
 export type BulkEmailRecipient = {
     id: number;
     full_name: string;
@@ -54,12 +67,14 @@ export type BulkEmailRecipient = {
     company_name: string;
     email: string | null;
     phone: string | null;
+    linkedin_url?: string | null;
     candidate_status: string;
     status: RecipientStatus;
     resume_attached: boolean;
     email_valid: boolean;
     shortlisted: boolean;
     selected: boolean;
+    duplicate_of?: DuplicatePhoneMatch | null;
     candidate_coordinator?: JobOwner | null;
     candidate_coordinator_id?: number | null;
 };

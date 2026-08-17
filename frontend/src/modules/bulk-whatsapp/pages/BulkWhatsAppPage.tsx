@@ -9,6 +9,7 @@ import {
 import { toast } from 'sonner';
 import { WhatsAppComposePanel } from '@/modules/bulk-whatsapp/components/WhatsAppComposePanel';
 import { WhatsAppPreview } from '@/modules/bulk-whatsapp/components/WhatsAppPreview';
+import { WhatsAppRecipientFilters } from '@/modules/bulk-whatsapp/components/WhatsAppRecipientFilters';
 import { FooterActions } from '@/modules/bulk-email/components/FooterActions';
 import { RecipientPanel } from '@/modules/bulk-email/components/RecipientPanel';
 import { ResizableLayout } from '@/modules/bulk-email/components/ResizableLayout';
@@ -135,9 +136,9 @@ export function BulkWhatsAppPage({
         total: campaign.stats.selected + campaign.stats.skipped,
         selected: campaign.stats.selected,
         ready: campaign.stats.ready,
-        missingEmail: 0,
-        invalidEmail: 0,
-        duplicate: 0,
+        missingEmail: campaign.stats.missingPhone,
+        invalidEmail: campaign.stats.invalidPhone,
+        duplicate: campaign.stats.duplicate,
         skipped: campaign.stats.skipped,
         customAttachments: 0,
         attachments: 0,
@@ -181,7 +182,14 @@ export function BulkWhatsAppPage({
                             searchQuery={campaign.searchQuery}
                             activeFilter={campaign.activeFilter}
                             previewRecipientId={campaign.previewRecipientId}
-                            stats={whatsappStats}
+                            stats={campaign.stats}
+                            variant="whatsapp"
+                            filtersSlot={
+                                <WhatsAppRecipientFilters
+                                    activeFilter={campaign.activeFilter}
+                                    onChange={campaign.setActiveFilter}
+                                />
+                            }
                             onSearchChange={campaign.setSearchQuery}
                             onFilterChange={campaign.setActiveFilter}
                             onSelectPreview={campaign.setPreviewRecipientId}
