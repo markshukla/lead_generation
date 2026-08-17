@@ -11,6 +11,7 @@ describe('EmailPreview', () => {
                 fromLabel="Recruiting"
                 recipient={null}
                 attachmentLabels={[]}
+                ready
             />,
         );
 
@@ -19,5 +20,55 @@ describe('EmailPreview', () => {
         const img = container.querySelector('img');
         expect(img?.getAttribute('onerror')).toBeNull();
         expect(container.innerHTML).not.toContain('alert(');
+    });
+
+    it('shows loading state instead of raw template fallback', () => {
+        render(
+            <EmailPreview
+                subject="Offer for {{company_name}}"
+                bodyHtml="<p>Expected joining: {{joining_date}}</p>"
+                fromLabel="Recruiting"
+                recipient={null}
+                attachmentLabels={[]}
+                loading
+                ready={false}
+            />,
+        );
+
+        expect(screen.getByText('Rendering preview…')).toBeInTheDocument();
+        expect(screen.queryByText(/{{joining_date}}/)).toBeNull();
+    });
+
+    it('shows preview error instead of raw template fallback', () => {
+        render(
+            <EmailPreview
+                subject=""
+                bodyHtml=""
+                fromLabel="Recruiting"
+                recipient={null}
+                attachmentLabels={[]}
+                errorMessage="Preview failed"
+                ready={false}
+            />,
+        );
+
+        expect(screen.getByText('Preview failed')).toBeInTheDocument();
+    });
+
+    it('shows placeholder until merged preview is ready', () => {
+        render(
+            <EmailPreview
+                subject=""
+                bodyHtml=""
+                fromLabel="Recruiting"
+                recipient={null}
+                attachmentLabels={[]}
+                ready={false}
+            />,
+        );
+
+        expect(
+            screen.getByText('Select a recipient and compose a message to preview merged content.'),
+        ).toBeInTheDocument();
     });
 });

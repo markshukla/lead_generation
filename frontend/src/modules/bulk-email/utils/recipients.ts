@@ -33,6 +33,34 @@ export function buildJobContextFromJob(job: Job): BulkEmailJobContext {
     };
 }
 
+/** When all selected candidates share one linked job, pass that context to preview/send. */
+export function resolveJobContextFromCandidates(candidates: Candidate[]): BulkEmailJobContext | null {
+    const jobIds = new Set<number>();
+    let context: BulkEmailJobContext | null = null;
+
+    for (const candidate of candidates) {
+        const posting = candidate.linked_job_postings?.find((row) => row.job_description_id);
+        if (!posting?.job_description_id) continue;
+        jobIds.add(posting.job_description_id);
+        if (!context) {
+            const companyName = posting.company_name?.trim() || candidate.current_company?.trim() || 'Company';
+            context = {
+                jobId: posting.job_description_id,
+                jobTitle:
+                    posting.job_title?.trim() ||
+                    candidate.job_applied_for ||
+                    candidate.designation_applied_for ||
+                    candidate.current_title ||
+                    'Open Role',
+                companyName,
+                clientName: companyName,
+            };
+        }
+    }
+
+    return jobIds.size === 1 ? context : null;
+}
+
 export function recipientsFromInputs(
     inputs: BulkEmailRecipientInput[],
     jobContext?: BulkEmailJobContext | null,
@@ -61,6 +89,7 @@ export function recipientsFromInputs(
             selected: status === 'ready' || status === 'duplicate',
             candidate_coordinator: row.candidate_coordinator ?? null,
             candidate_coordinator_id: row.candidate_coordinator_id ?? row.candidate_coordinator?.id ?? null,
+            expected_joining: row.expected_joining ?? null,
         };
     });
 }
@@ -92,6 +121,7 @@ export function recipientInputsFromCandidates(
                 candidate_coordinator: candidate.candidate_coordinator ?? null,
                 candidate_coordinator_id: null,
             }),
+            expected_joining: candidate.expected_joining ?? candidate.expected_joining_date ?? null,
         }));
 }
 

@@ -23,6 +23,7 @@ import {
 } from '@/modules/benchpool/inlineEdit/benchpoolInlineEdit';
 import { TextOverflowTooltip } from '@/components/ui/TextOverflowTooltip';
 import { InstantHoverTooltip } from '@/components/ui/InstantHoverTooltip';
+import { todayDateInputValue } from '@/shared/validation/expectedJoiningDate';
 import { TABLE_ACTIONS_CELL_CLASS } from '@/shared/table/tableStyles';
 import { EDITABLE_CELL, INLINE_INPUT, INLINE_SELECT } from '@/shared/inlineEdit/inlineEditStyles';
 import { cn } from '@/lib/utils';
@@ -147,6 +148,7 @@ export const CandidateRow = memo(function CandidateRow({
             inputType?: 'text' | 'number' | 'date';
             placeholder?: string;
             draftKey?: keyof InlineBenchPoolDraft & string;
+            min?: string;
         },
     ) => {
         const draftKey = options?.draftKey ?? field;
@@ -167,6 +169,7 @@ export const CandidateRow = memo(function CandidateRow({
                             onClick={(e) => e.stopPropagation()}
                             className={INLINE_INPUT}
                             placeholder={options?.placeholder}
+                            min={options?.min}
                         />
                         {renderControls(candidate, field)}
                     </div>
@@ -322,6 +325,7 @@ export const CandidateRow = memo(function CandidateRow({
             {editableInputCell('expected_joining', formatDateShort(candidate.expected_joining), {
                 inputType: 'date',
                 placeholder: 'Expected joining',
+                min: todayDateInputValue(),
             })}
             <td className={cell} onClick={(e) => e.stopPropagation()}>
                 {candidate.resume ? (

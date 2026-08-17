@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Mail } from 'lucide-react';
+import { Loader2, Mail, PenLine } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { EmailComposer } from '@/modules/candidates/components/email/EmailComposer';
 import {
@@ -13,6 +13,8 @@ import {
     sendCandidateEmail,
     type CandidateEmailLog,
 } from '@/modules/candidates/services/candidateEmailService';
+
+type FolderFilter = 'all' | 'unread' | 'sent';
 
 function formatSentShort(iso: string): string {
     const d = new Date(iso);
@@ -34,6 +36,10 @@ function formatSentFull(iso: string): string {
         hour: 'numeric',
         minute: '2-digit',
     });
+}
+
+function previewPlainText(html: string): string {
+    return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 function messageFromTo(msg: CandidateEmailLog): { from: string; to: string } {
@@ -62,7 +68,7 @@ export function CandidateEmailPanel({
 }) {
     const queryClient = useQueryClient();
     const [selectedThreadId, setSelectedThreadId] = useState<number | null>(null);
-    const [folderFilter, setFolderFilter] = useState<'all' | 'unread' | 'sent'>('all');
+    const [folderFilter, setFolderFilter] = useState<FolderFilter>('all');
     const [composerText, setComposerText] = useState('');
     const [newSubject, setNewSubject] = useState('');
     const [composeMode, setComposeMode] = useState<'reply' | 'new'>('reply');
@@ -77,6 +83,13 @@ export function CandidateEmailPanel({
     const openComposer = (mode: 'reply' | 'new') => {
         setComposeMode(mode);
         setComposerOpen(mode);
+    };
+
+    const handleFolderChange = (filter: FolderFilter) => {
+        setFolderFilter(filter);
+        if (!fullPage) {
+            setSelectedThreadId(null);
+        }
     };
 
     const unreadOnly = folderFilter === 'unread';
@@ -176,68 +189,87 @@ export function CandidateEmailPanel({
         onBackStateChange?.({ canBack: canEmailBack, back: handleEmailBack });
     }, [canEmailBack, handleEmailBack, onBackStateChange]);
 
-    const composerBlock = (
-        <EmailComposer
-            key={activeThread?.id ?? 'no-thread'}
-            composerOpen={composerOpen}
-            composeMode={composeMode}
-            composerText={composerText}
-            newSubject={newSubject}
-            isSending={sendMutation.isPending}
-            onOpen={openComposer}
-            onClose={closeComposer}
-            onComposerTextChange={setComposerText}
-            onSubjectChange={setNewSubject}
-            onSend={() => sendMutation.mutate()}
-        />
+    const composerProps = {
+        composeMode,
+        composerText,
+        newSubject,
+        isSending: sendMutation.isPending,
+        onOpen: openComposer,
+        onClose: closeComposer,
+        onComposerTextChange: setComposerText,
+        onSubjectChange: setNewSubject,
+        onSend: () => sendMutation.mutate(),
+    };
+
+    const workspaceComposePanel =
+        composerOpen === 'new' ? (
+            <div className="shrink-0 border-b border-gray-100 bg-white px-4 py-3">
+                <EmailComposer composerOpen="new" {...composerProps} />
+            </div>
+        ) : null;
+
+    const workspaceChrome = (
+        <>
+            <div className="flex shrink-0 items-center justify-end border-b border-gray-100 px-4 py-2">
+                <button
+                    type="button"
+                    onClick={() => openComposer('new')}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#7C3AED] px-3 py-1.5 text-[12px] font-semibold text-white shadow-sm transition hover:bg-[#6D28D9]"
+                >
+                    <PenLine className="h-3.5 w-3.5 shrink-0" />
+                    Compose
+                </button>
+            </div>
+            <div
+                role="tablist"
+                aria-label="Email folders"
+                className="flex shrink-0 flex-wrap items-center gap-2 border-b border-gray-100 px-4 py-2"
+            >
+                {(['all', 'unread', 'sent'] as const).map((filter) => (
+                    <button
+                        key={filter}
+                        type="button"
+                        role="tab"
+                        aria-selected={folderFilter === filter}
+                        onClick={() => handleFolderChange(filter)}
+                        className={cn(
+                            'rounded-md px-2.5 py-1 text-[12px] font-semibold capitalize',
+                            folderFilter === filter ? 'bg-purple-100 text-[#7C3AED]' : 'text-gray-500',
+                        )}
+                    >
+                        {filter}
+                    </button>
+                ))}
+                <span className="ml-auto text-[12px] text-gray-400">
+                    {threadsQuery.isLoading ? '…' : `${threads.length} threads`}
+                </span>
+            </div>
+            {workspaceComposePanel}
+        </>
     );
 
-    const threadList = (
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-gray-100 px-4 py-2">
-                <button
-                    type="button"
-                    onClick={() => setFolderFilter('all')}
-                    className={cn(
-                        'rounded-md px-2.5 py-1 text-[12px] font-semibold',
-                        folderFilter === 'all' ? 'bg-purple-100 text-[#7C3AED]' : 'text-gray-500',
-                    )}
-                >
-                    All
-                </button>
-                <button
-                    type="button"
-                    onClick={() => setFolderFilter('unread')}
-                    className={cn(
-                        'rounded-md px-2.5 py-1 text-[12px] font-semibold',
-                        folderFilter === 'unread' ? 'bg-purple-100 text-[#7C3AED]' : 'text-gray-500',
-                    )}
-                >
-                    Unread
-                </button>
-                <button
-                    type="button"
-                    onClick={() => setFolderFilter('sent')}
-                    className={cn(
-                        'rounded-md px-2.5 py-1 text-[12px] font-semibold',
-                        folderFilter === 'sent' ? 'bg-purple-100 text-[#7C3AED]' : 'text-gray-500',
-                    )}
-                >
-                    Sent
-                </button>
-                <span className="text-[12px] text-gray-400">{threads.length} threads</span>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto scroll-smooth overscroll-y-contain [overflow-scrolling:touch]">
-                {threads.length === 0 ? (
-                    <p className="px-4 py-6 text-center text-[12px] text-gray-500">
-                        {folderFilter === 'sent'
-                            ? 'No sent conversations yet.'
-                            : folderFilter === 'unread'
-                              ? 'No unread conversations.'
-                              : 'No conversations.'}
-                    </p>
-                ) : null}
-                {threads.map((thread) => {
+    const emptyListMessage = () => {
+        if (folderFilter === 'sent') return 'No sent conversations yet.';
+        if (folderFilter === 'unread') return 'No unread conversations.';
+        return 'No conversations.';
+    };
+
+    const threadListBody = (
+        <div className="min-h-0 flex-1 overflow-y-auto scroll-smooth overscroll-y-contain [overflow-scrolling:touch]">
+            {threads.length === 0 ? (
+                folderFilter === 'all' ? (
+                    <div className="flex flex-col items-center gap-3 px-6 py-8 text-center">
+                        <Mail className="h-8 w-8 text-gray-300" />
+                        <p className="text-[13px] leading-relaxed text-gray-600">
+                            No email threads yet. Sync inbox and sent folders, then run{' '}
+                            <code className="text-[12px]">backfill_conversation_threads</code>.
+                        </p>
+                    </div>
+                ) : (
+                    <p className="px-4 py-6 text-center text-[12px] text-gray-500">{emptyListMessage()}</p>
+                )
+            ) : (
+                threads.map((thread) => {
                     const active = activeThread?.id === thread.id;
                     return (
                         <button
@@ -257,14 +289,16 @@ export function CandidateEmailPanel({
                                     {thread.subject || '(No subject)'}
                                 </p>
                             </div>
-                            <p className="line-clamp-2 text-[11px] text-gray-500">{thread.preview}</p>
+                            <p className="line-clamp-2 text-[11px] text-gray-500">
+                                {previewPlainText(thread.preview)}
+                            </p>
                             <p className="text-[10px] text-gray-400">
                                 {formatSentShort(thread.last_message_at)}
                             </p>
                         </button>
                     );
-                })}
-            </div>
+                })
+            )}
         </div>
     );
 
@@ -335,9 +369,17 @@ export function CandidateEmailPanel({
                     </section>
 
                     <footer className="min-h-0 border-t border-gray-100 bg-white p-3">
-                        {composerBlock}
+                        <EmailComposer
+                            key={activeThread.id}
+                            composerOpen={composerOpen === 'reply' ? 'reply' : null}
+                            {...composerProps}
+                        />
                     </footer>
                 </>
+            ) : composerOpen === 'new' ? (
+                <div className="row-span-3 flex min-h-0 flex-col overflow-hidden p-4">
+                    <EmailComposer composerOpen="new" {...composerProps} />
+                </div>
             ) : (
                 <div className="row-span-3 flex items-center justify-center px-4 py-12 text-[13px] text-gray-500">
                     Select a conversation
@@ -346,72 +388,45 @@ export function CandidateEmailPanel({
         </div>
     );
 
-    if (threadsQuery.isLoading) {
-        return (
-            <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center gap-2 overflow-hidden text-gray-500">
-                <Loader2 className="h-6 w-6 animate-spin text-[#7C3AED]" />
-                <span className="text-[13px]">Loading conversations…</span>
-            </div>
-        );
-    }
+    const loadingContent = (
+        <div className="flex min-h-0 flex-1 items-center justify-center gap-2 overflow-hidden text-gray-500">
+            <Loader2 className="h-6 w-6 animate-spin text-[#7C3AED]" />
+            <span className="text-[13px]">Loading conversations…</span>
+        </div>
+    );
 
-    if (threadsQuery.isError) {
-        return (
-            <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden px-6 text-center text-[13px] text-gray-600">
-                Could not load conversations. Sync Outlook and run backfill if this is a new setup.
-            </div>
-        );
-    }
+    const errorContent = (
+        <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden px-6 text-center text-[13px] text-gray-600">
+            Could not load conversations. Sync Outlook and run backfill if this is a new setup.
+        </div>
+    );
 
-    if (threads.length === 0) {
-        return (
-            <div className="grid h-full min-h-0 w-full grid-rows-[minmax(0,1fr)_auto] overflow-hidden">
-                <div className="min-h-0 overflow-y-auto overscroll-y-contain">
-                    <div className="flex flex-col items-center gap-3 px-6 py-8 text-center">
-                        <Mail className="h-8 w-8 text-gray-300" />
-                        <p className="text-[13px] leading-relaxed text-gray-600">
-                            No email threads yet. Sync inbox and sent folders, then run{' '}
-                            <code className="text-[12px]">backfill_conversation_threads</code>.
-                        </p>
+    const mainContent = () => {
+        if (threadsQuery.isLoading) return loadingContent;
+        if (threadsQuery.isError) return errorContent;
+
+        if (fullPage) {
+            return (
+                <div className="flex min-h-0 flex-1 divide-x divide-gray-100 overflow-hidden">
+                    <div className="flex h-full min-h-0 w-[min(100%,300px)] min-w-[220px] max-w-[320px] shrink-0 flex-col overflow-hidden">
+                        {threadListBody}
                     </div>
+                    <div className="h-full min-h-0 min-w-0 flex-1 overflow-hidden">{timeline}</div>
                 </div>
-                <footer className="shrink-0 border-t border-gray-100 bg-white p-3">
-                    <EmailComposer
-                        variant="empty"
-                        composerOpen={composerOpen}
-                        composeMode={composeMode}
-                        composerText={composerText}
-                        newSubject={newSubject}
-                        isSending={sendMutation.isPending}
-                        onOpen={openComposer}
-                        onClose={closeComposer}
-                        onComposerTextChange={setComposerText}
-                        onSubjectChange={setNewSubject}
-                        onSend={() => sendMutation.mutate()}
-                    />
-                </footer>
-            </div>
-        );
-    }
+            );
+        }
 
-    if (fullPage) {
-        return (
-            <div className="flex h-full min-h-0 min-w-0 flex-1 divide-x divide-gray-100 overflow-hidden bg-white">
-                <div className="flex h-full min-h-0 w-[min(100%,300px)] min-w-[220px] max-w-[320px] shrink-0 flex-col overflow-hidden">
-                    {threadList}
-                </div>
-                <div className="h-full min-h-0 min-w-0 flex-1 overflow-hidden">{timeline}</div>
-            </div>
-        );
-    }
+        if (showThreadDetail) {
+            return <div className="min-h-0 flex-1 overflow-hidden">{timeline}</div>;
+        }
+
+        return <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{threadListBody}</div>;
+    };
 
     return (
         <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white">
-            {showThreadDetail ? (
-                <div className="h-full min-h-0 w-full overflow-hidden">{timeline}</div>
-            ) : (
-                threadList
-            )}
+            {workspaceChrome}
+            {mainContent()}
         </div>
     );
 }

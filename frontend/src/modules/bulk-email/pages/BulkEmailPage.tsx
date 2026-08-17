@@ -29,6 +29,7 @@ import {
     saveBulkEmailDraft,
     storeActiveBulkEmailBatchId,
 } from '@/modules/bulk-email/utils/navigation';
+import { validateBulkEmailJoiningDates } from '@/modules/bulk-email/utils/joiningDateValidation';
 import {
     buildBulkEmailApiErrorToast,
     buildBulkEmailOutcomeToast,
@@ -233,6 +234,15 @@ export function BulkEmailPage({
         }
 
         const readyRecipients = campaign.recipients.filter((r) => r.selected && r.status === 'ready');
+        const joiningCheck = validateBulkEmailJoiningDates({
+            subject: campaign.subject,
+            bodyHtml: campaign.bodyHtml,
+            recipients: readyRecipients,
+        });
+        if (!joiningCheck.ok) {
+            toast.error(joiningCheck.message);
+            return;
+        }
         const customAttachmentIds = campaign.customAttachments
             .filter((item) => item.id)
             .map((item) => item.id as number);
@@ -359,18 +369,16 @@ export function BulkEmailPage({
     useEffect(() => {
         let cancelled = false;
         const candidate = campaign.previewRecipient;
-        if (!candidate || !campaign.subject.trim() || !campaign.bodyHtml.trim()) {
-            setPreview({
-                subject: campaign.subject,
-                body_html: campaign.bodyHtml,
-                sender_email: senderEmail,
-                recipient_email: candidate?.email || '',
-            });
+        const canPreview = Boolean(candidate && campaign.subject.trim() && campaign.bodyHtml.trim());
+
+        if (!canPreview) {
+            setPreview(null);
             setPreviewLoading(false);
             setPreviewError(null);
             return;
         }
 
+        setPreview(null);
         setPreviewLoading(true);
         setPreviewError(null);
         const mergePayload = resolveMergePayload(campaign.fromAccountId);
@@ -379,7 +387,7 @@ export function BulkEmailPage({
         const timer = window.setTimeout(async () => {
             try {
                 const data = await previewBulkEmail({
-                    candidate_id: candidate.id,
+                    candidate_id: candidate!.id,
                     coordinator_id: previewCoordinatorId,
                     job_id: campaign.jobContext?.jobId ?? null,
                     subject: campaign.subject,
@@ -395,6 +403,7 @@ export function BulkEmailPage({
                 }
             } catch (error) {
                 if (!cancelled) {
+                    setPreview(null);
                     setPreviewLoading(false);
                     setPreviewError(getApiError(error));
                 }
@@ -574,14 +583,15 @@ export function BulkEmailPage({
                     }
                     preview={
                         <EmailPreview
-                            subject={preview?.subject ?? campaign.subject}
-                            bodyHtml={preview?.body_html ?? campaign.bodyHtml}
+                            subject={preview?.subject ?? ''}
+                            bodyHtml={preview?.body_html ?? ''}
                             fromLabel={senderEmail}
                             recipient={campaign.previewRecipient}
                             attachmentLabels={attachmentLabels}
                             senderEmail={senderEmail}
                             loading={previewLoading}
                             errorMessage={previewError}
+                            ready={Boolean(preview && !previewLoading && !previewError)}
                             ccAddresses={preview?.cc_addresses ?? campaign.ccAddresses}
                             bccAddresses={preview?.bcc_addresses ?? campaign.bccAddresses}
                         />

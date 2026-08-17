@@ -256,15 +256,18 @@ class BulkEmailPreviewAPIView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        job = None
+        from apps.email_sync.services.bulk_email_merge_service import resolve_job_for_bulk_email
+
         job_id = data.get("job_id")
         if job_id is not None:
-            job = job_selectors.get_job_queryset_for_user(user=request.user).filter(pk=job_id).first()
+            job = resolve_job_for_bulk_email(user=request.user, candidate=candidate, job_id=job_id)
             if job is None:
                 return Response(
                     {"success": False, "error": {"code": "VALIDATION_ERROR", "message": "job_id is invalid."}},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+        else:
+            job = resolve_job_for_bulk_email(user=request.user, candidate=candidate, job_id=None)
 
         coordinator = None
         if data["merge_mode"] == BulkEmailMergeMode.SELECTED_COORDINATOR:

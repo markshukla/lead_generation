@@ -7,6 +7,7 @@ import {
     AddCandidateSectionTitle,
 } from '@/modules/candidates/components/AddCandidate/addCandidateFormStyles';
 import type { AddCandidateFormSectionBaseProps } from '@/modules/candidates/components/AddCandidate/addCandidateFormTypes';
+import { todayDateInputValue } from '@/shared/validation/expectedJoiningDate';
 
 export function CompensationSection({ form, errors, onUpdate, onBlurValidate }: AddCandidateFormSectionBaseProps) {
     return (
@@ -58,6 +59,7 @@ export function CompensationSection({ form, errors, onUpdate, onBlurValidate }: 
                     <label className={ADD_CANDIDATE_LC}>Expected joining</label>
                     <input
                         type="date"
+                        min={todayDateInputValue()}
                         value={form.expected_joining ? String(form.expected_joining).slice(0, 10) : ''}
                         onChange={(e) => onUpdate('expected_joining', e.target.value ? e.target.value : undefined)}
                         onBlur={() => onBlurValidate('expected_joining')}

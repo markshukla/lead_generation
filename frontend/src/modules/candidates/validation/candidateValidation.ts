@@ -1,5 +1,6 @@
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import type { CreateCandidatePayload } from '@/modules/candidates/services/candidateService';
+import { validateExpectedJoiningDate } from '@/shared/validation/expectedJoiningDate';
 import sharedLimits from './candidate_validation_constants.json';
 
 /** Align with backend ``PHONENUMBER_DEFAULT_REGION`` (India). */
@@ -138,9 +139,9 @@ export function validateCandidateForm(
   }
 
   if (form.expected_joining) {
-    const d = new Date(String(form.expected_joining));
-    if (Number.isNaN(d.getTime())) {
-      errs.expected_joining = 'Enter a valid date.';
+    const joiningError = validateExpectedJoiningDate(String(form.expected_joining));
+    if (joiningError) {
+      errs.expected_joining = joiningError;
     }
   }
 

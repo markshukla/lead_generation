@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import type { Candidate } from '@/modules/candidates/services/candidateService';
 import {
     createLaunchConfig,
     recipientsFromInputs,
+    resolveJobContextFromCandidates,
 } from '@/modules/bulk-email/utils/recipients';
 import { computeCampaignStats } from '@/modules/bulk-email/utils/campaignUtils';
 import type { AttachmentOption, BulkEmailRecipientInput } from '@/modules/bulk-email/types';
@@ -24,6 +26,51 @@ describe('bulk email recipients', () => {
         );
         expect(launch.recipients).toHaveLength(1);
         expect(launch.sessionKey).toContain('candidates');
+    });
+
+    it('resolves shared job context when all candidates link to one job', () => {
+        const candidates: Candidate[] = [
+            {
+                id: 1,
+                full_name: 'Ada',
+                status: 'shortlisted',
+                linked_job_postings: [
+                    {
+                        job_description_id: 42,
+                        lead_id: 7,
+                        company_name: 'ABC Technologies',
+                        job_title: 'Senior Data Engineer',
+                    },
+                ],
+            } as Candidate,
+        ];
+
+        const context = resolveJobContextFromCandidates(candidates);
+        expect(context).toEqual({
+            jobId: 42,
+            jobTitle: 'Senior Data Engineer',
+            companyName: 'ABC Technologies',
+            clientName: 'ABC Technologies',
+        });
+    });
+
+    it('returns null job context when candidates link to different jobs', () => {
+        const candidates: Candidate[] = [
+            {
+                id: 1,
+                full_name: 'Ada',
+                status: 'shortlisted',
+                linked_job_postings: [{ job_description_id: 42, lead_id: 7 }],
+            } as Candidate,
+            {
+                id: 2,
+                full_name: 'Bob',
+                status: 'shortlisted',
+                linked_job_postings: [{ job_description_id: 99, lead_id: 8 }],
+            } as Candidate,
+        ];
+
+        expect(resolveJobContextFromCandidates(candidates)).toBeNull();
     });
 });
 

@@ -43,6 +43,9 @@ from apps.email_sync.services.bulk_email_address_list_service import (
     get_max_cc_recipients,
     normalize_bulk_email_address_list,
 )
+from apps.email_sync.services.bulk_email_joining_validation import (
+    validate_bulk_email_joining_requirements,
+)
 from apps.email_sync.services.bulk_email_coordinator_service import (
     get_allowed_coordinator_ids,
     validate_merge_coordinator,
@@ -204,11 +207,17 @@ class BulkEmailBatchService:
         visible = list(
             candidate_selectors.apply_user_visibility(Candidate.objects.all(), user)
             .filter(pk__in=candidate_ids)
-            .only("id", "primary_email", "full_name")
+            .only("id", "primary_email", "full_name", "expected_joining")
         )
         visible_by_id = {row.pk: row for row in visible}
         if len(visible_by_id) != len(set(candidate_ids)):
             raise PermissionDenied("One or more selected candidates are not available.")
+
+        validate_bulk_email_joining_requirements(
+            subject_template=subject,
+            body_html_template=body_html,
+            candidates=visible,
+        )
 
         if merge_mode == BulkEmailMergeMode.SELECTED_COORDINATOR:
             if not merge_coordinator_id:
@@ -409,6 +418,20 @@ class BulkEmailBatchService:
         )
         if not failed_qs.exists():
             raise ValidationError("No retryable failed recipients were found for this batch.")
+
+        failed_candidate_ids = list(failed_qs.values_list("candidate_id", flat=True))
+        retry_candidates = list(
+            Candidate.objects.filter(pk__in=failed_candidate_ids).only(
+                "id",
+                "full_name",
+                "expected_joining",
+            )
+        )
+        validate_bulk_email_joining_requirements(
+            subject_template=batch.subject_template,
+            body_html_template=batch.body_html_template,
+            candidates=retry_candidates,
+        )
 
         failed_qs.update(
             status=BulkEmailRecipientStatus.QUEUED,

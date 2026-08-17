@@ -43,6 +43,7 @@ export type BulkEmailRecipientInput = {
     linkedin_url?: string | null;
     candidate_coordinator?: JobOwner | null;
     candidate_coordinator_id?: number | null;
+    expected_joining?: string | null;
 };
 
 export type BulkEmailLaunchConfig = {
@@ -77,6 +78,7 @@ export type BulkEmailRecipient = {
     duplicate_of?: DuplicatePhoneMatch | null;
     candidate_coordinator?: JobOwner | null;
     candidate_coordinator_id?: number | null;
+    expected_joining?: string | null;
 };
 
 export type EmailTemplate = {

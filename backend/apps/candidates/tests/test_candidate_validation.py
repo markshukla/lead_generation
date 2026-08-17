@@ -1,5 +1,6 @@
 """Unit tests for `candidate_validation` (no DB)."""
 
+from datetime import timedelta
 from decimal import Decimal
 
 from django.test import SimpleTestCase
@@ -40,6 +41,10 @@ class CandidateValidationTests(SimpleTestCase):
         with self.assertRaises(ValueError):
             cv.validate_secondary_emails_list(["a@b.com"], primary)
 
+    def test_validate_money_optional_negative(self):
+        with self.assertRaises(ValueError):
+            cv.validate_money_optional(-1, "Expected CTC")
+
     def test_validate_years_of_experience_optional(self):
         self.assertIsNone(cv.validate_years_of_experience_optional(None))
         self.assertEqual(
@@ -48,3 +53,20 @@ class CandidateValidationTests(SimpleTestCase):
         )
         with self.assertRaises(ValueError):
             cv.validate_years_of_experience_optional(81)
+
+    def test_validate_expected_joining_optional_null_and_empty(self):
+        self.assertIsNone(cv.validate_expected_joining_optional(None))
+        self.assertIsNone(cv.validate_expected_joining_optional(""))
+
+    def test_validate_expected_joining_optional_today_and_future(self):
+        today = cv.timezone.localdate()
+        tomorrow = today + timedelta(days=1)
+        self.assertEqual(cv.validate_expected_joining_optional(today), today)
+        self.assertEqual(cv.validate_expected_joining_optional(today.isoformat()), today)
+        self.assertEqual(cv.validate_expected_joining_optional(tomorrow), tomorrow)
+
+    def test_validate_expected_joining_optional_past(self):
+        today = cv.timezone.localdate()
+        yesterday = today - timedelta(days=1)
+        with self.assertRaisesMessage(ValueError, cv.EXPECTED_JOINING_PAST_MESSAGE):
+            cv.validate_expected_joining_optional(yesterday)

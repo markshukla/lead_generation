@@ -4,6 +4,7 @@ export type VariableCategory = {
     variables: string[];
 };
 
+/** Frontend merge-tag labels — keep in sync with backend BULK_EMAIL_MERGE_TAG_ALLOWLIST. */
 export const VARIABLE_CATEGORIES: VariableCategory[] = [
     {
         id: 'candidate',
@@ -36,3 +37,8 @@ export const VARIABLE_CATEGORIES: VariableCategory[] = [
         variables: ['{{joining_date}}', '{{offer_amount}}'],
     },
 ];
+
+/** Tag names without braces — mirrors backend BULK_EMAIL_MERGE_TAG_ALLOWLIST. */
+export const BULK_EMAIL_MERGE_TAG_NAMES = VARIABLE_CATEGORIES.flatMap((category) =>
+    category.variables.map((token) => token.replace(/^\{\{|\}\}$/g, '')),
+);

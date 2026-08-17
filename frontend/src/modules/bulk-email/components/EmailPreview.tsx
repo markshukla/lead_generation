@@ -17,6 +17,9 @@ type Props = {
     errorMessage?: string | null;
     ccAddresses?: string[];
     bccAddresses?: string[];
+    /** When false, show a neutral placeholder instead of partial/raw template content. */
+    ready?: boolean;
+    emptyMessage?: string;
 };
 
 const FALLBACK_RECIPIENT: BulkEmailRecipient = {
@@ -45,14 +48,18 @@ export function EmailPreview({
     errorMessage = null,
     ccAddresses = [],
     bccAddresses = [],
+    ready = true,
+    emptyMessage = 'Select a recipient and compose a message to preview merged content.',
 }: Props) {
     const activeRecipient = recipient ?? FALLBACK_RECIPIENT;
     const previewFrom = senderEmail || fromLabel;
     const toLabel = activeRecipient.email || activeRecipient.full_name;
-    const previewHtml = useMemo(
-        () => sanitizeRichHtml(bodyHtml || '<p class="text-gray-400">Start composing your email…</p>'),
-        [bodyHtml],
-    );
+    const previewHtml = useMemo(() => {
+        if (!ready || loading || errorMessage) {
+            return '';
+        }
+        return sanitizeRichHtml(bodyHtml || '<p class="text-gray-400">Start composing your email…</p>');
+    }, [bodyHtml, errorMessage, loading, ready]);
 
     return (
         <section className={panelClass}>
@@ -72,6 +79,8 @@ export function EmailPreview({
                             <p className="text-sm text-gray-400">Rendering preview…</p>
                         ) : errorMessage ? (
                             <p className="text-sm text-rose-600">{errorMessage}</p>
+                        ) : !ready || !previewHtml ? (
+                            <p className="text-sm text-gray-400">{emptyMessage}</p>
                         ) : (
                             <div
                                 className="prose prose-sm max-w-none [&_p]:mb-3"

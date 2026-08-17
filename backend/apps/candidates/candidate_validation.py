@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from enum import Enum
 from pathlib import Path
@@ -18,6 +19,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from django.core.validators import EmailValidator, URLValidator
+from django.utils import timezone
 
 _CONSTANTS_PATH = Path(__file__).resolve().parent / "data" / "candidate_validation_constants.json"
 with _CONSTANTS_PATH.open(encoding="utf-8") as _f:
@@ -98,6 +100,51 @@ def validate_years_of_experience_optional(value: Any) -> Decimal | None:
             f"Enter a valid number between 0 and {YEARS_EXP_MAX}, or leave blank."
         )
     return d
+
+
+EXPECTED_JOINING_PAST_MESSAGE = "Expected joining date cannot be earlier than today."
+
+
+def parse_expected_joining_date(value: Any) -> date:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    raw = str(value).strip()
+    if not raw:
+        raise ValueError("Enter a valid date.")
+    iso_candidate = raw[:10]
+    try:
+        return date.fromisoformat(iso_candidate)
+    except ValueError:
+        pass
+    for fmt in ("%B %d, %Y", "%b %d, %Y"):
+        try:
+            return datetime.strptime(raw, fmt).date()
+        except ValueError:
+            continue
+    if re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}", raw):
+        day_str, month_str, year_str = raw.split("/")
+        try:
+            return date(int(year_str), int(month_str), int(day_str))
+        except ValueError as exc:
+            raise ValueError("Enter a valid date.") from exc
+    raise ValueError("Enter a valid date.")
+
+
+def validate_expected_joining_optional(value: Any) -> date | None:
+    """
+    Authoritative expected_joining rule for create/update and delegated bulk-email checks.
+
+    Allowed: None/empty, today, future dates.
+    Blocked: past dates (compared to timezone.localdate()).
+    """
+    if value is None or value == "":
+        return None
+    parsed = parse_expected_joining_date(value)
+    if parsed < timezone.localdate():
+        raise ValueError(EXPECTED_JOINING_PAST_MESSAGE)
+    return parsed
 
 
 def validate_money_optional(value: Any, label: str) -> Decimal | None:

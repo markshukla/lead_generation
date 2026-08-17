@@ -48,6 +48,7 @@ import { toast } from 'sonner';
 import {
     createLaunchConfig,
     recipientInputsFromCandidates,
+    resolveJobContextFromCandidates,
 } from '@/modules/bulk-email/utils/recipients';
 import type { BulkEmailLaunchConfig } from '@/modules/bulk-email/types';
 import { useInlineFieldEdit } from '@/shared/inlineEdit/useInlineFieldEdit';
@@ -76,6 +77,10 @@ const getAvatarColor = (name: string) => {
 
 import { CandidateStatusSelect } from '@/modules/candidates/components/CandidateStatusSelect';
 import { candidateKeys } from '@/modules/candidates/queryKeys';
+import {
+    blockInvalidExpectedJoiningSave,
+    todayDateInputValue,
+} from '@/shared/validation/expectedJoiningDate';
 
 const getInitials = (name: string) => {
     const parts = name.trim().split(' ');
@@ -272,9 +277,11 @@ function CandidatesPageInner() {
         const selected = candidates.filter(
             (candidate) => typeof candidate.id === 'number' && selectedCandidateIds.has(candidate.id),
         );
+        const jobContext = resolveJobContextFromCandidates(selected);
         const launch = createLaunchConfig(
-            recipientInputsFromCandidates(selected),
+            recipientInputsFromCandidates(selected, jobContext),
             'candidates',
+            jobContext,
         );
         setBulkEmailLaunch(launch);
         setShowBulkEmailModal(true);
@@ -302,6 +309,12 @@ function CandidatesPageInner() {
         buildDraft: buildInlineCandidateDraft,
         buildPayload: buildCandidateInlinePayload,
         onSave: async (id, payload) => {
+            if (
+                'expected_joining' in payload &&
+                blockInvalidExpectedJoiningSave(payload.expected_joining, toast.error)
+            ) {
+                throw new Error('Invalid expected joining date.');
+            }
             await candidateService.updateCandidate(id, payload);
             await queryClient.invalidateQueries({ queryKey: candidateKeys.all });
         },
@@ -1077,6 +1090,7 @@ function CandidatesPageInner() {
                                                         <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
                                                             <input
                                                                 type="date"
+                                                                min={todayDateInputValue()}
                                                                 value={inlineDraft.expected_joining}
                                                                 onChange={(e) => updateInlineDraft('expected_joining', e.target.value)}
                                                                 onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}

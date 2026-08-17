@@ -1,6 +1,6 @@
 'use client';
 
-import { forwardRef, useImperativeHandle, useMemo, useRef } from 'react';
+import { forwardRef, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import {
     AlignLeft,
     Bold,
@@ -18,6 +18,10 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { sanitizeRichHtml } from '@/shared/html';
+import {
+    getCaretTextOffset,
+    setCaretTextOffset,
+} from '@/modules/bulk-email/components/contentEditableSelection';
 
 type Props = {
     value: string;
@@ -37,28 +41,61 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, Props>(function R
     ref,
 ) {
     const editorRef = useRef<HTMLDivElement>(null);
-    const sanitizedValue = useMemo(() => sanitizeRichHtml(value), [value]);
+    const lastEmittedHtmlRef = useRef(sanitizeRichHtml(value));
+    const hasInitializedRef = useRef(false);
 
-    const syncContent = () => {
-        if (!editorRef.current) return;
-        const sanitized = sanitizeRichHtml(editorRef.current.innerHTML);
-        if (editorRef.current.innerHTML !== sanitized) {
-            editorRef.current.innerHTML = sanitized;
-        }
+    const readSanitizedHtml = () => sanitizeRichHtml(editorRef.current?.innerHTML ?? '');
+
+    const emitChange = (sanitized: string) => {
+        if (sanitized === lastEmittedHtmlRef.current) return;
+        lastEmittedHtmlRef.current = sanitized;
         onChange(sanitized);
     };
+
+    const syncFromEditor = (options?: { normalizeDom?: boolean; preserveCaret?: boolean }) => {
+        if (!editorRef.current) return;
+        const { normalizeDom = false, preserveCaret = true } = options ?? {};
+        const caretOffset = preserveCaret ? getCaretTextOffset(editorRef.current) : null;
+        const sanitized = readSanitizedHtml();
+
+        if (normalizeDom && editorRef.current.innerHTML !== sanitized) {
+            editorRef.current.innerHTML = sanitized;
+            if (caretOffset != null) {
+                setCaretTextOffset(editorRef.current, caretOffset);
+            }
+        }
+
+        emitChange(sanitized);
+    };
+
+    useLayoutEffect(() => {
+        if (!editorRef.current) return;
+
+        const sanitized = sanitizeRichHtml(value);
+        if (!hasInitializedRef.current) {
+            hasInitializedRef.current = true;
+            lastEmittedHtmlRef.current = sanitized;
+            editorRef.current.innerHTML = sanitized;
+            return;
+        }
+
+        if (sanitized === lastEmittedHtmlRef.current) return;
+
+        lastEmittedHtmlRef.current = sanitized;
+        editorRef.current.innerHTML = sanitized;
+    }, [value]);
 
     const exec = (command: string, valueArg?: string) => {
         editorRef.current?.focus();
         document.execCommand(command, false, valueArg);
-        syncContent();
+        syncFromEditor({ normalizeDom: true, preserveCaret: true });
     };
 
     useImperativeHandle(ref, () => ({
         insertText: (text: string) => {
             editorRef.current?.focus();
             document.execCommand('insertText', false, text);
-            syncContent();
+            syncFromEditor({ normalizeDom: true, preserveCaret: true });
         },
     }));
 
@@ -134,8 +171,8 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, Props>(function R
                     fill ? 'min-h-[250px] flex-1 overflow-y-auto' : 'min-h-[220px]',
                     '[&_a]:text-purple-700 [&_a]:underline [&_blockquote]:border-l-4 [&_blockquote]:border-gray-200 [&_blockquote]:pl-3',
                 )}
-                dangerouslySetInnerHTML={{ __html: sanitizedValue }}
-                onInput={syncContent}
+                onInput={() => syncFromEditor({ normalizeDom: false, preserveCaret: true })}
+                onBlur={() => syncFromEditor({ normalizeDom: true, preserveCaret: false })}
             />
         </div>
     );

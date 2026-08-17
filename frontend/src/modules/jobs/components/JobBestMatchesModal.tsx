@@ -53,6 +53,10 @@ import { PHONE_EXAMPLE_PLACEHOLDER } from '@/modules/candidates/validation/candi
 import { InstantHoverTooltip } from '@/components/ui/InstantHoverTooltip';
 import { buildAtsTooltipContent } from '@/modules/jobs/utils/atsScoreFeedback';
 import { toast } from 'sonner';
+import {
+    blockInvalidExpectedJoiningSave,
+    todayDateInputValue,
+} from '@/shared/validation/expectedJoiningDate';
 import { downloadCandidateResumes } from '@/modules/candidates/utils/resumeDownload';
 import { BulkEmailModal } from '@/modules/bulk-email/components/BulkEmailModal';
 import { BulkWhatsAppModal } from '@/modules/bulk-whatsapp/components/BulkWhatsAppModal';
@@ -1494,6 +1498,9 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                         payload.expected_joining = inlineDraft.expected_joining.trim()
                             ? inlineDraft.expected_joining.trim().slice(0, 10)
                             : null;
+                        if (blockInvalidExpectedJoiningSave(payload.expected_joining, toast.error)) {
+                            return;
+                        }
                         break;
                     case 'expected_ctc':
                         payload.expected_ctc = inlineDraft.expected_ctc.trim()
@@ -2980,6 +2987,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                     <div className="min-w-0 max-w-full space-y-1" onClick={(e) => e.stopPropagation()}>
                                                         <input
                                                             type="date"
+                                                            min={todayDateInputValue()}
                                                             value={inlineDraft.expected_joining}
                                                             onChange={(e) => updateInlineDraft('expected_joining', e.target.value)}
                                                             onKeyDown={(e) => void handleInlineKeyDown(e, c)}

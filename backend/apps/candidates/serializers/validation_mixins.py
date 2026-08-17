@@ -53,6 +53,12 @@ class CandidateProfileWriteValidationMixin:
         except ValueError as exc:
             raise serializers.ValidationError(str(exc)) from exc
 
+    def validate_expected_joining(self, value):
+        try:
+            return candidate_validation.validate_expected_joining_optional(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
     def validate_resume(self, value):
         if value in (None, ""):
             return value

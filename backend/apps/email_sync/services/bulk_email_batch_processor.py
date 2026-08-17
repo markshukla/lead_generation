@@ -7,6 +7,7 @@ from __future__ import annotations
 import logging
 
 from django.db import transaction
+from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 from apps.authentication.models import User
@@ -28,7 +29,15 @@ from apps.email_sync.services.bulk_email_error_service import (
     user_message_for_code,
 )
 from apps.email_sync.services.bulk_email_logging import bulk_email_timer, log_bulk_email_event
-from apps.email_sync.services.bulk_email_merge_service import apply_merge_tags, build_merge_context
+from apps.email_sync.services.bulk_email_joining_validation import (
+    joining_validation_error_message,
+    validate_bulk_email_joining_requirements,
+)
+from apps.email_sync.services.bulk_email_merge_service import (
+    apply_merge_tags,
+    build_merge_context,
+    resolve_job_for_bulk_email,
+)
 from apps.email_sync.services.bulk_email_security_service import sanitize_email_subject
 from apps.email_sync.services.outlook_mail_sender import build_bulk_email_log_message_id
 from apps.email_sync.services.shared_mailbox_sender import SharedMailboxSender
@@ -288,6 +297,30 @@ class BulkEmailBatchProcessor:
 
         try:
             candidate = recipient.candidate
+            try:
+                validate_bulk_email_joining_requirements(
+                    subject_template=batch.subject_template,
+                    body_html_template=batch.body_html_template,
+                    candidates=[candidate],
+                )
+            except ValidationError as exc:
+                message = joining_validation_error_message(exc)
+                self._mark_recipient_failed(
+                    recipient=recipient,
+                    error_code=BulkEmailErrorCode.MERGE_ERROR,
+                    message=message,
+                )
+                log_bulk_email_event(
+                    logging.ERROR,
+                    "recipient_joining_date_invalid",
+                    batch_id=batch_id,
+                    recipient_id=recipient_id,
+                    candidate_id=recipient.candidate_id,
+                    error_code=BulkEmailErrorCode.MERGE_ERROR,
+                    status=BulkEmailRecipientStatus.FAILED,
+                )
+                return
+
             coordinator = self._resolve_merge_coordinator(batch=batch, recipient=recipient)
             log_bulk_email_event(
                 logging.INFO,
@@ -298,7 +331,12 @@ class BulkEmailBatchProcessor:
                 coordinator_id=getattr(coordinator, "pk", None),
             )
 
-            context = build_merge_context(candidate=candidate, job=batch.job, coordinator=coordinator)
+            job = batch.job or resolve_job_for_bulk_email(
+                user=self._user,
+                candidate=candidate,
+                job_id=None,
+            )
+            context = build_merge_context(candidate=candidate, job=job, coordinator=coordinator)
 
             subject = sanitize_email_subject(apply_merge_tags(batch.subject_template, context))
             body_html = apply_merge_tags(batch.body_html_template, context, escape_values=True)
@@ -314,7 +352,7 @@ class BulkEmailBatchProcessor:
 
             attachments, skip_reason = load_attachments_for_recipient(
                 candidate=candidate,
-                job=batch.job,
+                job=job,
                 attachment_types=batch.attachment_types or [],
                 batch=batch,
             )

@@ -27,6 +27,7 @@ import { getApiError } from '@/lib/apiUtils';
 import { downloadBenchPoolResumes } from '@/modules/benchpool/utils/resumeDownload';
 import { cn } from '@/lib/utils';
 import { useInlineFieldEdit } from '@/shared/inlineEdit/useInlineFieldEdit';
+import { blockInvalidExpectedJoiningSave } from '@/shared/validation/expectedJoiningDate';
 import {
     buildBenchPoolInlineDraft,
     buildBenchPoolInlinePayload,
@@ -83,6 +84,12 @@ export function BenchPoolPage() {
         buildDraft: buildBenchPoolInlineDraft,
         buildPayload: buildBenchPoolInlinePayload,
         onSave: async (id, payload) => {
+            if (
+                'expected_joining' in payload &&
+                blockInvalidExpectedJoiningSave(payload.expected_joining, toast.error)
+            ) {
+                throw new Error('Invalid expected joining date.');
+            }
             const updated = await patchBenchPoolCandidate({ id, data: payload });
             setContactCandidate((prev) => (prev?.id === updated.id ? updated : prev));
         },
