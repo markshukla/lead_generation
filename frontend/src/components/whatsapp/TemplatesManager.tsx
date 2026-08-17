@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
-import { Plus, Search, Edit, Trash2, X, AlertCircle, RefreshCw, UploadCloud, File as FileIcon, Sparkles, Eye, Undo2, ExternalLink, Phone, Copy, List, ChevronDown, Ban } from "lucide-react";
+import { Plus, Search, Edit, Trash2, X, AlertCircle, AlertTriangle, RefreshCw, UploadCloud, File as FileIcon, Sparkles, Eye, Undo2, ExternalLink, Phone, Copy, List, ChevronDown, Ban } from "lucide-react";
 import { toast } from "sonner";
 import {
   useWhatsAppTemplatesQuery,
@@ -747,12 +747,12 @@ export function TemplatesManager() {
               {/* Form Scroll Area */}
               <div className="flex-1 overflow-y-auto p-6 space-y-6">
 
-                {/* Zod Validation Errors Banner */}
+                {/* Validation warnings banner */}
                 {validationErrors.length > 0 && (
-                  <div className="bg-rose-50 border border-rose-200 text-rose-700 p-4 rounded-lg space-y-1.5 text-xs">
+                  <div className="bg-amber-50 border border-amber-200 text-amber-800 p-4 rounded-lg space-y-1.5 text-xs">
                     <p className="font-bold flex items-center gap-1">
-                      <AlertCircle className="h-4.5 w-4.5 text-rose-500 shrink-0" />
-                      Fix the following validation errors:
+                      <AlertTriangle className="h-4.5 w-4.5 text-amber-600 shrink-0" />
+                      Please fix the following validation warnings:
                     </p>
                     <ul className="list-disc pl-5 space-y-0.5">
                       {validationErrors.map((err, i) => (
@@ -1204,11 +1204,11 @@ export function TemplatesManager() {
 
               {/* Form Footer */}
               <div className="border-t border-slate-100 px-6 py-4 bg-slate-50 flex items-center justify-between gap-4 shrink-0">
-                <div className="text-rose-600 text-xs font-semibold max-w-[60%] truncate">
+                <div className="text-amber-700 text-xs font-semibold max-w-[60%] truncate">
                   {validationErrors.length > 0 && (
                     <span className="flex items-center gap-1.5" title={validationErrors.join("\n")}>
-                      <AlertCircle className="h-4 w-4 text-rose-500 shrink-0" />
-                      {validationErrors.length === 1 ? validationErrors[0] : `${validationErrors.length} validation errors need fixing`}
+                      <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                      {validationErrors.length === 1 ? validationErrors[0] : `${validationErrors.length} validation warnings need fixing`}
                     </span>
                   )}
                 </div>

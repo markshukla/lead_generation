@@ -400,9 +400,11 @@ function ContactCandidatePanelInner({
                     />
                 </div>
             ) : activeTab === 'whatsapp' && whatsAppEnabled ? (
-                <div className="flex min-h-[550px] flex-1 flex-col overflow-hidden bg-[#efeae2]">
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#efeae2]">
                     {whatsappContact ? (
-                        <ChatArea contact={whatsappContact} hideHeader={true} />
+                        <div className="flex min-h-0 flex-1 flex-col">
+                            <ChatArea contact={whatsappContact} hideHeader={true} />
+                        </div>
                     ) : (
                         <div className="flex h-full flex-1 items-center justify-center bg-white p-8 text-sm text-gray-500">
                             {hydrated.phone ? 'Loading WhatsApp chat...' : 'Candidate has no phone number.'}
