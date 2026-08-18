@@ -7,6 +7,7 @@ import { apiClient } from '@/services/apiClient';
 import { API_ROUTES } from '@/services/apiRoutes';
 import { resolveMediaUrl } from '@/services/apiBaseUrl';
 import { useWhatsAppUnreadCount } from '@/hooks/useWhatsAppUnreadCount';
+import { WhatsAppEmptyWorkspace, WhatsAppTemplatePicker } from '@/components/whatsapp/WhatsAppTemplatePicker';
 
 export function ChatArea({ contact, hideHeader }: { contact: any | null; hideHeader?: boolean }) {
     const { messages, sendMessage, setMessages, loadMoreMessages, hasMore, isLoadingMore } = useWebSocket(contact?.id || null);
@@ -207,7 +208,7 @@ export function ChatArea({ contact, hideHeader }: { contact: any | null; hideHea
 
     if (!contact) {
         return (
-            <div className={`flex-1 flex items-center justify-center bg-[#f0ece3] ${hideHeader ? '' : 'rounded-r-xl border-l border-gray-200'}`}>
+            <div className={`flex-1 flex items-center justify-center bg-[#efeae2] ${hideHeader ? '' : 'rounded-r-xl border-l border-gray-200'}`}>
                 <div className="text-center text-gray-500">
                     <p className="text-sm font-medium">Select a contact to start messaging</p>
                 </div>
@@ -280,7 +281,9 @@ export function ChatArea({ contact, hideHeader }: { contact: any | null; hideHea
     };
 
     return (
-        <div className={`flex min-h-0 flex-1 flex-col bg-[#f0ece3] overflow-hidden relative ${hideHeader ? '' : 'rounded-r-xl'}`}>
+        <div
+            className={`relative flex h-0 min-h-0 flex-1 flex-col overflow-hidden bg-[#efeae2] ${hideHeader ? '' : 'rounded-r-xl'}`}
+        >
             {/* Header */}
             {!hideHeader && selectedFiles.length === 0 && (
                 <div className="bg-white p-3 border-b border-gray-200 flex items-start justify-between shrink-0 shadow-sm z-10">
@@ -404,167 +407,25 @@ export function ChatArea({ contact, hideHeader }: { contact: any | null; hideHea
                     </div>
                 </div>
             ) : messages.length === 0 ? (
-                <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                    <div className="shrink-0 px-4 pt-3 pb-2 text-center">
-                        <p className="text-sm font-semibold text-[#647c90]">No WhatsApp conversation exists yet.</p>
-                        <p className="text-xs text-[#8e9ca8] mt-0.5">Select an approved template to start messaging this candidate.</p>
-                    </div>
-                    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-4">
-                        <div className="mx-1 flex flex-col rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
-                            <div className="mb-4 flex justify-between items-center">
-                                <div className="bg-[#fff8e1] border border-[#f3c200] rounded-lg p-3 flex gap-3 flex-1">
-                                    <svg className="w-5 h-5 text-[#d97706] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                                    </svg>
-                                    <div>
-                                        <p className="text-sm font-bold text-[#8c4a00]">This candidate does not have an active WhatsApp conversation.</p>
-                                        <p className="text-sm text-[#8c4a00] mt-0.5">Select an approved template to initiate the conversation.</p>
-                                    </div>
-                                </div>
-                            </div>
-                            {selectedTemplate ? (
-                                <div className="space-y-3 flex flex-col min-h-0 shrink">
-                                    <div className="flex items-center justify-between border-b border-gray-100 pb-2 shrink-0">
-                                        <div>
-                                            <span className="text-[10px] uppercase font-bold tracking-wider text-gray-400">Selected Template</span>
-                                            <h3 className="text-sm font-bold text-gray-800">{selectedTemplate.name}</h3>
-                                        </div>
-                                        <button onClick={() => setSelectedTemplate(null)} className="text-xs text-red-500 font-semibold hover:text-red-600">
-                                            Change
-                                        </button>
-                                    </div>
-
-                                    <div className="overflow-y-auto space-y-3 pr-2 custom-scrollbar">
-                                        {['IMAGE', 'DOCUMENT', 'VIDEO'].includes(selectedTemplate.header_type) && (
-                                            <div className="space-y-2 bg-blue-50 rounded-lg p-3 border border-blue-100 shadow-inner">
-                                                <p className="text-[10px] font-bold text-blue-500 uppercase tracking-wide">Header Media ({selectedTemplate.header_type})</p>
-                                                <input
-                                                    type="file"
-                                                    accept={selectedTemplate.header_type === 'IMAGE' ? 'image/*' : selectedTemplate.header_type === 'VIDEO' ? 'video/*' : '*/*'}
-                                                    onChange={e => setTemplateHeaderFile(e.target.files?.[0] || null)}
-                                                    className="w-full text-xs text-gray-700 bg-white border border-gray-300 rounded cursor-pointer focus:outline-none"
-                                                />
-                                                {templateHeaderFile && (
-                                                    <p className="text-[10px] text-green-600 font-semibold truncate">Selected: {templateHeaderFile.name}</p>
-                                                )}
-                                            </div>
-                                        )}
-
-                                        {Object.keys(variables).length > 0 && (
-                                            <div className="space-y-2 bg-gray-50 rounded-lg p-3 border border-gray-100 shadow-inner">
-                                                <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wide mb-1">Fill Variables</p>
-                                                <p className="text-[10px] text-blue-600 mb-2">
-                                                    Use static text or candidate placeholders: <code>{'{first_name}'}</code>, <code>{'{full_name}'}</code>, <code>{'{company}'}</code>, <code>{'{email}'}</code>.
-                                                </p>
-                                                <div className="grid grid-cols-2 gap-2">
-                                                    {Object.keys(variables).map(key => (
-                                                        <div key={key} className="space-y-1">
-                                                            <label className="text-[10px] font-bold text-gray-500 truncate block">Variable {key}</label>
-                                                            <input
-                                                                type="text"
-                                                                value={variables[key]}
-                                                                onChange={e => setVariables({ ...variables, [key]: e.target.value })}
-                                                                className="w-full rounded-md border border-gray-300 px-2 py-1 text-xs bg-white text-gray-700 focus:outline-none focus:border-sky-500"
-                                                                placeholder={`Value for {{${key}}}`}
-                                                            />
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        <div className="space-y-1">
-                                            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Live Preview</p>
-                                            <div className="rounded-lg bg-[#efeae2] border border-[#e1dbd2] p-3 text-xs text-gray-700 shadow-inner">
-                                                <div className="bg-[#d9fdd3] rounded-lg rounded-tr-none px-3 py-2 shadow-sm max-w-[90%] ml-auto text-gray-800">
-                                                    {selectedTemplate.header_type === 'IMAGE' && (
-                                                    <div className="mb-2 border-b border-gray-100 pb-2">
-                                                        {templateHeaderFile ? (
-                                                            <img src={URL.createObjectURL(templateHeaderFile)} alt="Header Preview" className="w-full max-h-[150px] object-cover rounded" />
-                                                        ) : selectedTemplate.header_content?.startsWith('http') ? (
-                                                            <img src={selectedTemplate.header_content} alt="Header Preview" className="w-full max-h-[150px] object-cover rounded" />
-                                                        ) : (
-                                                            <div className="w-full h-[100px] bg-gray-200 rounded flex items-center justify-center text-gray-500 text-xs italic">[Image Attachment placeholder]</div>
-                                                        )}
-                                                    </div>
-                                                )}
-                                                {selectedTemplate.header_type === 'TEXT' && selectedTemplate.header_content && (
-                                                    <p className="font-bold border-b border-gray-100 pb-1 mb-1">{selectedTemplate.header_content}</p>
-                                                )}
-                                                <p className="whitespace-pre-wrap">
-                                                        {selectedTemplate.body.replace(/\{\{([^}]+)\}\}/g, (match: string, p1: string) => {
-                                                            const val = variables[p1.trim()];
-                                                            return val ? resolvePlaceholders(val) : match;
-                                                        })}
-                                                    </p>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div className="flex gap-2 pt-2 border-t border-gray-100 shrink-0">
-                                        <button onClick={() => setSelectedTemplate(null)} className="flex-1 border border-gray-300 rounded px-3 py-2 text-sm text-gray-600 font-semibold hover:bg-gray-50">
-                                            Back
-                                        </button>
-                                        <button 
-                                            onClick={handleSendTemplate}
-                                            disabled={isSendingTemplate || Object.values(variables).some(v => !v.trim())}
-                                            className="flex-1 bg-[#25d366] text-white rounded px-3 py-2 text-sm font-semibold hover:bg-[#20ba59] disabled:bg-gray-300 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
-                                        >
-                                            {isSendingTemplate ? "Sending..." : "Send WhatsApp"}
-                                        </button>
-                                    </div>
-                                </div>
-                            ) : (
-                                <>
-                                    <div className="flex gap-3 mb-4">
-                                        <div className="relative flex-1">
-                                            <input 
-                                                type="text" 
-                                                placeholder="Search templates..." 
-                                                className="w-full border border-gray-300 rounded px-9 py-2 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-[#3498db] focus:border-[#3498db]"
-                                            />
-                                            <svg className="w-5 h-5 text-gray-400 absolute left-3 top-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                                            </svg>
-                                        </div>
-                                        <select className="border border-gray-300 rounded px-3 py-2 text-sm bg-white text-gray-900 font-bold focus:outline-none focus:ring-1 focus:ring-[#3498db] focus:border-[#3498db] min-w-[100px]">
-                                            <option className="font-semibold text-gray-900">ALL</option>
-                                            <option className="font-semibold text-gray-900">MARKETING</option>
-                                            <option className="font-semibold text-gray-900">UTILITY</option>
-                                        </select>
-                                    </div>
-
-                                    <div className="space-y-0 border border-gray-200 rounded-lg overflow-hidden bg-white min-h-[100px]">
-                                        {isLoadingTemplates && <div className="p-4 text-center text-xs text-gray-500">Loading templates...</div>}
-                                        {!isLoadingTemplates && approvedTemplates.length === 0 && (
-                                            <div className="p-4 text-center text-xs text-gray-500">No approved templates found.</div>
-                                        )}
-                                        {approvedTemplates.map((tpl: any) => (
-                                            <div 
-                                                key={tpl.id}
-                                                onClick={() => setSelectedTemplate(tpl)}
-                                                className="p-3 border-b border-gray-100 hover:bg-gray-50 cursor-pointer flex justify-between items-start transition-colors"
-                                            >
-                                                <div>
-                                                    <h4 className="font-bold text-gray-800 text-sm">{tpl.name}</h4>
-                                                    <p className="text-[11px] text-gray-400 mt-0.5">Category: {tpl.category}</p>
-                                                </div>
-                                                <span className="px-2 py-0.5 bg-[#e8f5e9] text-[#2e7d32] text-[10px] font-bold rounded-full">{tpl.language}</span>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </>
-                            )}
-                        </div>
-                    </div>
-                </div>
+                <WhatsAppEmptyWorkspace
+                    approvedTemplates={approvedTemplates}
+                    isLoadingTemplates={isLoadingTemplates}
+                    selectedTemplate={selectedTemplate}
+                    onSelectTemplate={setSelectedTemplate}
+                    variables={variables}
+                    onVariablesChange={setVariables}
+                    templateHeaderFile={templateHeaderFile}
+                    onTemplateHeaderFileChange={setTemplateHeaderFile}
+                    isSendingTemplate={isSendingTemplate}
+                    onSendTemplate={handleSendTemplate}
+                    resolvePlaceholders={resolvePlaceholders}
+                />
             ) : (
-                <>
-                    <div 
+                <div className="flex h-0 min-h-0 flex-1 flex-col overflow-hidden">
+                    <div
                         ref={scrollContainerRef}
                         onScroll={handleScroll}
-                        className="overflow-y-auto p-4 flex flex-col flex-1 min-h-0"
+                        className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-4 [scrollbar-gutter:stable]"
                     >
                     <div className="space-y-4">
                         {isLoadingMore && (
@@ -699,160 +560,40 @@ export function ChatArea({ contact, hideHeader }: { contact: any | null; hideHea
             </div>
 
             {showTemplatePicker ? (
-                <div className="bg-white rounded-t-xl shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)] p-4 min-h-0 overflow-y-auto mx-2 mb-2 border border-gray-100 flex flex-col shrink">
-                    <div className="flex justify-between items-center mb-4">
-                        <h3 className="font-bold text-gray-800 text-sm">Select a Template</h3>
-                        <button 
+                <div className="mx-2 mb-2 flex max-h-[min(420px,55vh)] min-h-0 shrink-0 flex-col overflow-hidden rounded-t-xl border border-gray-100 bg-white p-4 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
+                    <div className="mb-3 flex shrink-0 items-center justify-between">
+                        <h3 className="text-sm font-bold text-gray-800">Select a Template</h3>
+                        <button
+                            type="button"
                             onClick={() => {
                                 setShowTemplatePicker(false);
                                 setSelectedTemplate(null);
                             }}
-                            className="text-gray-400 hover:text-gray-600 p-1"
+                            className="p-1 text-gray-400 hover:text-gray-600"
                         >
-                            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                             </svg>
                         </button>
                     </div>
-
-                    {selectedTemplate ? (
-                        <div className="space-y-3 flex flex-col min-h-0 shrink">
-                            <div className="flex items-center justify-between border-b border-gray-100 pb-2 shrink-0">
-                                <div>
-                                    <span className="text-[10px] uppercase font-bold tracking-wider text-gray-400">Selected Template</span>
-                                    <h3 className="text-sm font-bold text-gray-800">{selectedTemplate.name}</h3>
-                                </div>
-                                <button onClick={() => setSelectedTemplate(null)} className="text-xs text-red-500 font-semibold hover:text-red-600">
-                                    Change
-                                </button>
-                            </div>
-
-                            <div className="overflow-y-auto space-y-3 pr-2 custom-scrollbar">
-                                {['IMAGE', 'DOCUMENT', 'VIDEO'].includes(selectedTemplate.header_type) && (
-                                    <div className="space-y-2 bg-blue-50 rounded-lg p-3 border border-blue-100 shadow-inner">
-                                        <p className="text-[10px] font-bold text-blue-500 uppercase tracking-wide">Header Media ({selectedTemplate.header_type})</p>
-                                        <input
-                                            type="file"
-                                            accept={selectedTemplate.header_type === 'IMAGE' ? 'image/*' : selectedTemplate.header_type === 'VIDEO' ? 'video/*' : '*/*'}
-                                            onChange={e => setTemplateHeaderFile(e.target.files?.[0] || null)}
-                                            className="w-full text-xs text-gray-700 bg-white border border-gray-300 rounded cursor-pointer focus:outline-none"
-                                        />
-                                        {templateHeaderFile && (
-                                            <p className="text-[10px] text-green-600 font-semibold truncate">Selected: {templateHeaderFile.name}</p>
-                                        )}
-                                    </div>
-                                )}
-
-                                {Object.keys(variables).length > 0 && (
-                                    <div className="space-y-2 bg-gray-50 rounded-lg p-3 border border-gray-100 shadow-inner">
-                                        <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wide mb-1">Fill Variables</p>
-                                        <p className="text-[10px] text-blue-600 mb-2">
-                                            Use static text or candidate placeholders: <code>{'{first_name}'}</code>, <code>{'{full_name}'}</code>, <code>{'{company}'}</code>, <code>{'{email}'}</code>.
-                                        </p>
-                                        <div className="grid grid-cols-2 gap-2">
-                                            {Object.keys(variables).map(key => (
-                                                <div key={key} className="space-y-1">
-                                                    <label className="text-[10px] font-bold text-gray-500 truncate block">Variable {key}</label>
-                                                    <input
-                                                        type="text"
-                                                        value={variables[key]}
-                                                        onChange={e => setVariables({ ...variables, [key]: e.target.value })}
-                                                        className="w-full rounded-md border border-gray-300 px-2 py-1 text-xs bg-white text-gray-700 focus:outline-none focus:border-sky-500"
-                                                        placeholder={`Value for {{${key}}}`}
-                                                    />
-                                                </div>
-                                            ))}
-                                        </div>
-                                    </div>
-                                )}
-
-                                <div className="space-y-1">
-                                    <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Live Preview</p>
-                                    <div className="rounded-lg bg-[#efeae2] border border-[#e1dbd2] p-3 text-xs text-gray-700 shadow-inner">
-                                        <div className="bg-[#d9fdd3] rounded-lg rounded-tr-none px-3 py-2 shadow-sm max-w-[90%] ml-auto text-gray-800">
-                                            {selectedTemplate.header_type === 'IMAGE' && (
-                                            <div className="mb-2 border-b border-gray-100 pb-2">
-                                                {templateHeaderFile ? (
-                                                    <img src={URL.createObjectURL(templateHeaderFile)} alt="Header Preview" className="w-full max-h-[150px] object-cover rounded" />
-                                                ) : selectedTemplate.header_content?.startsWith('http') ? (
-                                                    <img src={selectedTemplate.header_content} alt="Header Preview" className="w-full max-h-[150px] object-cover rounded" />
-                                                ) : (
-                                                    <div className="w-full h-[100px] bg-gray-200 rounded flex items-center justify-center text-gray-500 text-xs italic">[Image Attachment placeholder]</div>
-                                                )}
-                                            </div>
-                                        )}
-                                        {selectedTemplate.header_type === 'TEXT' && selectedTemplate.header_content && (
-                                            <p className="font-bold border-b border-gray-100 pb-1 mb-1">{selectedTemplate.header_content}</p>
-                                        )}
-                                        <p className="whitespace-pre-wrap">
-                                                {selectedTemplate.body.replace(/\{\{([^}]+)\}\}/g, (match: string, p1: string) => {
-                                                    const val = variables[p1.trim()];
-                                                    return val ? resolvePlaceholders(val) : match;
-                                                })}
-                                            </p>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="flex gap-2 pt-2 border-t border-gray-100 shrink-0">
-                                <button onClick={() => setSelectedTemplate(null)} className="flex-1 border border-gray-300 rounded px-3 py-2 text-sm text-gray-600 font-semibold hover:bg-gray-50">
-                                    Back
-                                </button>
-                                <button 
-                                    onClick={handleSendTemplate}
-                                    disabled={isSendingTemplate || Object.values(variables).some(v => !v.trim())}
-                                    className="flex-1 bg-[#25d366] text-white rounded px-3 py-2 text-sm font-semibold hover:bg-[#20ba59] disabled:bg-gray-300 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
-                                >
-                                    {isSendingTemplate ? "Sending..." : "Send WhatsApp"}
-                                </button>
-                            </div>
-                        </div>
-                    ) : (
-                        <>
-                            <div className="flex gap-3 mb-4">
-                                <div className="relative flex-1">
-                                    <input 
-                                        type="text" 
-                                        placeholder="Search templates..." 
-                                        className="w-full border border-gray-300 rounded px-9 py-2 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-[#3498db] focus:border-[#3498db]"
-                                    />
-                                    <svg className="w-5 h-5 text-gray-400 absolute left-3 top-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                                    </svg>
-                                </div>
-                                <select className="border border-gray-300 rounded px-3 py-2 text-sm bg-white text-gray-900 font-bold focus:outline-none focus:ring-1 focus:ring-[#3498db] focus:border-[#3498db] min-w-[100px]">
-                                    <option className="font-semibold text-gray-900">ALL</option>
-                                    <option className="font-semibold text-gray-900">MARKETING</option>
-                                    <option className="font-semibold text-gray-900">UTILITY</option>
-                                </select>
-                            </div>
-
-                            <div className="space-y-0 border border-gray-200 rounded-lg overflow-hidden bg-white min-h-[100px]">
-                                {isLoadingTemplates && <div className="p-4 text-center text-xs text-gray-500">Loading templates...</div>}
-                                {!isLoadingTemplates && approvedTemplates.length === 0 && (
-                                    <div className="p-4 text-center text-xs text-gray-500">No approved templates found.</div>
-                                )}
-                                {approvedTemplates.map((tpl: any) => (
-                                    <div 
-                                        key={tpl.id}
-                                        onClick={() => setSelectedTemplate(tpl)}
-                                        className="p-3 border-b border-gray-100 hover:bg-gray-50 cursor-pointer flex justify-between items-start transition-colors"
-                                    >
-                                        <div>
-                                            <h4 className="font-bold text-gray-800 text-sm">{tpl.name}</h4>
-                                            <p className="text-[11px] text-gray-400 mt-0.5">Category: {tpl.category}</p>
-                                        </div>
-                                        <span className="px-2 py-0.5 bg-[#e8f5e9] text-[#2e7d32] text-[10px] font-bold rounded-full">{tpl.language}</span>
-                                    </div>
-                                ))}
-                            </div>
-                        </>
-                    )}
+                    <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto">
+                        <WhatsAppTemplatePicker
+                            approvedTemplates={approvedTemplates}
+                            isLoadingTemplates={isLoadingTemplates}
+                            selectedTemplate={selectedTemplate}
+                            onSelectTemplate={setSelectedTemplate}
+                            variables={variables}
+                            onVariablesChange={setVariables}
+                            templateHeaderFile={templateHeaderFile}
+                            onTemplateHeaderFileChange={setTemplateHeaderFile}
+                            isSendingTemplate={isSendingTemplate}
+                            onSendTemplate={handleSendTemplate}
+                            resolvePlaceholders={resolvePlaceholders}
+                        />
+                    </div>
                 </div>
             ) : (
-            <>
-                <div className="bg-white p-4 border-t border-gray-100 flex flex-col gap-2 relative z-10">
+                <div className="relative z-10 flex shrink-0 flex-col gap-2 border-t border-gray-100 bg-white p-4">
                     <div className="flex items-center gap-2">
                         <input 
                             type="file" 
@@ -905,9 +646,8 @@ export function ChatArea({ contact, hideHeader }: { contact: any | null; hideHea
                         </button>
                     </div>
                 </div>
-            </>
             )}
-            </>
+                </div>
             )}
         </div>
     );

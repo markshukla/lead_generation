@@ -94,7 +94,9 @@ function WhatsAppPageEnabled() {
                 searchQuery={searchQuery}
                 onSearchChange={setSearchQuery}
             />
-            <ChatArea contact={activeContact} />
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                <ChatArea contact={activeContact} />
+            </div>
             <AddCustomerModal
                 isOpen={isAddModalOpen}
                 onClose={() => setIsAddModalOpen(false)}

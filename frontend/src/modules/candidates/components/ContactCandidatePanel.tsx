@@ -117,12 +117,14 @@ function LinkedJobCoordinatorDisplay({ posting }: { posting: LinkedJobPosting })
 
 /**
  * Inner shell for WhatsApp / Notes / Calls / Calendar tab bodies inside the scroll column.
- * Uses `min-h-0` so flex children can shrink below their content height; without it,
- * nested scroll areas would grow past the modal instead of scrolling.
  */
 function ContactTabPanelBody({ children }: { children: ReactNode }) {
     return <div className="min-h-0">{children}</div>;
 }
+
+/** Let embedded ChatArea expand naturally so the panel scroll container owns scrolling. */
+const WHATSAPP_PANEL_SCROLL_UNLOCK =
+    '[&>div]:!h-auto [&>div]:!max-h-none [&>div]:!flex-none [&>div]:!overflow-visible [&>div>div]:!h-auto [&>div>div]:!max-h-none [&>div>div]:!flex-none [&>div>div]:!overflow-visible';
 
 export function ContactCandidatePanel(props: {
     candidate: Candidate;
@@ -299,10 +301,11 @@ function ContactCandidatePanelInner({
                 </div>
             </header>
 
-            {/* Profile — white surface, one rhythm: px-5 aligns with header & tabs */}
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
+            {/* Profile — scrolls with tab content */}
             <div
                 id="contact-candidate-profile"
-                className={cn('shrink-0 border-b border-gray-100 bg-white py-3', fullPage ? 'px-6' : 'px-5')}
+                className={cn('border-b border-gray-100 bg-white py-3', fullPage ? 'px-6' : 'px-5')}
             >
                 <div className="grid grid-cols-[minmax(0,1fr)_11.25rem] items-start gap-5">
                     <div className="flex min-w-0 gap-3">
@@ -372,7 +375,12 @@ function ContactCandidatePanelInner({
                 ) : null}
             </div>
 
-            <div className={cn('flex shrink-0 border-b border-gray-100', fullPage ? 'px-6' : 'px-5')}>
+            <div
+                className={cn(
+                    'sticky top-0 z-10 flex border-b border-gray-100 bg-white',
+                    fullPage ? 'px-6' : 'px-5',
+                )}
+            >
                 {tabs.map((tab) => (
                     <button
                         key={tab.id}
@@ -392,7 +400,7 @@ function ContactCandidatePanelInner({
             </div>
 
             {activeTab === 'email' ? (
-                <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                <div className="flex min-h-[min(520px,calc(100vh-12rem))] min-w-0 flex-col bg-white">
                     <CandidateEmailPanel
                         candidateId={Number(hydrated.id)}
                         fullPage={fullPage}
@@ -400,19 +408,17 @@ function ContactCandidatePanelInner({
                     />
                 </div>
             ) : activeTab === 'whatsapp' && whatsAppEnabled ? (
-                <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#efeae2]">
+                <div className={cn('bg-[#efeae2]', WHATSAPP_PANEL_SCROLL_UNLOCK)}>
                     {whatsappContact ? (
-                        <div className="flex min-h-0 flex-1 flex-col">
-                            <ChatArea contact={whatsappContact} hideHeader={true} />
-                        </div>
+                        <ChatArea contact={whatsappContact} hideHeader={true} />
                     ) : (
-                        <div className="flex h-full flex-1 items-center justify-center bg-white p-8 text-sm text-gray-500">
+                        <div className="flex min-h-[12rem] items-center justify-center p-6 text-center text-sm text-[#647c90]">
                             {hydrated.phone ? 'Loading WhatsApp chat...' : 'Candidate has no phone number.'}
                         </div>
                     )}
                 </div>
             ) : (
-                <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-white px-4 py-4">
+                <div className="bg-white px-4 py-4">
                     <ContactTabPanelBody>
                         {activeTab !== 'notes' ? (
                             <div className="flex items-center gap-2.5">
@@ -492,6 +498,7 @@ function ContactCandidatePanelInner({
                     </ContactTabPanelBody>
                 </div>
             )}
+            </div>
 
             <div
                 className={cn(
