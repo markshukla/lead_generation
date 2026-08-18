@@ -75,6 +75,7 @@ export const API_ROUTES = {
         /** GET — stream JD with Content-Disposition: inline (use for preview; avoids raw S3 in iframe). */
         jdFile: (id: string | number) => `/jobs/job-descriptions/${id}/jd-file/`,
         stats: '/jobs/job-descriptions/stats/',
+        locationOptions: '/jobs/job-descriptions/location-options/',
         bestMatchCounts: '/jobs/job-descriptions/best-match-counts/',
         parseJd: '/jobs/job-descriptions/parse-jd/',
         parseJdText: '/jobs/job-descriptions/parse-jd-text/',

@@ -167,6 +167,37 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
 
     @extend_schema(
         tags=["Job Descriptions"],
+        summary="Distinct job location filter options",
+        description=(
+            "Returns deduplicated job_location values for the Jobs list location filter. "
+            "Honours the same list query params as GET /jobs/job-descriptions/ except "
+            "job_location, page, and size."
+        ),
+    )
+    @action(detail=False, methods=["get"], url_path="location-options")
+    def location_options(self, request):
+        kwargs = _job_query_kwargs(request, for_list=True)
+        deleted_only = kwargs.pop("deleted_only", False)
+        kwargs.pop("job_location", None)
+        search = request.query_params.get("search") or None
+        show_archived = kwargs.pop("show_archived", None)
+        archived_only = kwargs.pop("archived_only", None)
+        locations = job_selectors.get_job_location_filter_options(
+            user=request.user,
+            company_id=kwargs.get("company_id"),
+            lead_id=kwargs.get("lead_id"),
+            job_type=kwargs.get("job_type"),
+            status=kwargs.get("status"),
+            owner_id=kwargs.get("owner_id"),
+            show_archived=show_archived,
+            archived_only=archived_only,
+            deleted_only=deleted_only,
+            search=search,
+        )
+        return Response({"success": True, "data": {"locations": locations}})
+
+    @extend_schema(
+        tags=["Job Descriptions"],
         summary="Parse job description document",
         request=JobDescriptionParseUploadSerializer,
         responses={200: {"type": "object"}},

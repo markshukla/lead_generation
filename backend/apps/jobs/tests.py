@@ -20,6 +20,7 @@ from apps.jobs.job_refer_link_validation import (
 from apps.jobs.models import JobDescription
 from apps.leads.models import Lead
 from apps.companies.models import Company, CompanyMember, Role
+from core.filters.filter_options import dedupe_filter_options
 
 
 class JobDescriptionListJdUrlTests(APITestCase):
@@ -2019,4 +2020,111 @@ class JobOwnerApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         user_ids = {row["user"]["id"] for row in response.data["data"]}
         self.assertEqual(user_ids, {self.user.pk, self.other_member.pk})
+
+
+class FilterOptionsUnitTests(TestCase):
+    """Shared filter option deduplication helpers."""
+
+    def test_dedupe_merges_case_variants(self):
+        result = dedupe_filter_options(["bangalore", "Bangalore", "BANGALORE"])
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0].casefold(), "bangalore")
+
+    def test_dedupe_keeps_distinct_locations(self):
+        result = dedupe_filter_options(["Bengaluru", "Bangalore, India", "Bangalore"])
+        self.assertEqual(result, ["Bangalore", "Bangalore, India", "Bengaluru"])
+
+    def test_dedupe_picks_most_frequent_variant(self):
+        result = dedupe_filter_options(["bangalore", "bangalore", "Bangalore"])
+        self.assertEqual(result, ["bangalore"])
+
+
+class JobLocationFilterOptionsApiTests(APITestCase):
+    """GET /jobs/job-descriptions/location-options/ returns deduplicated locations."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            email="job-locations@example.com",
+            password="testpass123",
+        )
+        self.client.force_authenticate(user=self.user)
+        self.lead = Lead.objects.create(
+            owner=self.user,
+            first_name="Location",
+            last_name="Client",
+            email="location-client@example.com",
+            company_name="Location Co",
+        )
+        self.job_bangalore_lower = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=1,
+            industry_designation="Role A",
+            job_location="bangalore",
+        )
+        self.job_bangalore_title = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=2,
+            industry_designation="Role B",
+            job_location="Bangalore",
+        )
+        self.job_bengaluru = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=3,
+            industry_designation="Role C",
+            job_location="Bengaluru",
+        )
+        self.job_delhi = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=4,
+            industry_designation="Role D",
+            job_location="Delhi",
+        )
+
+    def test_location_options_returns_deduplicated_scoped_locations(self):
+        response = self.client.get("/jobs/job-descriptions/location-options/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        locations = response.data["data"]["locations"]
+        self.assertEqual(locations, ["Bangalore", "Bengaluru", "Delhi"])
+
+    def test_location_options_ignores_job_location_query_param(self):
+        """Dropdown options must stay full even if job_location is passed (Issue 2 regression)."""
+        response = self.client.get("/jobs/job-descriptions/location-options/?job_location=Delhi")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        locations = response.data["data"]["locations"]
+        self.assertEqual(locations, ["Bangalore", "Bengaluru", "Delhi"])
+
+    def test_location_options_excludes_other_users_jobs(self):
+        other_user = get_user_model().objects.create_user(
+            email="job-locations-other@example.com",
+            password="testpass123",
+        )
+        other_lead = Lead.objects.create(
+            owner=other_user,
+            first_name="Other",
+            last_name="Client",
+            email="other-client@example.com",
+            company_name="Other Co",
+        )
+        JobDescription.objects.create(
+            lead=other_lead,
+            client_job_id=99,
+            industry_designation="Foreign Role",
+            job_location="Mumbai",
+        )
+        response = self.client.get("/jobs/job-descriptions/location-options/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertNotIn("Mumbai", response.data["data"]["locations"])
+
+    def test_location_options_honors_status_filter(self):
+        closed_job = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=5,
+            industry_designation="Closed Role",
+            job_location="Chennai",
+            status="closed",
+        )
+        response = self.client.get("/jobs/job-descriptions/location-options/?status=closed")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["data"]["locations"], ["Chennai"])
+        closed_job.delete()
 

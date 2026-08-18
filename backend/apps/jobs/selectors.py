@@ -9,8 +9,10 @@ from typing import Optional
 from django.db.models import Q, QuerySet
 
 from apps.companies import selectors as company_selectors
+from apps.jobs.api_descriptions import SEARCH_FIELDS
 from apps.jobs.models import JobDescription
 from apps.leads.models import Lead
+from core.filters.filter_options import dedupe_filter_options
 
 ARCHIVE_QUERY_SHOW_ARCHIVED = "show_archived"
 ARCHIVE_QUERY_ARCHIVED_ONLY = "archived_only"
@@ -224,3 +226,62 @@ def get_job_queryset_for_user(
             archived_only=bool(archived_only),
         )
     return qs
+
+
+def _apply_job_search_filter(qs: QuerySet[JobDescription], search: Optional[str]) -> QuerySet[JobDescription]:
+    term = (search or "").strip()
+    if not term:
+        return qs
+    query = Q()
+    for field in SEARCH_FIELDS:
+        query |= Q(**{f"{field}__icontains": term})
+    return qs.filter(query)
+
+
+def get_job_location_filter_options(
+    *,
+    user,
+    company_id: Optional[str] = None,
+    lead_id: Optional[str] = None,
+    job_type: Optional[str] = None,
+    status: Optional[str] = None,
+    owner_id: Optional[str] = None,
+    show_archived: Optional[bool] = None,
+    archived_only: Optional[bool] = None,
+    deleted_only: bool = False,
+    search: Optional[str] = None,
+) -> list[str]:
+    """
+    Distinct job_location values for the location filter dropdown.
+
+    Uses the same list scope as GET /jobs/job-descriptions/ but excludes job_location
+    filtering and paginates over the full queryset.
+    """
+    if deleted_only:
+        qs = get_deleted_job_queryset_for_user(
+            user=user,
+            company_id=company_id,
+            lead_id=lead_id,
+            job_type=job_type,
+            status=status,
+            owner_id=owner_id,
+        )
+    else:
+        qs = get_job_queryset_for_user(
+            user=user,
+            company_id=company_id,
+            lead_id=lead_id,
+            job_type=job_type,
+            status=status,
+            owner_id=owner_id,
+            show_archived=show_archived,
+            archived_only=archived_only,
+        )
+
+    qs = _apply_job_search_filter(qs, search)
+    raw_values = (
+        qs.exclude(job_location__isnull=True)
+        .exclude(job_location="")
+        .values_list("job_location", flat=True)
+    )
+    return dedupe_filter_options(raw_values)

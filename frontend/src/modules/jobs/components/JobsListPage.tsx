@@ -1450,6 +1450,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
     const [stats, setStats] = useState({ companies: 0, openPositions: 0, totalApplicants: 0, totalJobs: 0 });
     const [isLoading, setIsLoading] = useState(true);
     const [statsLoading, setStatsLoading] = useState(true);
+    const [locationOptions, setLocationOptions] = useState<string[]>([]);
     const [error, setError] = useState('');
     const [searchQuery, setSearchQuery] = useState('');
     const [searchDebounced, setSearchDebounced] = useState('');
@@ -1585,6 +1586,21 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
         }
     }, []);
 
+    const fetchLocationOptions = useCallback(async () => {
+        try {
+            const res = await jobsService.getLocationOptions({
+                search: searchDebounced || undefined,
+                job_type: typeFilter && typeFilter !== 'all' ? typeFilter : undefined,
+                status: statusFilter && statusFilter !== 'all' ? statusFilter : undefined,
+                archived_only: showArchived && !showDeleted ? true : undefined,
+                deleted_only: showDeleted || undefined,
+            });
+            setLocationOptions(res?.locations ?? []);
+        } catch {
+            setLocationOptions([]);
+        }
+    }, [searchDebounced, typeFilter, statusFilter, showArchived, showDeleted]);
+
     useEffect(() => {
         if (!companyContextReady) return;
         fetchJobs();
@@ -1594,6 +1610,16 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
         if (!companyContextReady) return;
         fetchStats();
     }, [fetchStats, companyContextReady]);
+
+    useEffect(() => {
+        if (!companyContextReady) return;
+        fetchLocationOptions();
+    }, [fetchLocationOptions, companyContextReady]);
+
+    const locationSelectOptions = useMemo(() => {
+        if (deptFilter === 'all' || locationOptions.includes(deptFilter)) return locationOptions;
+        return [...locationOptions, deptFilter].sort((a, b) => a.localeCompare(b));
+    }, [locationOptions, deptFilter]);
 
     /** Load match badges after the table is visible (avoids blocking initial render). */
     useEffect(() => {
@@ -1759,9 +1785,6 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
         setExpandedCompanies(new Set());
         setExpandedJobTitles(new Set());
     }, [tableGroupBy]);
-
-    const uniqueLocations = [...new Set(visibleJobs.map((j) => j.job_location).filter(Boolean))] as string[];
-    uniqueLocations.sort((a, b) => (a ?? '').localeCompare(b ?? ''));
 
     const searchSuggestions = (() => {
         const q = (searchQuery || '').trim().toLowerCase();
@@ -2628,7 +2651,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                             className="h-10 shrink-0 px-3 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
                         >
                             <option value="all">All Locations</option>
-                            {uniqueLocations.map((loc) => (
+                            {locationSelectOptions.map((loc) => (
                                 <option key={loc} value={loc}>
                                     {loc}
                                 </option>

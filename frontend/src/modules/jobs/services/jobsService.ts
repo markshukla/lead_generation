@@ -69,6 +69,10 @@ export interface JobsStatsResponse {
     total_jobs: number;
 }
 
+export interface JobsLocationOptionsResponse {
+    locations: string[];
+}
+
 export interface JobsListParams {
     search?: string;
     lead_id?: number;
@@ -176,6 +180,11 @@ export const jobsService = {
     async getStats() {
         const response = await apiClient.get(API_ROUTES.jobs.stats);
         return unwrapApiResponse<JobsStatsResponse>(response.data);
+    },
+
+    async getLocationOptions(params?: Omit<JobsListParams, 'page' | 'size' | 'job_location' | 'ordering'>) {
+        const response = await apiClient.get(API_ROUTES.jobs.locationOptions, { params });
+        return unwrapApiResponse<JobsLocationOptionsResponse>(response.data);
     },
 
     async getJob(id: string | number) {
