@@ -422,12 +422,13 @@ class WhatsAppViewTests(APITestCase):
             body="Hello {{1}}",
             status="Approved",
         )
-        with patch("apps.whatsapp.views.send_whatsapp_template.delay") as delay:
-            response = self.client.post(
-                f"/whatsapp/contacts/{contact.id}/send_template/",
-                {"templateName": "hello", "languageCode": "en", "components": []},
-                format="json",
-            )
+        with patch("django.db.transaction.on_commit", side_effect=lambda func: func()):
+            with patch("apps.whatsapp.views.send_whatsapp_template.delay") as delay:
+                response = self.client.post(
+                    f"/whatsapp/contacts/{contact.id}/send_template/",
+                    {"templateName": "hello", "languageCode": "en", "components": []},
+                    format="json",
+                )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         delay.assert_called_once()
         self.assertTrue(WhatsAppMessage.objects.filter(contact=contact, message_type="template").exists())

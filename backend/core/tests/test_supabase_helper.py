@@ -11,7 +11,8 @@ class _SupabaseAuthError(Exception):
 
 
 @override_settings(
-    STORAGE_BACKEND="supabase",
+    USE_S3=False,
+    USE_LOCAL_MEDIA=False,
     SUPABASE_URL="https://project.supabase.co",
     SUPABASE_SERVICE_ROLE_KEY="service-role-key",
     SUPABASE_STORAGE_BUCKET="test-bucket",
@@ -135,7 +136,8 @@ class SupabaseHelperTests(SimpleTestCase):
 
 
 @override_settings(
-    STORAGE_BACKEND="supabase",
+    USE_S3=False,
+    USE_LOCAL_MEDIA=False,
     SUPABASE_URL="https://project.supabase.co",
     SUPABASE_SERVICE_ROLE_KEY="service-role-key",
     SUPABASE_STORAGE_BUCKET="test-bucket",
@@ -167,7 +169,7 @@ class SupabaseLegacyMediaPrefixTests(SimpleTestCase):
 
 
 class S3HelperDispatchTests(SimpleTestCase):
-    @override_settings(STORAGE_BACKEND="supabase")
+    @override_settings(USE_S3=False, USE_LOCAL_MEDIA=False)
     @mock.patch("core.supabase_helper.generate_signed_private_url", return_value="https://signed.example/file")
     def test_build_private_file_url_delegates_to_supabase_helper(self, mock_signed_url):
         value = s3_helper.build_private_file_url("resumes/test.pdf")
@@ -175,7 +177,26 @@ class S3HelperDispatchTests(SimpleTestCase):
         self.assertEqual(value, "https://signed.example/file")
         mock_signed_url.assert_called_once_with("resumes/test.pdf", expires_in=3600)
 
-    @override_settings(STORAGE_BACKEND="local", MEDIA_URL="/media/")
+    @override_settings(USE_S3=False, USE_LOCAL_MEDIA=False)
+    @mock.patch("core.supabase_helper.generate_signed_private_url", return_value="https://signed.example/legacy")
+    def test_build_private_file_url_legacy_s3_url_uses_supabase_signed_url(self, mock_signed_url):
+        legacy = "https://techbeamleadgeneration.s3.amazonaws.com/whatsapp_media/1074958792152721.pdf"
+        value = s3_helper.build_private_file_url(legacy)
+
+        self.assertEqual(value, "https://signed.example/legacy")
+        mock_signed_url.assert_called_once_with("whatsapp_media/1074958792152721.pdf", expires_in=3600)
+
+    @override_settings(USE_S3=True, AWS_STORAGE_BUCKET_NAME="test-bucket", AWS_S3_REGION_NAME="ap-south-1")
+    @mock.patch("core.s3_helper.get_s3_client")
+    def test_build_private_file_url_use_s3_presigned(self, mock_get_client):
+        mock_get_client.return_value.generate_presigned_url.return_value = "https://signed.s3/example"
+
+        value = s3_helper.build_private_file_url("resumes/test.pdf")
+
+        self.assertEqual(value, "https://signed.s3/example")
+        mock_get_client.return_value.generate_presigned_url.assert_called_once()
+
+    @override_settings(USE_LOCAL_MEDIA=True, MEDIA_URL="/media/")
     @mock.patch("core.s3_helper.default_storage")
     def test_build_private_file_url_uses_default_storage_for_local_paths(self, mock_default_storage):
         mock_default_storage.url.return_value = "/media/resumes/test.pdf"
@@ -193,7 +214,8 @@ class S3HelperDispatchTests(SimpleTestCase):
             "attachments/2026/06/18/file.pdf",
         )
         with self.settings(
-            STORAGE_BACKEND="supabase",
+            USE_S3=False,
+            USE_LOCAL_MEDIA=False,
             SUPABASE_URL="https://project.supabase.co",
             SUPABASE_SERVICE_ROLE_KEY="service-role-key",
             SUPABASE_STORAGE_BUCKET="test-bucket",
@@ -205,6 +227,14 @@ class S3HelperDispatchTests(SimpleTestCase):
                 ),
                 "resumes/test.pdf",
             )
+
+    @override_settings(USE_S3=False, USE_LOCAL_MEDIA=False)
+    @mock.patch("core.supabase_helper.upload_attachment_to_supabase", return_value="attachments/file.pdf")
+    def test_upload_attachment_routes_to_supabase_when_use_s3_false(self, mock_upload):
+        saved = s3_helper.upload_attachment_to_s3(b"data", "file.pdf")
+
+        self.assertEqual(saved, "attachments/file.pdf")
+        mock_upload.assert_called_once()
 
     @mock.patch("core.s3_helper.build_dated_storage_path", return_value="attachments/2026/08/19/file.pdf")
     def test_build_attachment_relative_path_delegates_to_shared_builder(self, mock_build_path):

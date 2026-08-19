@@ -23,9 +23,10 @@ PASSWORD_HASHERS = [
 ]
 
 EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
-STORAGE_BACKEND = "local"
 USE_S3 = False
+USE_LOCAL_MEDIA = True
 DEFAULT_FILE_STORAGE = "django.core.files.storage.FileSystemStorage"
+STORAGE_BACKEND = "local"
 
 # Outlook Graph — present in tests so bulk/send APIs pass factory checks; real Graph is mocked.
 AZURE_TENANT_ID = "test-tenant-id"

@@ -199,6 +199,8 @@ jobs:
 
             echo "==> Restarting System Services..."
             systemctl restart lead_generation-gunicorn
+            systemctl restart lead_generation-celery
+            systemctl restart lead_generation-daphne
             systemctl restart lead_generation-frontend
             systemctl reload nginx
 

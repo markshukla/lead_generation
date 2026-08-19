@@ -12,15 +12,17 @@ from .base import *  # noqa
 # ------------------------------------------------------------------------------
 DEBUG = True
 
-# Local development should default to filesystem media storage unless an explicit
-# STORAGE_BACKEND is configured for S3 or Supabase.
-if STORAGE_BACKEND == "local":
+# Optional local filesystem media for dev machines without Supabase credentials.
+# Production never sets USE_LOCAL_MEDIA; USE_S3=False there selects Supabase.
+if env.bool("USE_LOCAL_MEDIA", default=False):
+    USE_LOCAL_MEDIA = True
     DEFAULT_FILE_STORAGE = "django.core.files.storage.FileSystemStorage"
     MEDIA_ROOT = env.str(
         "MEDIA_ROOT",
         default=os.path.join(BASE_DIR, "media").replace("\\", "/"),
     )
     MEDIA_URL = "/media/"
+    STORAGE_BACKEND = "local"
 
 # Django Debug Toolbar
 INSTALLED_APPS += ["debug_toolbar"]
@@ -33,12 +35,6 @@ def show_toolbar(request):
     if path.startswith("/emails/") or path.startswith("/whatsapp/webhook"):
         return False
     return debug_toolbar_show(request)
-
-
-# DEBUG_TOOLBAR_CONFIG = {
-#     "SHOW_TOOLBAR_CALLBACK": "config.settings.dev.show_toolbar",
-#     "DISABLE_PANELS": ["debug_toolbar.panels.sql.SQLPanel"],
-# }
 
 
 DEBUG_TOOLBAR_CONFIG = {

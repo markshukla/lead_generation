@@ -113,6 +113,34 @@ class WhatsAppSendTaskTests(TestCase):
         msg.refresh_from_db()
         self.assertEqual(msg.status, "sent")
 
+    @override_settings(
+        USE_S3=False,
+        USE_LOCAL_MEDIA=False,
+        DEFAULT_FILE_STORAGE="core.storage.supabase_storage.SupabaseStorage",
+        SUPABASE_URL="https://project.supabase.co",
+        SUPABASE_SERVICE_ROLE_KEY="service-role-key",
+        SUPABASE_STORAGE_BUCKET="test-bucket",
+    )
+    def test_send_whatsapp_media_reads_attachment_via_storage_backend(self):
+        contact = _contact(phone="919800700611")
+        msg = _message(contact, message_id="media-3", message_type="document")
+        msg.attachment.name = "whatsapp_media/2026/08/19/test_doc.pdf"
+        msg.attachment_name = "test_doc.pdf"
+        msg.save(update_fields=["attachment", "attachment_name"])
+
+        post_response = MagicMock(status_code=200)
+        post_response.json.return_value = {"messages": [{"id": "wamid-media-3"}]}
+        upload_response = MagicMock(status_code=200)
+        upload_response.json.return_value = {"id": "media-id-3"}
+
+        with patch("core.supabase_helper.download_file", return_value=b"pdf-bytes") as mock_download:
+            with patch("apps.whatsapp.tasks.requests.post", side_effect=[upload_response, post_response]):
+                send_whatsapp_media.run(msg.id)
+
+        mock_download.assert_called_once()
+        msg.refresh_from_db()
+        self.assertEqual(msg.status, "sent")
+
     def test_send_whatsapp_interactive_success(self):
         contact = _contact(phone="919800700605")
         msg = _message(contact, message_id="interactive-1", message_type="interactive")
@@ -240,12 +268,13 @@ class WhatsAppViewExtendedTests(APITestCase):
     def test_send_media_with_active_window(self):
         contact = self._active_contact(phone="919900800701")
         upload = SimpleUploadedFile("pic.png", b"png-bytes", content_type="image/png")
-        with patch("apps.whatsapp.views.send_whatsapp_media.delay") as delay:
-            response = self.client.post(
-                f"/whatsapp/contacts/{contact.id}/send_media/",
-                {"file": upload, "message": "Photo"},
-                format="multipart",
-            )
+        with patch("django.db.transaction.on_commit", side_effect=lambda func: func()):
+            with patch("apps.whatsapp.views.send_whatsapp_media.delay") as delay:
+                response = self.client.post(
+                    f"/whatsapp/contacts/{contact.id}/send_media/",
+                    {"file": upload, "message": "Photo"},
+                    format="multipart",
+                )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         delay.assert_called_once()
 

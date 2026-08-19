@@ -842,6 +842,10 @@ else
 fi
 "
 
+CELERY_SERVICE_NAME="${CELERY_SERVICE_NAME:-lead_generation-celery}"
+log "🔄 Celery worker restart"
+$SSH "sudo systemctl restart $CELERY_SERVICE_NAME 2>/dev/null || sudo systemctl restart lead_generation-celery 2>/dev/null || true"
+
 # =========================================
 # 8️⃣ Nginx
 # =========================================

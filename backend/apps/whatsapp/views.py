@@ -7,6 +7,7 @@ import requests
 from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
+from django.db import transaction
 from django.http import HttpResponse
 from rest_framework import mixins, permissions, status, viewsets
 from rest_framework.decorators import action
@@ -198,7 +199,11 @@ class WhatsAppContactViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, vie
             msg.save()
 
         try:
-            send_whatsapp_template.delay(msg.id, template_name, language, components)
+            transaction.on_commit(
+                lambda mid=msg.id, tpl=template_name, lang=language, comp=components: send_whatsapp_template.delay(
+                    mid, tpl, lang, comp
+                )
+            )
         except Exception:
             logger.exception("whatsapp_template_queue_failed message_id=%s", msg.id)
 
@@ -293,7 +298,7 @@ class WhatsAppContactViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, vie
         )
 
         try:
-            send_whatsapp_media.delay(msg.id)
+            transaction.on_commit(lambda mid=msg.id: send_whatsapp_media.delay(mid))
         except Exception:
             logger.exception("whatsapp_media_queue_failed message_id=%s", msg.id)
 

@@ -186,7 +186,7 @@ class WhatsAppSerializerCoverageTests(TestCase):
         )
         self.assertIsNone(WhatsAppMessageSerializer(msg).data["attachment_url"])
 
-    @override_settings(STORAGE_BACKEND="supabase")
+    @override_settings(USE_S3=False, USE_LOCAL_MEDIA=False)
     def test_message_serializer_attachment_url_uses_private_storage_url(self):
         from unittest.mock import patch
 

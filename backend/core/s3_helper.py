@@ -31,10 +31,11 @@ _s3_config_validated = False
 
 
 def _storage_backend() -> str:
-    backend = str(getattr(settings, "STORAGE_BACKEND", "") or "").strip().lower()
-    if backend:
-        return backend
-    return "s3" if getattr(settings, "USE_S3", False) else "local"
+    if getattr(settings, "USE_S3", False):
+        return "s3"
+    if getattr(settings, "USE_LOCAL_MEDIA", False):
+        return "local"
+    return "supabase"
 
 
 def _get_supabase_helper():
@@ -147,11 +148,7 @@ def build_private_file_url(file_or_path, request=None, expires_in: int = 3600) -
     if not file_or_path:
         return None
 
-    backend = _storage_backend()
-    if backend == "supabase":
-        return _get_supabase_helper().generate_signed_private_url(file_or_path, expires_in=expires_in)
-
-    if backend == "s3":
+    if getattr(settings, "USE_S3", False):
         key = extract_s3_key(file_or_path)
         if not key:
             return None
@@ -177,6 +174,15 @@ def build_private_file_url(file_or_path, request=None, expires_in: int = 3600) -
                 return file_or_path.url
             except Exception:
                 return None
+
+    if not getattr(settings, "USE_LOCAL_MEDIA", False):
+        storage_key = extract_s3_key(file_or_path)
+        if storage_key:
+            return _get_supabase_helper().generate_signed_private_url(
+                storage_key,
+                expires_in=expires_in,
+            )
+        return None
 
     try:
         if hasattr(file_or_path, "url"):
