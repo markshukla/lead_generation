@@ -111,15 +111,18 @@ class WhatsAppContactViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, vie
     """
     API for managing WhatsApp Contacts (Customers).
     """
-    queryset = WhatsAppContact.objects.all().order_by('-last_interaction_at')
     serializer_class = WhatsAppContactSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        qs = WhatsAppContact.objects.all().order_by('-last_interaction_at')
+        from django.db.models import Max, Q
+        from django.db.models.functions import Coalesce
+
+        qs = WhatsAppContact.objects.annotate(
+            latest_msg_at=Coalesce(Max('messages__created_at'), 'last_interaction_at')
+        ).order_by('-latest_msg_at', '-id')
         search = self.request.query_params.get('search', '').strip()
         if search:
-            from django.db.models import Q
             qs = qs.filter(
                 Q(name__icontains=search) |
                 Q(phone_number__icontains=search) |
@@ -225,13 +228,16 @@ class WhatsAppContactViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, vie
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+        reply_to_id = request.data.get('replyToId') or request.data.get('reply_to_id')
+
         msg = WhatsAppMessage.objects.create(
             contact=contact,
             direction='outbound',
             message_type='text',
             content=text_content,
             status='queued',
-            message_id=f"temp_text_{uuid.uuid4()}"
+            message_id=f"temp_text_{uuid.uuid4()}",
+            reply_to_id=reply_to_id,
         )
 
         try:
@@ -244,14 +250,7 @@ class WhatsAppContactViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, vie
         return Response({
             "status": "success",
             "message": "Message queued for sending",
-            "data": {
-                "id": msg.id,
-                "message_id": msg.message_id,
-                "content": msg.content,
-                "direction": msg.direction,
-                "status": msg.status,
-                "created_at": msg.created_at.isoformat() if msg.created_at else None
-            }
+            "data": WhatsAppMessageSerializer(msg).data,
         })
 
     @action(detail=True, methods=['post'], url_path='send_media')

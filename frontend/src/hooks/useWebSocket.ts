@@ -3,7 +3,10 @@ import { apiClient } from '@/services/apiClient';
 import { API_ROUTES } from '@/services/apiRoutes';
 import { resolveWebSocketBaseUrl } from '@/services/apiBaseUrl';
 
-export function useWebSocket(contactId: string | null) {
+export function useWebSocket(
+    contactId: string | null,
+    onMessageUpdate?: (data: any) => void,
+) {
     const [messages, setMessages] = useState<any[]>([]);
     const [nextPageUrl, setNextPageUrl] = useState<string | null>(null);
     const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -45,6 +48,7 @@ export function useWebSocket(contactId: string | null) {
                             }
                             return [...prev, data.message];
                         });
+                        onMessageUpdate?.(data.message);
                     } else if (data.type === 'status_update') {
                         setMessages((prev) =>
                             prev.map((msg) =>
@@ -52,11 +56,13 @@ export function useWebSocket(contactId: string | null) {
                                     ? {
                                           ...msg,
                                           status: data.message.status,
+                                          error_reason: data.message.error_reason,
                                           message_id: data.message.message_id,
                                       }
                                     : msg,
                             ),
                         );
+                        onMessageUpdate?.(data.message);
                     }
                 } catch {
                     // Ignore malformed websocket payloads.

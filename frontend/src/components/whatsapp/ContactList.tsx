@@ -1,4 +1,5 @@
 import React from 'react';
+import { Check, CheckCheck, Clock, AlertCircle, Camera, FileText, Video, Mic } from 'lucide-react';
 
 type Contact = {
     id: string;
@@ -10,40 +11,67 @@ type Contact = {
     last_message_time?: string;
     last_message_direction?: 'inbound' | 'outbound';
     last_message_status?: string;
+    last_message_type?: string;
 };
 
 const MessageStatusIcon = ({ direction, status }: { direction?: string, status?: string }) => {
     if (direction !== 'outbound') return null;
     
     if (status === 'read') {
-        return (
-            <svg viewBox="0 0 16 11" width="14" height="10" className="text-[#34B7F1] fill-current shrink-0 mt-[2px]">
-                <path d="M11.8 1L11 0.2C10.7-0.1 10.3-0.1 10 0.2L4.6 5.6L2.3 3.3C2-3.6 1.6-3.6 1.3 3.3L0.2 4.4C-0.1 4.7-0.1 5.1 0.2 5.4L4.1 9.3C4.4 9.6 4.8 9.6 5.1 9.3L11.8 2.6C12.1 2.3 12.1 1.9 11.8 1.6V1ZM15.8 1.6C16.1 1.3 16.1 0.9 15.8 0.6L15 0.2C14.7-0.1 14.3-0.1 14 0.2L9.2 5L10.3 6.1L15.8 1.6ZM5.1 10.8C4.8 11.1 4.4 11.1 4.1 10.8L3 9.7L4.1 8.6L5.1 9.7C5.4 10 5.4 10.4 5.1 10.8Z"></path>
-            </svg>
-        );
+        return <CheckCheck className="w-3.5 h-3.5 text-[#34B7F1] shrink-0 mt-[2px]" />;
     }
     if (status === 'delivered') {
-        return (
-            <svg viewBox="0 0 16 11" width="14" height="10" className="text-gray-400 fill-current shrink-0 mt-[2px]">
-                <path d="M11.8 1L11 0.2C10.7-0.1 10.3-0.1 10 0.2L4.6 5.6L2.3 3.3C2-3.6 1.6-3.6 1.3 3.3L0.2 4.4C-0.1 4.7-0.1 5.1 0.2 5.4L4.1 9.3C4.4 9.6 4.8 9.6 5.1 9.3L11.8 2.6C12.1 2.3 12.1 1.9 11.8 1.6V1ZM15.8 1.6C16.1 1.3 16.1 0.9 15.8 0.6L15 0.2C14.7-0.1 14.3-0.1 14 0.2L9.2 5L10.3 6.1L15.8 1.6ZM5.1 10.8C4.8 11.1 4.4 11.1 4.1 10.8L3 9.7L4.1 8.6L5.1 9.7C5.4 10 5.4 10.4 5.1 10.8Z"></path>
-            </svg>
-        );
+        return <CheckCheck className="w-3.5 h-3.5 text-gray-400 shrink-0 mt-[2px]" />;
     }
     if (status === 'sent') {
-        return (
-            <svg viewBox="0 0 11 9" width="10" height="8" className="text-gray-400 fill-current shrink-0 mt-[3px]">
-                <path d="M10.8 1.6C11.1 1.3 11.1 0.9 10.8 0.6L10 0.2C9.7-0.1 9.3-0.1 9 0.2L3.6 5.6L1.3 3.3C1-3.6 0.6-3.6 0.3 3.3L-0.8 4.4C-1.1 4.7-1.1 5.1 -0.8 5.4L3.1 9.3C3.4 9.6 3.8 9.6 4.1 9.3L10.8 2.6C11.1 2.3 11.1 1.9 10.8 1.6V1Z"></path>
-            </svg>
-        );
+        return <Check className="w-3.5 h-3.5 text-gray-400 shrink-0 mt-[2px]" />;
     }
     if (status === 'failed') {
+        return <AlertCircle className="w-3.5 h-3.5 text-red-500 shrink-0 mt-[2px]" />;
+    }
+    return <Clock className="w-3.5 h-3.5 text-gray-400 shrink-0 mt-[2px]" />;
+};
+
+const MediaSnippet = ({ contact }: { contact: Contact }) => {
+    const rawText = contact.last_message;
+    const msgType = contact.last_message_type;
+
+    if (msgType === 'image' || rawText === 'Photo' || rawText === '[image message]' || rawText?.startsWith('Sent image:')) {
+        const text = rawText === '[image message]' || rawText?.startsWith('Sent image:') ? 'Photo' : (rawText || 'Photo');
         return (
-             <svg className="w-3.5 h-3.5 text-red-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+            <span className="flex items-center gap-1 min-w-0">
+                <Camera className="w-3.5 h-3.5 text-gray-400 shrink-0 mt-[2px]" />
+                <span className="truncate">{text}</span>
+            </span>
         );
     }
-    return (
-        <svg className="w-3 h-3 text-gray-400 shrink-0 mt-[2px]" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-    ); // queued/processing
+    if (msgType === 'document' || rawText === 'Document' || rawText?.startsWith('Sent document:')) {
+        const text = rawText?.startsWith('Sent document:') ? rawText.replace('Sent document:', '').trim() : (rawText || 'Document');
+        return (
+            <span className="flex items-center gap-1 min-w-0">
+                <FileText className="w-3.5 h-3.5 text-gray-400 shrink-0 mt-[2px]" />
+                <span className="truncate">{text}</span>
+            </span>
+        );
+    }
+    if (msgType === 'video' || rawText === 'Video' || rawText?.startsWith('Sent video:')) {
+        return (
+            <span className="flex items-center gap-1 min-w-0">
+                <Video className="w-3.5 h-3.5 text-gray-400 shrink-0 mt-[2px]" />
+                <span className="truncate">{rawText || 'Video'}</span>
+            </span>
+        );
+    }
+    if (msgType === 'audio' || rawText === 'Audio' || rawText?.startsWith('Sent audio:')) {
+        return (
+            <span className="flex items-center gap-1 min-w-0">
+                <Mic className="w-3.5 h-3.5 text-gray-400 shrink-0 mt-[2px]" />
+                <span className="truncate">{rawText || 'Audio'}</span>
+            </span>
+        );
+    }
+
+    return <span className="truncate">{rawText || contact.phone_number}</span>;
 };
 
 export function ContactList({ 
@@ -125,38 +153,46 @@ export function ContactList({
                         No contacts found
                     </div>
                 ) : (
-                    contacts.map(contact => (
-                        <button
-                            key={contact.id}
-                            onClick={() => onSelectContact(contact.id, contact.name)}
-                            className={`w-full text-left px-3 py-3 border-b border-gray-100 hover:bg-gray-50 transition-colors flex items-center gap-3 ${activeContactId === contact.id ? 'bg-[#eef5fa] border-l-4 border-l-[#3498db]' : 'border-l-4 border-l-transparent'}`}
-                        >
-                            <div className="relative shrink-0">
-                                <div className="w-10 h-10 rounded-full bg-[#046A58] flex items-center justify-center text-white font-semibold text-sm uppercase">
-                                    {contact.name.substring(0, 2)}
-                                </div>
-                            </div>
-                            <div className="flex-1 min-w-0">
-                                <div className="flex justify-between items-baseline mb-0.5">
-                                    <h4 className="font-bold text-gray-800 text-sm truncate">{contact.name}</h4>
-                                    <span className={`text-xs ${contact.unread > 0 ? 'text-[#046A58] font-medium' : 'text-gray-400'}`}>
-                                        {formatTime(contact.last_message_time || contact.last_interaction_at)}
-                                    </span>
-                                </div>
-                                <div className="flex justify-between items-center gap-2 mt-1">
-                                    <div className="flex items-start gap-1 flex-1 min-w-0">
-                                        <MessageStatusIcon direction={contact.last_message_direction} status={contact.last_message_status} />
-                                        <p className="text-xs text-gray-500 truncate">{contact.last_message || contact.phone_number}</p>
+                    [...contacts]
+                        .sort((a, b) => {
+                            const timeA = new Date(a.last_message_time || a.last_interaction_at || 0).getTime();
+                            const timeB = new Date(b.last_message_time || b.last_interaction_at || 0).getTime();
+                            return timeB - timeA;
+                        })
+                        .map(contact => (
+                            <button
+                                key={contact.id}
+                                onClick={() => onSelectContact(contact.id, contact.name)}
+                                className={`w-full text-left px-3 py-3 border-b border-gray-100 hover:bg-gray-50 transition-colors flex items-center gap-3 ${activeContactId === contact.id ? 'bg-[#eef5fa] border-l-4 border-l-[#3498db]' : 'border-l-4 border-l-transparent'}`}
+                            >
+                                <div className="relative shrink-0">
+                                    <div className="w-10 h-10 rounded-full bg-[#046A58] flex items-center justify-center text-white font-semibold text-sm uppercase">
+                                        {contact.name.substring(0, 2)}
                                     </div>
-                                    {contact.unread > 0 && (
-                                        <div className="w-5 h-5 rounded-full bg-[#1b9e59] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
-                                            {contact.unread}
-                                        </div>
-                                    )}
                                 </div>
-                            </div>
-                        </button>
-                    ))
+                                <div className="flex-1 min-w-0">
+                                    <div className="flex justify-between items-baseline mb-0.5">
+                                        <h4 className="font-bold text-gray-800 text-sm truncate">{contact.name}</h4>
+                                        <span className={`text-xs ${contact.unread > 0 ? 'text-[#046A58] font-medium' : 'text-gray-400'}`}>
+                                            {formatTime(contact.last_message_time || contact.last_interaction_at)}
+                                        </span>
+                                    </div>
+                                    <div className="flex justify-between items-center gap-2 mt-1">
+                                        <div className="flex items-center gap-1 flex-1 min-w-0">
+                                            <MessageStatusIcon direction={contact.last_message_direction} status={contact.last_message_status} />
+                                            <div className="text-xs text-gray-500 truncate min-w-0 flex-1 flex items-center">
+                                                <MediaSnippet contact={contact} />
+                                            </div>
+                                        </div>
+                                        {contact.unread > 0 && (
+                                            <div className="w-5 h-5 rounded-full bg-[#1b9e59] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                                                {contact.unread}
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            </button>
+                        ))
                 )}
             </div>
         </div>

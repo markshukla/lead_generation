@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useWebSocket } from '@/hooks/useWebSocket';
 import { useWhatsAppTemplatesQuery } from '@/hooks/useWhatsAppTemplates';
-import { Check, CheckCheck, Clock, AlertCircle, Loader2 } from 'lucide-react';
+import { Check, CheckCheck, Clock, AlertCircle, Loader2, ChevronDown, CornerUpLeft, Copy, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiClient } from '@/services/apiClient';
 import { API_ROUTES } from '@/services/apiRoutes';
@@ -9,12 +9,18 @@ import { resolveMediaUrl } from '@/services/apiBaseUrl';
 import { useWhatsAppUnreadCount } from '@/hooks/useWhatsAppUnreadCount';
 import { WhatsAppEmptyWorkspace, WhatsAppTemplatePicker } from '@/components/whatsapp/WhatsAppTemplatePicker';
 
-export function ChatArea({ contact, hideHeader }: { contact: any | null; hideHeader?: boolean }) {
-    const { messages, sendMessage, setMessages, loadMoreMessages, hasMore, isLoadingMore } = useWebSocket(contact?.id || null);
+export function ChatArea({ contact, hideHeader, onContactUpdate }: { contact: any | null; hideHeader?: boolean; onContactUpdate?: (data?: any) => void }) {
+    const handleWebSocketMessage = useCallback((msgData: any) => {
+        onContactUpdate?.(msgData);
+    }, [onContactUpdate]);
+
+    const { messages, sendMessage, setMessages, loadMoreMessages, hasMore, isLoadingMore } = useWebSocket(contact?.id || null, handleWebSocketMessage);
     const { mutate: mutateUnreadCount } = useWhatsAppUnreadCount();
     const [inputText, setInputText] = useState('');
     const [selectedTemplate, setSelectedTemplate] = useState<any>(null);
     const [variables, setVariables] = useState<Record<string, string>>({});
+    const [openMenuMessageId, setOpenMenuMessageId] = useState<number | string | null>(null);
+    const [replyingToMessage, setReplyingToMessage] = useState<any | null>(null);
     
     // Resolve placeholders in custom variable text
     const resolvePlaceholders = (text: string) => {
@@ -66,6 +72,14 @@ export function ChatArea({ contact, hideHeader }: { contact: any | null; hideHea
             Object.values(urls).forEach(url => URL.revokeObjectURL(url));
         };
     }, [selectedFiles]);
+
+    // Close message context menu when clicking anywhere outside
+    useEffect(() => {
+        if (openMenuMessageId === null) return;
+        const handleClickOutside = () => setOpenMenuMessageId(null);
+        window.addEventListener('click', handleClickOutside);
+        return () => window.removeEventListener('click', handleClickOutside);
+    }, [openMenuMessageId]);
     
     // Auto-scroll to bottom when messages change or preserve position on load more
     useEffect(() => {
@@ -166,6 +180,7 @@ export function ChatArea({ contact, hideHeader }: { contact: any | null; hideHea
                         const exists = prev.some(m => m.id === data.data.id);
                         return exists ? prev : [...prev, data.data];
                     });
+                    onContactUpdate?.(data.data);
                 }
                 setSelectedTemplate(null);
                 setShowTemplatePicker(false);
@@ -251,6 +266,7 @@ export function ChatArea({ contact, hideHeader }: { contact: any | null; hideHea
                                 const exists = prev.some(m => m.id === data.data.id);
                                 return exists ? prev : [...prev, data.data];
                             });
+                            onContactUpdate?.(data.data);
                         }
                     } else {
                         const errorText = typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
@@ -258,9 +274,12 @@ export function ChatArea({ contact, hideHeader }: { contact: any | null; hideHea
                     }
                 }
             } else if (messageText) {
-                const res = await apiClient.post(API_ROUTES.whatsapp.contactSendMessage(contact.id), {
-                    message: messageText,
-                });
+                const payload: any = { message: messageText };
+                if (replyingToMessage?.id) {
+                    payload.replyToId = replyingToMessage.id;
+                }
+                const res = await apiClient.post(API_ROUTES.whatsapp.contactSendMessage(contact.id), payload);
+                setReplyingToMessage(null);
                 
                 if (res.status >= 200 && res.status < 300) {
                     const data = res.data;
@@ -269,6 +288,7 @@ export function ChatArea({ contact, hideHeader }: { contact: any | null; hideHea
                             const exists = prev.some(m => m.id === data.data.id);
                             return exists ? prev : [...prev, data.data];
                         });
+                        onContactUpdate?.(data.data);
                     }
                 } else {
                     toast.error('Failed to send text message.');
@@ -477,7 +497,68 @@ export function ChatArea({ contact, hideHeader }: { contact: any | null; hideHea
                                         </div>
                                     )}
                                     <div className={`flex ${msg.direction === 'outbound' ? 'justify-end' : 'justify-start'}`}>
-                                        <div className={`max-w-[75%] rounded-lg p-2 shadow-sm ${msg.direction === 'outbound' ? 'bg-[#dcf8c6] text-gray-800 rounded-tr-none' : 'bg-white text-gray-800 rounded-tl-none'}`}>
+                                        <div className={`group relative max-w-[75%] rounded-lg p-2 shadow-sm ${msg.direction === 'outbound' ? 'bg-[#dcf8c6] text-gray-800 rounded-tr-none' : 'bg-white text-gray-800 rounded-tl-none'}`}>
+                                            <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    setOpenMenuMessageId(openMenuMessageId === msg.id ? null : msg.id);
+                                                }}
+                                                className="opacity-0 group-hover:opacity-100 transition-opacity absolute top-1 right-1 p-0.5 rounded text-gray-500 hover:bg-black/10 bg-white/90 shadow-sm z-10"
+                                                title="Message options"
+                                            >
+                                                <ChevronDown className="w-3.5 h-3.5" />
+                                            </button>
+
+                                            {openMenuMessageId === msg.id && (
+                                                <div 
+                                                    onClick={(e) => e.stopPropagation()}
+                                                    className={`absolute z-30 min-w-[120px] bg-white rounded-lg shadow-lg border border-gray-100 py-1 text-xs animate-in fade-in duration-100 ${
+                                                        msg.direction === 'outbound' ? 'right-1 top-7' : 'left-0 top-7'
+                                                    }`}
+                                                >
+                                                    <button
+                                                        type="button"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            setReplyingToMessage(msg);
+                                                            setOpenMenuMessageId(null);
+                                                        }}
+                                                        className="w-full px-3 py-1.5 text-left text-gray-700 hover:bg-gray-50 flex items-center gap-2 font-medium"
+                                                    >
+                                                        <CornerUpLeft className="w-3.5 h-3.5 text-gray-500" />
+                                                        Reply
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            navigator.clipboard.writeText(msg.content || msg.attachment_name || '');
+                                                            toast.success('Message copied');
+                                                            setOpenMenuMessageId(null);
+                                                        }}
+                                                        className="w-full px-3 py-1.5 text-left text-gray-700 hover:bg-gray-50 flex items-center gap-2 font-medium"
+                                                    >
+                                                        <Copy className="w-3.5 h-3.5 text-gray-500" />
+                                                        Copy
+                                                    </button>
+                                                </div>
+                                            )}
+
+                                            {msg.quoted_message && (
+                                                <div className={`mb-1.5 p-2 rounded border-l-4 text-xs ${
+                                                    msg.direction === 'outbound' 
+                                                        ? 'bg-[#035d4d]/10 border-[#046A58]' 
+                                                        : 'bg-gray-100 border-[#3498db]'
+                                                }`}>
+                                                    <span className="font-bold block text-gray-800 text-[11px] truncate">
+                                                        {msg.quoted_message.sender_name}
+                                                    </span>
+                                                    <p className="text-gray-600 truncate text-[11px] mt-0.5">
+                                                        {msg.quoted_message.content}
+                                                    </p>
+                                                </div>
+                                            )}
                                             {(msg.type || msg.message_type) === 'image' ? (
                                                 <div className="mb-2 relative group inline-block">
                                                     {msg.attachment_url ? (
@@ -594,6 +675,25 @@ export function ChatArea({ contact, hideHeader }: { contact: any | null; hideHea
                 </div>
             ) : (
                 <div className="relative z-10 flex shrink-0 flex-col gap-2 border-t border-gray-100 bg-white p-4">
+                    {replyingToMessage && (
+                        <div className="flex items-center justify-between rounded-r-lg border-l-4 border-[#046A58] bg-[#f0f2f5] p-2.5 text-xs shadow-sm">
+                            <div className="min-w-0 flex-1 pr-2">
+                                <span className="block font-bold text-[#046A58] truncate">
+                                    {replyingToMessage.direction === 'outbound' ? 'You' : (contact?.name || 'Contact')}
+                                </span>
+                                <p className="mt-0.5 text-gray-600 truncate">
+                                    {replyingToMessage.content || replyingToMessage.attachment_name || 'Media'}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setReplyingToMessage(null)}
+                                className="shrink-0 rounded-full p-1 text-gray-400 hover:bg-gray-200 hover:text-gray-600"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+                    )}
                     <div className="flex items-center gap-2">
                         <input 
                             type="file" 

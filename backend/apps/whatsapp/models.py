@@ -58,6 +58,7 @@ class WhatsAppMessage(BaseModel):
     error_reason = models.TextField(blank=True, default="")
     conversation_id = models.CharField(max_length=255, blank=True, default="")
     conversation_category = models.CharField(max_length=50, blank=True, default="")
+    reply_to = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='replies')
 
 
     def __str__(self):
@@ -102,3 +103,14 @@ class WhatsAppConversation(BaseModel):
     def __str__(self):
         status = "Active" if self.is_window_active else "Expired"
         return f"Conversation with {self.contact.phone_number} - {status}"
+
+
+from django.db.models.signals import post_save
+from django.dispatch import receiver
+
+@receiver(post_save, sender=WhatsAppMessage)
+def update_contact_last_interaction(sender, instance, created, **kwargs):
+    if created and instance.contact_id:
+        instance.contact.last_interaction_at = instance.created_at or timezone.now()
+        instance.contact.save(update_fields=['last_interaction_at'])
+

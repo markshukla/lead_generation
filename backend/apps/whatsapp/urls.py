@@ -15,6 +15,10 @@ router.register(r"templates", WhatsAppTemplateViewSet, basename="whatsapp-templa
 
 urlpatterns = [
     path(
+        "webhook",
+        WhatsAppWebhookViewSet.as_view({"get": "webhook", "post": "webhook"}),
+    ),
+    path(
         "webhook/",
         WhatsAppWebhookViewSet.as_view({"get": "webhook", "post": "webhook"}),
         name="whatsapp-webhook",

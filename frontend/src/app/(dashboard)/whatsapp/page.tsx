@@ -84,6 +84,45 @@ function WhatsAppPageEnabled() {
         }
     };
 
+    const handleContactMessageUpdate = useCallback((message: any) => {
+        if (!message) return;
+        const targetContactId = typeof message.contact === 'object' ? message.contact?.id : message.contact;
+
+        setContacts((prev) => {
+            const index = prev.findIndex((c) => {
+                if (targetContactId !== undefined && targetContactId !== null) {
+                    return c.id.toString() === targetContactId.toString();
+                }
+                return activeContact && c.id.toString() === activeContact.id.toString();
+            });
+
+            if (index < 0) {
+                void fetchContacts(searchQuery);
+                return prev;
+            }
+
+            const existing = prev[index];
+            const isStatusOnlyUpdate = message.status && message.content === undefined;
+
+            const updatedContact = isStatusOnlyUpdate
+                ? { ...existing, last_message_status: message.status }
+                : {
+                      ...existing,
+                      last_message: message.content || existing.last_message,
+                      last_message_time: message.created_at || new Date().toISOString(),
+                      last_message_direction: message.direction || existing.last_message_direction,
+                      last_message_status: message.status || existing.last_message_status,
+                      last_interaction_at: message.created_at || new Date().toISOString(),
+                  };
+
+            const nextContacts = [...prev];
+            nextContacts.splice(index, 1);
+            return [updatedContact, ...nextContacts];
+        });
+
+        void fetchContacts(searchQuery);
+    }, [activeContact, fetchContacts, searchQuery]);
+
     return (
         <div className="h-[calc(100vh-3.5rem)] -m-4 sm:-m-6 lg:-m-8 flex overflow-hidden bg-white">
             <ContactList
@@ -95,7 +134,7 @@ function WhatsAppPageEnabled() {
                 onSearchChange={setSearchQuery}
             />
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                <ChatArea contact={activeContact} />
+                <ChatArea contact={activeContact} onContactUpdate={handleContactMessageUpdate} />
             </div>
             <AddCustomerModal
                 isOpen={isAddModalOpen}

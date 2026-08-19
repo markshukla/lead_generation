@@ -84,6 +84,7 @@ def broadcast_message_status(msg: WhatsAppMessage) -> None:
             "type": "message_status_update",
             "message": {
                 "id": msg.id,
+                "contact": msg.contact_id,
                 "message_id": msg.message_id,
                 "status": msg.status,
                 "error_reason": msg.error_reason,
@@ -271,6 +272,14 @@ def chat_message_payload(msg: WhatsAppMessage, **extra_fields) -> dict[str, Any]
         "status": msg.status,
         "created_at": msg.created_at.isoformat() if msg.created_at else None,
     }
+    if getattr(msg, 'reply_to_id', None) and msg.reply_to:
+        sender_name = "You" if msg.reply_to.direction == 'outbound' else msg.reply_to.contact.name
+        payload["quoted_message"] = {
+            "id": msg.reply_to.id,
+            "content": msg.reply_to.content or msg.reply_to.attachment_name or "Media",
+            "sender_name": sender_name,
+            "direction": msg.reply_to.direction,
+        }
     payload.update(extra_fields)
     return payload
 

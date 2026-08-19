@@ -108,6 +108,9 @@ def send_whatsapp_text(self, message_id, text_content):
             "type": "text",
             "text": {"body": text_content},
         }
+        if msg.reply_to and msg.reply_to.message_id and not msg.reply_to.message_id.startswith("temp_"):
+            payload["context"] = {"message_id": msg.reply_to.message_id}
+
         _send_meta_payload(msg, phone_number_id, access_token, payload)
     except Exception as exc:
         logger.error("Error sending WhatsApp text: %s", exc)
@@ -151,6 +154,8 @@ def send_whatsapp_media(self, message_id):
         if msg.content and not msg.content.startswith(f"Sent {msg.message_type}:"):
             media_object["caption"] = msg.content
         payload[msg.message_type] = media_object
+        if msg.reply_to and msg.reply_to.message_id and not msg.reply_to.message_id.startswith("temp_"):
+            payload["context"] = {"message_id": msg.reply_to.message_id}
 
         _send_meta_payload(msg, phone_number_id, access_token, payload)
     except Exception as exc:
@@ -217,6 +222,12 @@ def process_incoming_message(value, message_data):
     msg_type = message_data.get("type", "text")
     content, media_id, mime_type = _parse_incoming_message_content(message_data)
 
+    context_data = message_data.get("context", {})
+    context_msg_id = context_data.get("id")
+    reply_to_msg = None
+    if context_msg_id:
+        reply_to_msg = WhatsAppMessage.objects.filter(message_id=context_msg_id).first()
+
     with transaction.atomic():
         clean_phone = "".join(filter(str.isdigit, str(phone_number)))
         contact, _ = WhatsAppContact.objects.get_or_create(
@@ -228,16 +239,24 @@ def process_incoming_message(value, message_data):
         contact.unread += 1
         contact.save()
 
+        defaults = {
+            "contact": contact,
+            "direction": "inbound",
+            "message_type": msg_type,
+            "content": content,
+            "status": "received",
+        }
+        if reply_to_msg:
+            defaults["reply_to"] = reply_to_msg
+
         msg, created = WhatsAppMessage.objects.get_or_create(
             message_id=message_id,
-            defaults={
-                "contact": contact,
-                "direction": "inbound",
-                "message_type": msg_type,
-                "content": content,
-                "status": "received",
-            },
+            defaults=defaults,
         )
+
+        if not created and reply_to_msg and not msg.reply_to:
+            msg.reply_to = reply_to_msg
+            msg.save(update_fields=["reply_to"])
 
         if created and msg_type in ["image", "document", "video", "audio", "sticker"] and media_id:
             download_whatsapp_media.delay(msg.id, media_id, mime_type)
