@@ -1,5 +1,10 @@
 from django.db import models
 from core.models import BaseModel # Assuming BaseModel provides created_at/updated_at
+from core.storage_paths import build_dated_storage_path
+
+
+def whatsapp_media_upload_path(instance, filename: str) -> str:
+    return build_dated_storage_path("whatsapp_media", filename)
 
 class WhatsAppContact(BaseModel):
     phone_number = models.CharField(max_length=20, unique=True, db_index=True)
@@ -52,7 +57,7 @@ class WhatsAppMessage(BaseModel):
     direction = models.CharField(max_length=20, choices=DIRECTION_CHOICES)
     message_type = models.CharField(max_length=20, choices=TYPE_CHOICES, default='text')
     content = models.TextField(blank=True, default="")
-    attachment = models.FileField(upload_to='whatsapp_media/', blank=True, null=True)
+    attachment = models.FileField(upload_to=whatsapp_media_upload_path, blank=True, null=True)
     attachment_name = models.CharField(max_length=255, blank=True, default="")
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='received')
     error_reason = models.TextField(blank=True, default="")

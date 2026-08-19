@@ -5,8 +5,8 @@ Lightweight detection of S3 / file-storage configuration failures.
 from __future__ import annotations
 
 STORAGE_CONFIGURATION_DEFAULT_MESSAGE = (
-    "Resume upload failed because file storage is unavailable. "
-    "Check your S3 configuration or disable S3 for local development."
+    "File upload failed because file storage is unavailable. "
+    "Check your storage configuration."
 )
 
 # AWS ClientError codes that indicate misconfiguration or bad credentials.
@@ -47,7 +47,20 @@ def _client_error_code(exc: BaseException) -> str | None:
     return None
 
 
+def _supabase_status_code(exc: BaseException) -> int | None:
+    for attr in ("status_code", "status", "code"):
+        value = getattr(exc, attr, None)
+        if isinstance(value, int):
+            return value
+        if isinstance(value, str) and value.isdigit():
+            return int(value)
+    return None
+
+
 def _matches_storage_configuration(exc: BaseException) -> bool:
+    if isinstance(exc, StorageConfigurationError):
+        return True
+
     code = _client_error_code(exc)
     if code and code in _CLIENT_ERROR_CONFIGURATION_CODES:
         return True
@@ -72,6 +85,23 @@ def _matches_storage_configuration(exc: BaseException) -> bool:
 
     if isinstance(exc, ClientError):
         return code in _CLIENT_ERROR_CONFIGURATION_CODES if code else False
+
+    status_code = _supabase_status_code(exc)
+    if status_code in {401, 403}:
+        return True
+    if status_code in {400, 404}:
+        message = str(exc).lower()
+        if "bucket" in message or "supabase" in message or "storage" in message:
+            return True
+
+    if isinstance(exc, ValueError):
+        message = str(exc).lower()
+        if "missing s3 configuration" in message or "missing supabase configuration" in message:
+            return True
+
+    message = str(exc).lower()
+    if "invalid api key" in message or "invalid jwt" in message or "supabase credentials" in message:
+        return True
 
     # django-storages / boto3 may wrap errors in generic Exception with __cause__
     return False

@@ -239,7 +239,7 @@ class OutlookAttachmentEnrichmentTests(TestCase):
         self.assertTrue(parsed["_graph_has_attachments"])
         self.assertEqual(parsed["attachments"], [])
 
-    def test_sync_attachments_persists_metadata_and_s3_url(self):
+    def test_sync_attachments_persists_metadata_and_storage_key(self):
         from unittest.mock import MagicMock, patch
 
         mock_upload = patch(
@@ -270,7 +270,10 @@ class OutlookAttachmentEnrichmentTests(TestCase):
         self.email_log.refresh_from_db()
         self.assertEqual(len(self.email_log.attachments), 1)
         self.assertEqual(self.email_log.attachments[0]["id"], "att-pdf")
-        self.assertTrue(self.email_log.attachments[0]["stored_path"].startswith("https://"))
+        self.assertEqual(
+            self.email_log.attachments[0]["stored_path"],
+            "attachments/2026/06/18/abc_invoice.pdf",
+        )
 
     def test_enrich_after_bulk_only_for_has_attachments_flag(self):
         from unittest.mock import MagicMock, patch

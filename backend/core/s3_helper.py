@@ -1,31 +1,50 @@
-"""
-AWS S3 Helper Module
-Handles all S3 upload operations with retry logic and proper error handling.
-"""
-import boto3
-import os
-import uuid
+"""Shared storage helpers with S3 compatibility preserved."""
+
+from __future__ import annotations
+
 import logging
 import mimetypes
+import os
 from datetime import UTC, datetime
 from typing import Optional
 from urllib.parse import urlparse, unquote
-from django.conf import settings
-from django.utils import timezone
+
+import boto3
 from botocore.exceptions import ClientError
+from django.conf import settings
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
+from django.utils import timezone
 
 from core.storage_errors import StorageConfigurationError, is_storage_configuration_error
+from core.storage_paths import build_dated_storage_path
 
 logger = logging.getLogger(__name__)
 
-# Load allowed types safely
 ALLOWED_ATTACHMENT_TYPES = getattr(
-    settings, 
-    "ALLOWED_ATTACHMENT_TYPES", 
-    {".pdf", ".csv", ".xlsx", ".xls"}
+    settings,
+    "ALLOWED_ATTACHMENT_TYPES",
+    {".pdf", ".csv", ".xlsx", ".xls"},
 )
 
 _s3_config_validated = False
+
+
+def _storage_backend() -> str:
+    backend = str(getattr(settings, "STORAGE_BACKEND", "") or "").strip().lower()
+    if backend:
+        return backend
+    return "s3" if getattr(settings, "USE_S3", False) else "local"
+
+
+def _get_supabase_helper():
+    from core import supabase_helper
+
+    return supabase_helper
+
+
+def _build_attachment_relative_path(original_filename: str, folder_prefix: str = "attachments") -> str:
+    return build_dated_storage_path(folder_prefix, original_filename)
 
 
 def validate_s3_config() -> None:
@@ -41,16 +60,17 @@ def validate_s3_config() -> None:
 
 def _ensure_s3_config_validated() -> None:
     global _s3_config_validated
-    if _s3_config_validated or not getattr(settings, "USE_S3", False):
+    if _s3_config_validated or _storage_backend() != "s3":
         return
-    validate_s3_config()
+    try:
+        validate_s3_config()
+    except ValueError as exc:
+        raise StorageConfigurationError() from exc
     _s3_config_validated = True
 
 
 def get_s3_client():
-    """
-    Returns configured S3 client.
-    """
+    """Return a configured boto3 S3 client."""
     _ensure_s3_config_validated()
 
     if getattr(settings, "AWS_ACCESS_KEY_ID", None):
@@ -58,47 +78,51 @@ def get_s3_client():
             "s3",
             aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
             aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
-            region_name=settings.AWS_S3_REGION_NAME
+            region_name=settings.AWS_S3_REGION_NAME,
         )
-  
+
     return boto3.client("s3", region_name=settings.AWS_S3_REGION_NAME)
 
 
 def extract_s3_key(file_or_path) -> Optional[str]:
-    """
-    Normalize a Django FieldFile / S3 URL / plain key into an S3 object key.
-    """
+    """Normalize FieldFile / legacy S3 URL / Supabase URL / path into a storage key."""
     if not file_or_path:
         return None
 
     if hasattr(file_or_path, "name") and getattr(file_or_path, "name", None):
-        return str(file_or_path.name)
+        raw_name = str(file_or_path.name)
+        return _get_supabase_helper().strip_public_media_prefix(raw_name)
 
     raw = str(file_or_path).strip()
     if not raw:
         return None
 
-    if raw.startswith("http://") or raw.startswith("https://"):
+    if raw.startswith("/media/"):
+        return raw[len("/media/") :]
+
+    if raw.startswith(("http://", "https://")) and "supabase" in raw and "/storage/v1/object/" in raw:
+        return _get_supabase_helper().extract_storage_key(raw)
+
+    if raw.startswith(("http://", "https://")):
         parsed = urlparse(raw)
         path = unquote(parsed.path.lstrip("/"))
-        media_prefix = getattr(settings, "PUBLIC_MEDIA_LOCATION", "media").strip("/")
+        media_prefix = str(getattr(settings, "PUBLIC_MEDIA_LOCATION", "media") or "").strip("/")
         if media_prefix and path.startswith(f"{media_prefix}/"):
             return path[len(media_prefix) + 1 :]
         return path
 
-    return raw.lstrip("/")
+    return _get_supabase_helper().strip_public_media_prefix(raw)
 
 
 def inferred_response_content_type(file_or_path) -> Optional[str]:
     """
-    Best-effort MIME for S3 presigned GET overrides.
-
-    Fixes legacy objects stored as application/octet-stream by forcing a viewer hint
-    from the filename (e.g. .pdf → application/pdf).
+    Best-effort MIME for private URL generation and preview responses.
     """
     name = None
     if hasattr(file_or_path, "name") and getattr(file_or_path, "name", None):
         name = str(file_or_path.name)
+    elif file_or_path:
+        name = str(file_or_path)
     if not name:
         return None
     guessed, _ = mimetypes.guess_type(name)
@@ -116,19 +140,18 @@ def inferred_response_content_type(file_or_path) -> Optional[str]:
     return guessed
 
 
-
 def build_private_file_url(file_or_path, request=None, expires_in: int = 3600) -> Optional[str]:
     """
     Return a URL suitable for client preview/download.
-
-    - On S3: generate a presigned GET URL for private objects.
-    - On local storage: return the file URL (absolute if request is available).
     """
     if not file_or_path:
         return None
 
-    if getattr(settings, "USE_S3", False):
-        _ensure_s3_config_validated()
+    backend = _storage_backend()
+    if backend == "supabase":
+        return _get_supabase_helper().generate_signed_private_url(file_or_path, expires_in=expires_in)
+
+    if backend == "s3":
         key = extract_s3_key(file_or_path)
         if not key:
             return None
@@ -136,7 +159,6 @@ def build_private_file_url(file_or_path, request=None, expires_in: int = 3600) -
             params = {
                 "Bucket": settings.AWS_STORAGE_BUCKET_NAME,
                 "Key": key,
-                # Prefer inline display in browsers (iframe / new tab) over forced download.
                 "ResponseContentDisposition": "inline",
             }
             ctype = inferred_response_content_type(file_or_path)
@@ -157,7 +179,11 @@ def build_private_file_url(file_or_path, request=None, expires_in: int = 3600) -
                 return None
 
     try:
-        url = file_or_path.url if hasattr(file_or_path, "url") else str(file_or_path)
+        if hasattr(file_or_path, "url"):
+            url = file_or_path.url
+        else:
+            raw = extract_s3_key(file_or_path)
+            url = default_storage.url(raw) if raw else None
     except Exception:
         return None
 
@@ -165,33 +191,48 @@ def build_private_file_url(file_or_path, request=None, expires_in: int = 3600) -
         return request.build_absolute_uri(url)
     return url
 
+
+def _upload_attachment_local(file_bytes: bytes, original_filename: str, folder_prefix: str = "attachments") -> Optional[str]:
+    relative_path = _build_attachment_relative_path(original_filename, folder_prefix=folder_prefix)
+    try:
+        saved_name = default_storage.save(relative_path, ContentFile(file_bytes))
+    except Exception as exc:
+        if is_storage_configuration_error(exc):
+            raise StorageConfigurationError() from exc
+        logger.exception("Local storage upload failed for %s: %s", original_filename, exc)
+        return None
+    return saved_name
+
+
 def upload_attachment_to_s3(
     file_bytes: bytes,
     original_filename: str,
-    max_retries: int = 3
+    max_retries: int = 3,
 ) -> Optional[str]:
     """
-    Upload file bytes to S3 with organized folder structure.
+    Upload file bytes using the configured storage backend.
+
+    The function name is preserved for backwards compatibility with existing
+    imports, but it now routes to S3, Supabase, or local storage.
     """
     if not file_bytes:
         logger.warning("Empty file bytes provided, skipping upload")
         return None
 
-    _ensure_s3_config_validated()
+    backend = _storage_backend()
+    if backend == "supabase":
+        return _get_supabase_helper().upload_attachment_to_supabase(
+            file_bytes,
+            original_filename,
+            max_retries=max_retries,
+        )
+    if backend == "local":
+        return _upload_attachment_local(file_bytes, original_filename)
+
     s3_client = get_s3_client()
     bucket_name = settings.AWS_STORAGE_BUCKET_NAME
-
-    
-    now = timezone.now()
-    unique_id = str(uuid.uuid4())[:8]
     filename = os.path.basename(original_filename)
-    
-    s3_key = (
-        f"attachments/{now.year}/"
-        f"{now.month:02d}/"
-        f"{now.day:02d}/"
-        f"{unique_id}_{filename}"
-    )
+    s3_key = _build_attachment_relative_path(original_filename)
 
     for attempt in range(1, max_retries + 1):
         try:
@@ -207,27 +248,30 @@ def upload_attachment_to_s3(
                 Key=s3_key,
                 Body=file_bytes,
                 ContentType="application/octet-stream",
-                # ServerSideEncryption='AES256' # Optional if bucket has default encryption
             )
-            
+
             s3_url = f"https://{bucket_name}.s3.{settings.AWS_S3_REGION_NAME}.amazonaws.com/{s3_key}"
-            logger.info(f"✅ S3 upload success: {filename} -> {s3_key}")
+            logger.info("S3 upload success: %s -> %s", filename, s3_key)
             return s3_url
-            
-        except ClientError as e:
-            error_code = e.response.get('Error', {}).get('Code', 'Unknown')
-            if attempt < max_retries and error_code in ['RequestTimeout', '503']:
-                logger.warning(f"S3 retry {attempt}/{max_retries}: {error_code}")
+
+        except ClientError as exc:
+            error_code = exc.response.get("Error", {}).get("Code", "Unknown")
+            if attempt < max_retries and error_code in ["RequestTimeout", "503"]:
+                logger.warning("S3 retry %s/%s: %s", attempt, max_retries, error_code)
                 continue
-            else:
-                logger.error(f"❌ S3 upload failed for {filename}: {e}")
-                return None
-        except Exception as e:
-            logger.exception(f"❌ Unexpected S3 error for {filename}: {e}")
+            if is_storage_configuration_error(exc):
+                raise StorageConfigurationError() from exc
+            logger.error("S3 upload failed for %s: %s", filename, exc)
+            return None
+        except Exception as exc:
+            logger.exception("Unexpected S3 error for %s: %s", filename, exc)
             return None
 
-def mark_attachment_uploaded(email_log, attachment_id: str, s3_url: str) -> bool:
-    """Update attachment entry in EmailLog"""
+    return None
+
+
+def mark_attachment_uploaded(email_log, attachment_id: str, storage_path: str) -> bool:
+    """Update attachment metadata in EmailLog with a stored path/key."""
     if not email_log.attachments:
         return False
 
@@ -236,7 +280,7 @@ def mark_attachment_uploaded(email_log, attachment_id: str, s3_url: str) -> bool
 
     for att in attachments:
         if att.get("id") == attachment_id:
-            att["stored_path"] = s3_url
+            att["stored_path"] = storage_path
             att["uploaded_at"] = datetime.now(UTC).replace(tzinfo=None).isoformat()
             updated = True
             break
@@ -244,7 +288,7 @@ def mark_attachment_uploaded(email_log, attachment_id: str, s3_url: str) -> bool
     if updated:
         email_log.attachments = attachments
         email_log.save(update_fields=["attachments"])
-        logger.info(f"✅ Updated metadata for EmailLog {email_log.id}")
+        logger.info("Updated metadata for EmailLog %s", email_log.id)
         return True
-    
+
     return False

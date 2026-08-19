@@ -269,9 +269,19 @@ STATICFILES_DIRS = [
 MEDIA_URL = "/media/"
 MEDIA_ROOT = env.str("MEDIA_ROOT", default=os.path.join(BASE_DIR, "media"))
 
-USE_S3 = env.bool("USE_S3", default=False)
+PUBLIC_MEDIA_LOCATION = env.str("PUBLIC_MEDIA_LOCATION", default="media")
+SUPABASE_URL = env.str("SUPABASE_URL", default="")
+SUPABASE_SERVICE_ROLE_KEY = env.str("SUPABASE_SERVICE_ROLE_KEY", default="")
+SUPABASE_STORAGE_BUCKET = env.str("SUPABASE_STORAGE_BUCKET", default="")
 
-if USE_S3:
+_env_use_s3 = env.bool("USE_S3", default=False)
+STORAGE_BACKEND = env.str("STORAGE_BACKEND", default="").strip().lower()
+if STORAGE_BACKEND not in {"local", "s3", "supabase"}:
+    STORAGE_BACKEND = "s3" if _env_use_s3 else "local"
+
+USE_S3 = STORAGE_BACKEND == "s3"
+
+if STORAGE_BACKEND == "s3":
     AWS_ACCESS_KEY_ID = env.str("AWS_ACCESS_KEY_ID")
     AWS_SECRET_ACCESS_KEY = env.str("AWS_SECRET_ACCESS_KEY")
     AWS_S3_REGION_NAME = env.str("AWS_S3_REGION_NAME")
@@ -280,12 +290,15 @@ if USE_S3:
     AWS_S3_OBJECT_PARAMETERS = {
         "CacheControl": "max-age=86400",
     }
-    PUBLIC_MEDIA_LOCATION = "media"
     MEDIA_URL = f"https://{AWS_S3_CUSTOM_DOMAIN}/{PUBLIC_MEDIA_LOCATION}/"
     DEFAULT_FILE_STORAGE = "storages.backends.s3boto3.S3Boto3Storage"
+elif STORAGE_BACKEND == "supabase":
+    DEFAULT_FILE_STORAGE = "core.storage.supabase_storage.SupabaseStorage"
+    MEDIA_URL = "/media/"
 else:
     MEDIA_ROOT = env.str("MEDIA_ROOT", default=os.path.join(BASE_DIR, "media").replace("\\", "/"))
     MEDIA_URL = "/media/"
+    DEFAULT_FILE_STORAGE = "django.core.files.storage.FileSystemStorage"
 
 # ------------------------------------------------------------------------------
 # GeoIP / GeoLite2

@@ -10,7 +10,12 @@ from typing import Callable, Iterable
 
 from apps.email_sync.constants import LINKEDIN_ATTACHMENT_EXTENSIONS
 from apps.email_sync.models import LinkedInRawData
-from core.s3_helper import ALLOWED_ATTACHMENT_TYPES, mark_attachment_uploaded, upload_attachment_to_s3
+from core.s3_helper import (
+    ALLOWED_ATTACHMENT_TYPES,
+    extract_s3_key,
+    mark_attachment_uploaded,
+    upload_attachment_to_s3,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +39,7 @@ class AttachmentParserService:
         *,
         provider_label: str,
     ) -> None:
-        """Upload allowed attachments via s3_helper, then parse LinkedIn exports."""
+        """Upload allowed attachments via the shared storage helper, then parse LinkedIn exports."""
         ext = _normalize_extension(name)
         logger.info(
             "[%s] Processing attachment email_log_id=%s att_id=%s name=%s ext=%s bytes=%s",
@@ -56,20 +61,21 @@ class AttachmentParserService:
             return
 
         logger.info(
-            "[%s] S3 upload started email_log_id=%s att_id=%s name=%s",
+            "[%s] Attachment upload started email_log_id=%s att_id=%s name=%s",
             provider_label,
             email_log.pk,
             att_id,
             name,
         )
-        s3_url = upload_attachment_to_s3(file_bytes, name)
-        if s3_url:
+        uploaded_path = upload_attachment_to_s3(file_bytes, name)
+        stored_path = extract_s3_key(uploaded_path) if uploaded_path else None
+        if stored_path:
             logger.info(
-                "[%s] S3 upload completed email_log_id=%s att_id=%s url=%s",
+                "[%s] Attachment upload completed email_log_id=%s att_id=%s path=%s",
                 provider_label,
                 email_log.pk,
                 att_id,
-                s3_url,
+                stored_path,
             )
             logger.info(
                 "[%s] Database attachment update started email_log_id=%s att_id=%s",
@@ -77,7 +83,7 @@ class AttachmentParserService:
                 email_log.pk,
                 att_id,
             )
-            saved = mark_attachment_uploaded(email_log, att_id, s3_url)
+            saved = mark_attachment_uploaded(email_log, att_id, stored_path)
             if saved:
                 logger.info(
                     "[%s] Database attachment update completed email_log_id=%s att_id=%s",
@@ -94,7 +100,7 @@ class AttachmentParserService:
                 )
         else:
             logger.error(
-                "[%s] S3 upload failed email_log_id=%s att_id=%s name=%s",
+                "[%s] Attachment upload failed email_log_id=%s att_id=%s name=%s",
                 provider_label,
                 email_log.pk,
                 att_id,

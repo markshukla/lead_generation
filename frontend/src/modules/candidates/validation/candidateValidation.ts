@@ -36,6 +36,48 @@ export function normalizePrimaryEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
+export const SECONDARY_EMAIL_MATCHES_PRIMARY_MESSAGE =
+  'This email is already the primary email.';
+
+export const SECONDARY_EMAIL_ALREADY_LISTED_MESSAGE = 'This email is already listed.';
+
+export function secondaryEmailMatchesPrimary(email: string, primaryEmail: string): boolean {
+  const normalized = normalizePrimaryEmail(email);
+  if (!normalized) return false;
+  return normalized === normalizePrimaryEmail(primaryEmail);
+}
+
+export function isDuplicateSecondaryEmail(
+  email: string,
+  existingSecondaries: string[] | undefined,
+): boolean {
+  const normalized = normalizePrimaryEmail(email);
+  if (!normalized) return false;
+  return (existingSecondaries ?? []).some(
+    (existing) => normalizePrimaryEmail(existing) === normalized,
+  );
+}
+
+/** Returns an error message when a secondary email candidate is invalid or conflicts. */
+export function validateSecondaryEmailCandidate(
+  email: string,
+  primaryEmail: string,
+  existingSecondaries: string[] | undefined,
+): string | undefined {
+  const trimmed = email.trim();
+  if (!trimmed) return undefined;
+  if (!isValidEmail(trimmed)) {
+    return 'Enter a valid email address (e.g. name@example.com).';
+  }
+  if (secondaryEmailMatchesPrimary(trimmed, primaryEmail)) {
+    return SECONDARY_EMAIL_MATCHES_PRIMARY_MESSAGE;
+  }
+  if (isDuplicateSecondaryEmail(trimmed, existingSecondaries)) {
+    return SECONDARY_EMAIL_ALREADY_LISTED_MESSAGE;
+  }
+  return undefined;
+}
+
 export function isValidPhoneIfPresent(value: string): boolean {
   const t = value.trim();
   if (!t) return true;
@@ -94,8 +136,15 @@ export function validateCandidateForm(
 
   const pending = pendingSecondaryEmail.trim();
   if (pending) {
-    if (!isValidEmail(pending)) {
-      errs.secondary_email_input = 'Enter a valid email, add it, or clear the field.';
+    const pendingError = validateSecondaryEmailCandidate(
+      pending,
+      form.primary_email,
+      form.secondary_emails,
+    );
+    if (pendingError) {
+      errs.secondary_email_input = !isValidEmail(pending)
+        ? 'Enter a valid email, add it, or clear the field.'
+        : pendingError;
     } else {
       errs.secondary_email_input =
         'Add this email with the Add button, or clear the field before saving.';
@@ -107,6 +156,15 @@ export function validateCandidateForm(
       errs.secondary_emails = 'One or more secondary emails are invalid. Remove or fix them.';
       break;
     }
+  }
+
+  if (
+    !errs.secondary_emails &&
+    primary &&
+    isValidEmail(primary) &&
+    (form.secondary_emails ?? []).some((em) => secondaryEmailMatchesPrimary(em, form.primary_email))
+  ) {
+    errs.secondary_emails = SECONDARY_EMAIL_MATCHES_PRIMARY_MESSAGE;
   }
 
   const urlFields: { key: keyof CreateCandidatePayload; label: string }[] = [

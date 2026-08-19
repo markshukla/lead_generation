@@ -12,12 +12,9 @@ from .base import *  # noqa
 # ------------------------------------------------------------------------------
 DEBUG = True
 
-# Local development should default to filesystem media storage even when a shared
-# .env file contains production/staging S3 credentials. Opt into S3 explicitly
-# for dev sessions via DEV_USE_S3=True when needed.
-USE_S3 = env.bool("USE_S3", default=False)
-
-if not USE_S3:
+# Local development should default to filesystem media storage unless an explicit
+# STORAGE_BACKEND is configured for S3 or Supabase.
+if STORAGE_BACKEND == "local":
     DEFAULT_FILE_STORAGE = "django.core.files.storage.FileSystemStorage"
     MEDIA_ROOT = env.str(
         "MEDIA_ROOT",

@@ -20,6 +20,7 @@ from rest_framework import viewsets
 from rest_framework.response import Response
 
 from apps.companies.permissions import HasCompanyPermission
+from core.storage_paths import build_dated_storage_path
 
 
 # ---------------------------------------------------------------------------
@@ -170,8 +171,11 @@ class CustomFileField(models.FileField):
         timestamp  = timezone.now().strftime("%Y%m%d_%H%M%S")
         uid        = str(uuid.uuid4())[:8]
         folder     = self.upload_to if self.upload_to else f"{instance.__class__.__name__.lower()}_files"
+        if callable(folder):
+            folder = folder(instance, filename)
+        folder     = str(folder).rstrip("/")
         new_name   = f"{base}_{timestamp}_{uid}{ext}"
-        return os.path.join(folder, new_name)
+        return build_dated_storage_path(folder, new_name)
 
     def get_prep_value(self, value):
         if value is None:
