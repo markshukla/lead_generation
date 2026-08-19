@@ -16,6 +16,7 @@ from rest_framework.response import Response
 
 from .meta_helpers import (
     broadcast_chat_message,
+    build_attachment_preview_url,
     build_template_header_component,
     build_template_preview_content,
     parse_json_form_field,
@@ -86,7 +87,7 @@ def _serialize_outbound_message(msg):
         "content": msg.content,
         "status": msg.status,
         "created_at": msg.created_at.isoformat() if msg.created_at else None,
-        "attachment_url": msg.attachment.url if msg.attachment else None,
+        "attachment_url": build_attachment_preview_url(msg.attachment),
         "attachment_name": msg.attachment_name,
     }
 
@@ -204,7 +205,7 @@ class WhatsAppContactViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, vie
         broadcast_chat_message(
             contact.id,
             msg,
-            attachment_url=msg.attachment.url if msg.attachment else None,
+            attachment_url=build_attachment_preview_url(msg.attachment),
             attachment_name=msg.attachment_name,
         )
 
@@ -299,7 +300,7 @@ class WhatsAppContactViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, vie
         broadcast_chat_message(
             contact.id,
             msg,
-            attachment_url=msg.attachment.url if msg.attachment else None,
+            attachment_url=build_attachment_preview_url(msg.attachment),
             attachment_name=msg.attachment_name,
         )
 

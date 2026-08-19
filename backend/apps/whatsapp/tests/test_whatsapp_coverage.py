@@ -186,6 +186,49 @@ class WhatsAppSerializerCoverageTests(TestCase):
         )
         self.assertIsNone(WhatsAppMessageSerializer(msg).data["attachment_url"])
 
+    @override_settings(STORAGE_BACKEND="supabase")
+    def test_message_serializer_attachment_url_uses_private_storage_url(self):
+        from unittest.mock import patch
+
+        contact = WhatsAppContact.objects.create(phone_number="919555555556", name="Attach Signed")
+        msg = WhatsAppMessage.objects.create(
+            contact=contact,
+            message_id="att-signed",
+            direction="outbound",
+            message_type="document",
+            status="sent",
+            attachment_name="report.docx",
+        )
+        msg.attachment.name = "whatsapp_media/2026/08/19/517d1354_report.docx"
+        msg.save(update_fields=["attachment"])
+
+        with patch(
+            "core.s3_helper.build_private_file_url",
+            return_value="https://example.supabase.co/storage/v1/object/sign/lead-gen/whatsapp_media/report.docx?token=abc",
+        ) as mock_build_url:
+            url = WhatsAppMessageSerializer(msg).data["attachment_url"]
+
+        self.assertEqual(
+            url,
+            "https://example.supabase.co/storage/v1/object/sign/lead-gen/whatsapp_media/report.docx?token=abc",
+        )
+        mock_build_url.assert_called_once()
+
+    def test_build_attachment_preview_url_delegates_to_storage_helper(self):
+        from unittest.mock import MagicMock, patch
+
+        from apps.whatsapp.meta_helpers import build_attachment_preview_url
+
+        attachment = MagicMock()
+        with patch(
+            "core.s3_helper.build_private_file_url",
+            return_value="https://signed.example/file.pdf",
+        ) as mock_build_url:
+            url = build_attachment_preview_url(attachment, request=None)
+
+        self.assertEqual(url, "https://signed.example/file.pdf")
+        mock_build_url.assert_called_once_with(attachment, request=None)
+
     def test_template_serializer_invalid_button_phone(self):
         serializer = WhatsAppTemplateSerializer(
             data={

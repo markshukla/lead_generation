@@ -803,6 +803,46 @@ fi
 "
 
 # =========================================
+# 7b. Daphne (WebSockets / ASGI)
+# =========================================
+DAPHNE_SERVICE_NAME="${DAPHNE_SERVICE_NAME:-lead_generation-daphne}"
+DAPHNE_PORT="${DAPHNE_PORT:-8001}"
+DAPHNE_BIND="${DAPHNE_BIND:-127.0.0.1:$DAPHNE_PORT}"
+
+log "🔌 Daphne ASGI setup (WebSockets on $DAPHNE_BIND)"
+
+$SSH "sudo tee /etc/systemd/system/$DAPHNE_SERVICE_NAME.service >/dev/null <<EOF
+[Unit]
+Description=Daphne ASGI server for Lead Generation WebSockets
+After=network.target redis-server.service
+Requires=redis-server.service
+
+[Service]
+Type=simple
+User=$EC2_USER
+WorkingDirectory=$REMOTE_BACKEND_DIR
+Environment=DJANGO_SETTINGS_MODULE=$DJANGO_SETTINGS_MODULE
+Environment=DJANGO_ENV_FILE=$REMOTE_ENV_FILE
+EnvironmentFile=$REMOTE_ENV_FILE
+ExecStart=$REMOTE_BACKEND_DIR/.venv/bin/daphne -b 127.0.0.1 -p $DAPHNE_PORT --proxy-headers config.settings.asgi:application
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+sudo systemctl daemon-reload
+
+if sudo systemctl is-active --quiet $DAPHNE_SERVICE_NAME; then
+    sudo systemctl restart $DAPHNE_SERVICE_NAME
+else
+    sudo systemctl enable $DAPHNE_SERVICE_NAME
+    sudo systemctl start $DAPHNE_SERVICE_NAME
+fi
+"
+
+# =========================================
 # 8️⃣ Nginx
 # =========================================
 log "🌐 Nginx setup"

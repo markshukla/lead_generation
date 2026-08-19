@@ -19,6 +19,15 @@ logger = logging.getLogger(__name__)
 META_SUCCESS_STATUSES = (200, 201)
 
 
+def build_attachment_preview_url(attachment, request=None):
+    """Return a client-facing preview/download URL via the shared storage helper."""
+    if not attachment:
+        return None
+    from core.s3_helper import build_private_file_url
+
+    return build_private_file_url(attachment, request=request)
+
+
 def contact_group_name(contact_id) -> str:
     return f"whatsapp_{contact_id}"
 

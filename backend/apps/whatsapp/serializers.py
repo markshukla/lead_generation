@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from .meta_helpers import build_attachment_preview_url
 from .models import WhatsAppContact, WhatsAppMessage, WhatsAppTemplate
 
 class WhatsAppMessageSerializer(serializers.ModelSerializer):
@@ -10,9 +11,7 @@ class WhatsAppMessageSerializer(serializers.ModelSerializer):
         fields = '__all__'
         
     def get_attachment_url(self, obj):
-        if obj.attachment:
-            return obj.attachment.url
-        return None
+        return build_attachment_preview_url(obj.attachment, request=self.context.get("request"))
 
     def get_quoted_message(self, obj):
         if obj.reply_to:

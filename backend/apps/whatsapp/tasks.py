@@ -20,6 +20,7 @@ from .meta_helpers import (
     begin_outbound_message,
     broadcast_chat_message,
     broadcast_message_status,
+    build_attachment_preview_url,
     build_template_header_component,
     build_template_preview_content,
     handle_send_max_retries,
@@ -347,7 +348,7 @@ def download_whatsapp_media(self, message_id, media_id, mime_type):
         broadcast_chat_message(
             msg.contact.id,
             msg,
-            attachment_url=msg.attachment.url if msg.attachment else None,
+            attachment_url=build_attachment_preview_url(msg.attachment),
             attachment_name=msg.attachment_name,
         )
     except Exception as exc:
