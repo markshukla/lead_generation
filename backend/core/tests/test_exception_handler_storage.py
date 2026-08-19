@@ -18,6 +18,12 @@ class StorageConfigurationExceptionHandlerTests(SimpleTestCase):
         self.assertEqual(response.data["error"]["code"], "S3_CONFIGURATION_ERROR")
         self.assertEqual(response.data["error"]["message"], STORAGE_CONFIGURATION_DEFAULT_MESSAGE)
 
+    def test_keeps_legacy_error_code_for_compatibility(self):
+        exc = StorageConfigurationError("Supabase credentials are invalid.")
+        response = custom_exception_handler(exc, context={})
+        assert response is not None
+        self.assertEqual(response.data["error"]["code"], "S3_CONFIGURATION_ERROR")
+
     def test_uses_custom_message(self):
         exc = StorageConfigurationError("Custom storage failure.")
         response = custom_exception_handler(exc, context={})

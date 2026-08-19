@@ -10,6 +10,8 @@ from ipaddress import ip_address as _ip_address
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 
+from core.storage_paths import build_dated_storage_path
+
 
 # -----------------------------
 # Recipients helpers
@@ -144,7 +146,7 @@ def process_attachments(attachments_data, message_id=None, pdf_only=False):
             ext_guess = mimetypes.guess_extension(mime) or ""
         filename = clean_filename(raw_name, ext_guess)
 
-        path = f"email_attachments/{message_id}/{filename}"
+        path = build_dated_storage_path("email_attachments", filename, middle_segment=message_id)
         try:
             saved_name = default_storage.save(path, ContentFile(file_bytes))
             stored_path = default_storage.url(saved_name) if hasattr(default_storage, "url") else saved_name
@@ -177,6 +179,8 @@ def has_attachments(attachments_list):
             local_path = stored_path
             if stored_path.startswith("/media/"):
                 local_path = stored_path.replace("/media/", "")
+            if default_storage.exists(local_path):
+                return True
             if os.path.exists(local_path):
                 return True
     return False

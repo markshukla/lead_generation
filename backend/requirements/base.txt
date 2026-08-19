@@ -70,6 +70,7 @@ boto3==1.42.34                     # AWS SDK
 botocore==1.42.34                  # Core AWS library
 s3transfer==0.16.0                 # S3 transfer manager
 django-storages==1.14.6            # Django S3 integration
+supabase==2.31.0                   # Supabase Storage SDK
 
 
 # =========================================================

@@ -4,9 +4,6 @@ JobDescription Model
 A Job Description linked to a Lead (client).
 """
 
-import os
-import uuid
-
 from django.conf import settings
 from django.contrib.postgres.fields import ArrayField
 from django.core.exceptions import ValidationError
@@ -14,13 +11,13 @@ from django.db import models
 
 from core import enums
 from core.models import BaseModel
+from core.storage_paths import build_dated_storage_path
 from apps.jobs.job_refer_link_validation import validate_job_refer_links_list
 
 
 def job_jd_upload_path(instance, filename: str) -> str:
-    """Store JD uploads under unique keys to avoid S3 overwrites by filename."""
-    basename = os.path.basename(filename or "job-description").replace("\\", "_")
-    return f"jd_descriptions/{uuid.uuid4().hex}_{basename}"
+    """Store JD uploads under dated keys to avoid overwrites by filename."""
+    return build_dated_storage_path("jd_descriptions", filename)
 
 
 class JobDescription(BaseModel):

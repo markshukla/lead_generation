@@ -1,15 +1,12 @@
-import os
-import uuid
-
 from django.conf import settings
 from django.db import models
 
 from core.models import BaseModel
+from core.storage_paths import build_dated_storage_path
 
 
 def bulk_email_custom_upload_path(instance, filename: str) -> str:
-    basename = os.path.basename((filename or "attachment").replace("\\", "/"))
-    return f"bulk_email/uploads/{uuid.uuid4().hex}_{basename}"
+    return build_dated_storage_path("bulk_email", filename)
 
 
 class BulkEmailCustomAttachment(BaseModel):

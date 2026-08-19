@@ -32,6 +32,9 @@ class StorageConfigurationErrorTests(SimpleTestCase):
 
 
 class IsStorageConfigurationErrorTests(SimpleTestCase):
+    def test_storage_configuration_error_instance_matches(self):
+        self.assertTrue(is_storage_configuration_error(StorageConfigurationError()))
+
     def test_invalid_access_key_id(self):
         self.assertTrue(is_storage_configuration_error(_client_error("InvalidAccessKeyId")))
 
@@ -49,6 +52,17 @@ class IsStorageConfigurationErrorTests(SimpleTestCase):
 
     def test_no_such_key_is_not_configuration(self):
         self.assertFalse(is_storage_configuration_error(_client_error("NoSuchKey")))
+
+    def test_missing_supabase_configuration_value_error_matches(self):
+        self.assertTrue(
+            is_storage_configuration_error(ValueError("Missing Supabase configuration: SUPABASE_URL"))
+        )
+
+    def test_supabase_auth_error_matches(self):
+        class SupabaseAuthError(Exception):
+            status_code = 401
+
+        self.assertTrue(is_storage_configuration_error(SupabaseAuthError("invalid jwt")))
 
     def test_not_found_is_not_configuration(self):
         self.assertFalse(is_storage_configuration_error(_client_error("404")))

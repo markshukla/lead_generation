@@ -13,11 +13,20 @@ from django.db import models
 from django.db.models import Q
 from phonenumber_field.modelfields import PhoneNumberField
 
-from core.models import BaseModel
 from apps.candidates.choices import BulkImportState, CandidateSource, CandidateStatus
+from core.models import BaseModel
+from core.storage_paths import build_dated_storage_path
 
 
 User = get_user_model()
+
+
+def candidate_resume_upload_path(instance, filename: str) -> str:
+    return build_dated_storage_path("resumes", filename)
+
+
+def candidate_offer_letter_upload_path(instance, filename: str) -> str:
+    return build_dated_storage_path("offer_letters", filename)
 
 
 class Candidate(BaseModel):
@@ -120,9 +129,9 @@ class Candidate(BaseModel):
     )
 
     # ----- Documents ------------------------------------------------------
-    resume       = models.FileField(upload_to="resumes/", blank=True, null=True, help_text="Candidate's CV/Resume document.")
+    resume       = models.FileField(upload_to=candidate_resume_upload_path, blank=True, null=True, help_text="Candidate's CV/Resume document.")
     resume_raw_text = models.TextField(blank=True, null=True, help_text="Raw extracted text from the resume for LLM scoring.")
-    offer_letter = models.FileField(upload_to="offer_letters/", blank=True, null=True, help_text="Drafted or signed offer letter.")
+    offer_letter = models.FileField(upload_to=candidate_offer_letter_upload_path, blank=True, null=True, help_text="Drafted or signed offer letter.")
 
     # ----- Relations ------------------------------------------------------
     user = models.ForeignKey(

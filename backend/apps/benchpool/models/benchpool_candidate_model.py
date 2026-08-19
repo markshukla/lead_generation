@@ -17,7 +17,10 @@ from django.db.models import Q
 from phonenumber_field.modelfields import PhoneNumberField
 
 from apps.benchpool.choices import BulkImportState, CandidateSource, CandidateStatus
-from apps.benchpool.constants import OFFER_LETTER_UPLOAD_TO, RESUME_UPLOAD_TO
+from apps.benchpool.constants import (
+    benchpool_offer_letter_upload_path,
+    benchpool_resume_upload_path,
+)
 from core.models import BaseModel
 
 User = get_user_model()
@@ -108,8 +111,8 @@ class BenchPoolCandidate(BaseModel):
     )
 
     # ----- Documents ------------------------------------------------------
-    resume = models.FileField(upload_to=RESUME_UPLOAD_TO, blank=True, null=True)
-    offer_letter = models.FileField(upload_to=OFFER_LETTER_UPLOAD_TO, blank=True, null=True)
+    resume = models.FileField(upload_to=benchpool_resume_upload_path, blank=True, null=True)
+    offer_letter = models.FileField(upload_to=benchpool_offer_letter_upload_path, blank=True, null=True)
 
     # ----- Relations ------------------------------------------------------
     user = models.ForeignKey(

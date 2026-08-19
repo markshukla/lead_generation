@@ -1,0 +1,214 @@
+from unittest import mock
+
+from django.test import SimpleTestCase, override_settings
+
+from core import s3_helper, supabase_helper
+from core.storage_errors import StorageConfigurationError
+
+
+class _SupabaseAuthError(Exception):
+    status_code = 401
+
+
+@override_settings(
+    STORAGE_BACKEND="supabase",
+    SUPABASE_URL="https://project.supabase.co",
+    SUPABASE_SERVICE_ROLE_KEY="service-role-key",
+    SUPABASE_STORAGE_BUCKET="test-bucket",
+    PUBLIC_MEDIA_LOCATION="",
+)
+class SupabaseHelperTests(SimpleTestCase):
+    def setUp(self):
+        supabase_helper._supabase_config_validated = False
+        supabase_helper._client_cache = None
+
+    def _build_client_and_bucket(self):
+        bucket = mock.Mock()
+        client = mock.Mock()
+        client.storage.from_.return_value = bucket
+        return client, bucket
+
+    @mock.patch("core.supabase_helper.create_client")
+    def test_upload_bytes_uses_bucket_root_object_key(self, mock_create_client):
+        client, bucket = self._build_client_and_bucket()
+        mock_create_client.return_value = client
+
+        saved_name = supabase_helper.upload_bytes(
+            b"%PDF-1.4",
+            "resumes/test.pdf",
+            content_type="application/pdf",
+        )
+
+        self.assertEqual(saved_name, "resumes/test.pdf")
+        bucket.upload.assert_called_once_with(
+            "resumes/test.pdf",
+            b"%PDF-1.4",
+            file_options={"content-type": "application/pdf", "upsert": "true"},
+        )
+
+    @mock.patch("core.supabase_helper.create_client")
+    def test_delete_file_uses_bucket_root_object_key(self, mock_create_client):
+        client, bucket = self._build_client_and_bucket()
+        mock_create_client.return_value = client
+
+        deleted = supabase_helper.delete_file("resumes/delete-me.pdf")
+
+        self.assertTrue(deleted)
+        bucket.remove.assert_called_once_with(["resumes/delete-me.pdf"])
+
+    @mock.patch("core.supabase_helper.create_client")
+    def test_exists_checks_storage_list_result(self, mock_create_client):
+        client, bucket = self._build_client_and_bucket()
+        bucket.list.return_value = [{"name": "test.pdf"}]
+        mock_create_client.return_value = client
+
+        self.assertTrue(supabase_helper.storage_file_exists("resumes/test.pdf"))
+        bucket.list.assert_called_once_with("resumes", {"search": "test.pdf"})
+
+    @mock.patch("core.supabase_helper.create_client")
+    def test_download_file_returns_bytes(self, mock_create_client):
+        client, bucket = self._build_client_and_bucket()
+        bucket.download.return_value = b"hello"
+        mock_create_client.return_value = client
+
+        data = supabase_helper.download_file("resumes/test.pdf")
+
+        self.assertEqual(data, b"hello")
+        bucket.download.assert_called_once_with("resumes/test.pdf")
+
+    @mock.patch("core.supabase_helper.create_client")
+    def test_generate_signed_private_url_expands_relative_signed_path(self, mock_create_client):
+        client, bucket = self._build_client_and_bucket()
+        bucket.create_signed_url.return_value = {
+            "signedURL": "/storage/v1/object/sign/test-bucket/resumes/test.pdf?token=abc"
+        }
+        mock_create_client.return_value = client
+
+        url = supabase_helper.generate_signed_private_url("resumes/test.pdf")
+
+        self.assertEqual(
+            url,
+            "https://project.supabase.co/storage/v1/object/sign/test-bucket/resumes/test.pdf?token=abc",
+        )
+
+    @mock.patch("core.supabase_helper.create_client")
+    def test_upload_attachment_to_supabase_uses_dated_path(self, mock_create_client):
+        client, bucket = self._build_client_and_bucket()
+        mock_create_client.return_value = client
+
+        with mock.patch(
+            "core.supabase_helper.build_dated_storage_path",
+            return_value="attachments/2026/08/19/abcd1234_report.pdf",
+        ) as build_path:
+            saved = supabase_helper.upload_attachment_to_supabase(
+                b"csv-data",
+                "report.pdf",
+                folder_prefix="attachments",
+            )
+
+        self.assertEqual(saved, "attachments/2026/08/19/abcd1234_report.pdf")
+        build_path.assert_called_once_with("attachments", "report.pdf")
+        bucket.upload.assert_called_once()
+
+    @override_settings(SUPABASE_URL="", SUPABASE_SERVICE_ROLE_KEY="", SUPABASE_STORAGE_BUCKET="")
+    def test_missing_configuration_raises_storage_configuration_error(self):
+        supabase_helper._supabase_config_validated = False
+        supabase_helper._client_cache = None
+
+        with self.assertRaises(StorageConfigurationError):
+            supabase_helper.generate_signed_private_url("resumes/test.pdf")
+
+    @mock.patch("core.supabase_helper.create_client")
+    def test_invalid_credentials_raise_storage_configuration_error(self, mock_create_client):
+        client, bucket = self._build_client_and_bucket()
+        bucket.download.side_effect = _SupabaseAuthError("invalid jwt")
+        mock_create_client.return_value = client
+
+        with self.assertRaises(StorageConfigurationError):
+            supabase_helper.download_file("resumes/test.pdf")
+
+    def test_extract_storage_key_handles_supabase_signed_url(self):
+        key = supabase_helper.extract_storage_key(
+            "https://project.supabase.co/storage/v1/object/sign/test-bucket/resumes/test.pdf?token=abc"
+        )
+        self.assertEqual(key, "resumes/test.pdf")
+
+
+@override_settings(
+    STORAGE_BACKEND="supabase",
+    SUPABASE_URL="https://project.supabase.co",
+    SUPABASE_SERVICE_ROLE_KEY="service-role-key",
+    SUPABASE_STORAGE_BUCKET="test-bucket",
+    PUBLIC_MEDIA_LOCATION="media",
+)
+class SupabaseLegacyMediaPrefixTests(SimpleTestCase):
+    def test_extract_storage_key_strips_legacy_media_prefix(self):
+        key = supabase_helper.extract_storage_key(
+            "https://project.supabase.co/storage/v1/object/sign/test-bucket/media/resumes/test.pdf?token=abc"
+        )
+        self.assertEqual(key, "resumes/test.pdf")
+
+    @mock.patch("core.supabase_helper.create_client")
+    def test_upload_bytes_honors_legacy_media_prefix(self, mock_create_client):
+        bucket = mock.Mock()
+        client = mock.Mock()
+        client.storage.from_.return_value = bucket
+        mock_create_client.return_value = client
+        supabase_helper._supabase_config_validated = False
+        supabase_helper._client_cache = None
+
+        supabase_helper.upload_bytes(b"hello", "resumes/test.pdf")
+
+        bucket.upload.assert_called_once_with(
+            "media/resumes/test.pdf",
+            b"hello",
+            file_options={"content-type": "application/octet-stream", "upsert": "true"},
+        )
+
+
+class S3HelperDispatchTests(SimpleTestCase):
+    @override_settings(STORAGE_BACKEND="supabase")
+    @mock.patch("core.supabase_helper.generate_signed_private_url", return_value="https://signed.example/file")
+    def test_build_private_file_url_delegates_to_supabase_helper(self, mock_signed_url):
+        value = s3_helper.build_private_file_url("resumes/test.pdf")
+
+        self.assertEqual(value, "https://signed.example/file")
+        mock_signed_url.assert_called_once_with("resumes/test.pdf", expires_in=3600)
+
+    @override_settings(STORAGE_BACKEND="local", MEDIA_URL="/media/")
+    @mock.patch("core.s3_helper.default_storage")
+    def test_build_private_file_url_uses_default_storage_for_local_paths(self, mock_default_storage):
+        mock_default_storage.url.return_value = "/media/resumes/test.pdf"
+
+        value = s3_helper.build_private_file_url("resumes/test.pdf")
+
+        self.assertEqual(value, "/media/resumes/test.pdf")
+        mock_default_storage.url.assert_called_once_with("resumes/test.pdf")
+
+    def test_extract_s3_key_handles_legacy_s3_and_supabase_urls(self):
+        self.assertEqual(
+            s3_helper.extract_s3_key(
+                "https://bucket.s3.ap-south-1.amazonaws.com/attachments/2026/06/18/file.pdf"
+            ),
+            "attachments/2026/06/18/file.pdf",
+        )
+        with self.settings(
+            STORAGE_BACKEND="supabase",
+            SUPABASE_URL="https://project.supabase.co",
+            SUPABASE_SERVICE_ROLE_KEY="service-role-key",
+            SUPABASE_STORAGE_BUCKET="test-bucket",
+            PUBLIC_MEDIA_LOCATION="media",
+        ):
+            self.assertEqual(
+                s3_helper.extract_s3_key(
+                    "https://project.supabase.co/storage/v1/object/sign/test-bucket/media/resumes/test.pdf?token=abc"
+                ),
+                "resumes/test.pdf",
+            )
+
+    @mock.patch("core.s3_helper.build_dated_storage_path", return_value="attachments/2026/08/19/file.pdf")
+    def test_build_attachment_relative_path_delegates_to_shared_builder(self, mock_build_path):
+        path = s3_helper._build_attachment_relative_path("report.pdf", folder_prefix="attachments")
+
+        self.assertEqual(path, "attachments/2026/08/19/file.pdf")
+        mock_build_path.assert_called_once_with("attachments", "report.pdf")

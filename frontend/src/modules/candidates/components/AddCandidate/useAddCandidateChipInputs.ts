@@ -2,8 +2,10 @@
 
 import { useCallback, useState } from 'react';
 import {
-    isValidEmail,
+    normalizePrimaryEmail,
+    validateCandidateForm,
     validateCandidateFormField,
+    validateSecondaryEmailCandidate,
     type CandidateFormFieldKey,
 } from '@/modules/candidates/validation/candidateValidation';
 import type { AddCandidateFormFieldUpdater, AddCandidateFormValues } from '@/modules/candidates/components/AddCandidate/addCandidateFormTypes';
@@ -42,6 +44,15 @@ export function useAddCandidateChipInputs({
 
     const blurValidate = useCallback(
         (field: CandidateFormFieldKey) => {
+            if (field === 'primary_email') {
+                const all = validateCandidateForm(form, secondaryEmailInput);
+                setErrors((prev) => ({
+                    ...prev,
+                    primary_email: all.primary_email ?? '',
+                    secondary_emails: all.secondary_emails ?? '',
+                }));
+                return;
+            }
             const msg = validateCandidateFormField(field, form, secondaryEmailInput);
             setErrors((prev) => ({ ...prev, [field]: msg ?? '' }));
         },
@@ -66,32 +77,16 @@ export function useAddCandidateChipInputs({
 
     const addSecondaryEmail = useCallback(() => {
         const raw = secondaryEmailInput.trim();
-        const normalized = raw.toLowerCase();
         if (!raw) return;
-        if (!isValidEmail(raw)) {
-            setErrors((prev) => ({
-                ...prev,
-                secondary_email_input: 'Enter a valid email address (e.g. name@example.com).',
-            }));
+        const error = validateSecondaryEmailCandidate(raw, form.primary_email, form.secondary_emails);
+        if (error) {
+            setErrors((prev) => ({ ...prev, secondary_email_input: error }));
             return;
         }
-        setErrors((prev) => ({ ...prev, secondary_email_input: '' }));
-        if (form.secondary_emails?.includes(normalized)) {
-            setErrors((prev) => ({
-                ...prev,
-                secondary_email_input: 'This email is already listed.',
-            }));
-            return;
-        }
-        if (normalized === form.primary_email?.trim().toLowerCase()) {
-            setErrors((prev) => ({
-                ...prev,
-                secondary_email_input: 'This matches the primary email.',
-            }));
-            return;
-        }
+        const normalized = normalizePrimaryEmail(raw);
         upd('secondary_emails', [...(form.secondary_emails || []), normalized]);
         setSecondaryEmailInput('');
+        setErrors((prev) => ({ ...prev, secondary_email_input: '' }));
     }, [form.primary_email, form.secondary_emails, secondaryEmailInput, setErrors, upd]);
 
     return {
