@@ -21,9 +21,9 @@ from core.storage_errors import StorageConfigurationError
 from core.storage_paths import build_dated_storage_path
 
 try:
-    from supabase import create_client
+    from storage3 import SyncStorageClient
 except ImportError:  # pragma: no cover - covered via runtime/config guard
-    create_client = None  # type: ignore[assignment]
+    SyncStorageClient = None  # type: ignore[assignment,misc]
 
 logger = logging.getLogger(__name__)
 
@@ -49,22 +49,35 @@ def _ensure_supabase_config_validated() -> None:
     _supabase_config_validated = True
 
 
+def _supabase_storage_url() -> str:
+    base_url = str(getattr(settings, "SUPABASE_URL", "") or "").rstrip("/")
+    return f"{base_url}/storage/v1/"
+
+
+def _supabase_storage_headers() -> dict[str, str]:
+    service_role_key = str(getattr(settings, "SUPABASE_SERVICE_ROLE_KEY", "") or "")
+    return {
+        "Authorization": f"Bearer {service_role_key}",
+        "apikey": service_role_key,
+    }
+
+
 def get_supabase_client():
     global _client_cache
 
     _ensure_supabase_config_validated()
-    if create_client is None:
+    if SyncStorageClient is None:
         raise StorageConfigurationError("Supabase storage dependency is not installed.")
 
     cache_key = (
-        str(getattr(settings, "SUPABASE_URL", "") or ""),
+        _supabase_storage_url(),
         str(getattr(settings, "SUPABASE_SERVICE_ROLE_KEY", "") or ""),
     )
     if _client_cache and _client_cache[:2] == cache_key:
         return _client_cache[2]
 
     try:
-        client = create_client(*cache_key)
+        client = SyncStorageClient(cache_key[0], _supabase_storage_headers())
     except Exception as exc:
         raise _map_supabase_exception(exc) from exc
 
@@ -169,7 +182,7 @@ def inferred_response_content_type(file_or_path) -> Optional[str]:
 
 
 def _storage_bucket():
-    return get_supabase_client().storage.from_(_supabase_bucket_name())
+    return get_supabase_client().from_(_supabase_bucket_name())
 
 
 def _exception_status_code(exc: BaseException) -> Optional[int]:

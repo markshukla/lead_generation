@@ -25,13 +25,13 @@ class SupabaseHelperTests(SimpleTestCase):
     def _build_client_and_bucket(self):
         bucket = mock.Mock()
         client = mock.Mock()
-        client.storage.from_.return_value = bucket
+        client.from_.return_value = bucket
         return client, bucket
 
-    @mock.patch("core.supabase_helper.create_client")
-    def test_upload_bytes_uses_bucket_root_object_key(self, mock_create_client):
+    @mock.patch("core.supabase_helper.SyncStorageClient")
+    def test_upload_bytes_uses_bucket_root_object_key(self, mock_storage_client):
         client, bucket = self._build_client_and_bucket()
-        mock_create_client.return_value = client
+        mock_storage_client.return_value = client
 
         saved_name = supabase_helper.upload_bytes(
             b"%PDF-1.4",
@@ -46,43 +46,43 @@ class SupabaseHelperTests(SimpleTestCase):
             file_options={"content-type": "application/pdf", "upsert": "true"},
         )
 
-    @mock.patch("core.supabase_helper.create_client")
-    def test_delete_file_uses_bucket_root_object_key(self, mock_create_client):
+    @mock.patch("core.supabase_helper.SyncStorageClient")
+    def test_delete_file_uses_bucket_root_object_key(self, mock_storage_client):
         client, bucket = self._build_client_and_bucket()
-        mock_create_client.return_value = client
+        mock_storage_client.return_value = client
 
         deleted = supabase_helper.delete_file("resumes/delete-me.pdf")
 
         self.assertTrue(deleted)
         bucket.remove.assert_called_once_with(["resumes/delete-me.pdf"])
 
-    @mock.patch("core.supabase_helper.create_client")
-    def test_exists_checks_storage_list_result(self, mock_create_client):
+    @mock.patch("core.supabase_helper.SyncStorageClient")
+    def test_exists_checks_storage_list_result(self, mock_storage_client):
         client, bucket = self._build_client_and_bucket()
         bucket.list.return_value = [{"name": "test.pdf"}]
-        mock_create_client.return_value = client
+        mock_storage_client.return_value = client
 
         self.assertTrue(supabase_helper.storage_file_exists("resumes/test.pdf"))
         bucket.list.assert_called_once_with("resumes", {"search": "test.pdf"})
 
-    @mock.patch("core.supabase_helper.create_client")
-    def test_download_file_returns_bytes(self, mock_create_client):
+    @mock.patch("core.supabase_helper.SyncStorageClient")
+    def test_download_file_returns_bytes(self, mock_storage_client):
         client, bucket = self._build_client_and_bucket()
         bucket.download.return_value = b"hello"
-        mock_create_client.return_value = client
+        mock_storage_client.return_value = client
 
         data = supabase_helper.download_file("resumes/test.pdf")
 
         self.assertEqual(data, b"hello")
         bucket.download.assert_called_once_with("resumes/test.pdf")
 
-    @mock.patch("core.supabase_helper.create_client")
-    def test_generate_signed_private_url_expands_relative_signed_path(self, mock_create_client):
+    @mock.patch("core.supabase_helper.SyncStorageClient")
+    def test_generate_signed_private_url_expands_relative_signed_path(self, mock_storage_client):
         client, bucket = self._build_client_and_bucket()
         bucket.create_signed_url.return_value = {
             "signedURL": "/storage/v1/object/sign/test-bucket/resumes/test.pdf?token=abc"
         }
-        mock_create_client.return_value = client
+        mock_storage_client.return_value = client
 
         url = supabase_helper.generate_signed_private_url("resumes/test.pdf")
 
@@ -91,10 +91,10 @@ class SupabaseHelperTests(SimpleTestCase):
             "https://project.supabase.co/storage/v1/object/sign/test-bucket/resumes/test.pdf?token=abc",
         )
 
-    @mock.patch("core.supabase_helper.create_client")
-    def test_upload_attachment_to_supabase_uses_dated_path(self, mock_create_client):
+    @mock.patch("core.supabase_helper.SyncStorageClient")
+    def test_upload_attachment_to_supabase_uses_dated_path(self, mock_storage_client):
         client, bucket = self._build_client_and_bucket()
-        mock_create_client.return_value = client
+        mock_storage_client.return_value = client
 
         with mock.patch(
             "core.supabase_helper.build_dated_storage_path",
@@ -118,11 +118,11 @@ class SupabaseHelperTests(SimpleTestCase):
         with self.assertRaises(StorageConfigurationError):
             supabase_helper.generate_signed_private_url("resumes/test.pdf")
 
-    @mock.patch("core.supabase_helper.create_client")
-    def test_invalid_credentials_raise_storage_configuration_error(self, mock_create_client):
+    @mock.patch("core.supabase_helper.SyncStorageClient")
+    def test_invalid_credentials_raise_storage_configuration_error(self, mock_storage_client):
         client, bucket = self._build_client_and_bucket()
         bucket.download.side_effect = _SupabaseAuthError("invalid jwt")
-        mock_create_client.return_value = client
+        mock_storage_client.return_value = client
 
         with self.assertRaises(StorageConfigurationError):
             supabase_helper.download_file("resumes/test.pdf")
@@ -148,12 +148,12 @@ class SupabaseLegacyMediaPrefixTests(SimpleTestCase):
         )
         self.assertEqual(key, "resumes/test.pdf")
 
-    @mock.patch("core.supabase_helper.create_client")
-    def test_upload_bytes_honors_legacy_media_prefix(self, mock_create_client):
+    @mock.patch("core.supabase_helper.SyncStorageClient")
+    def test_upload_bytes_honors_legacy_media_prefix(self, mock_storage_client):
         bucket = mock.Mock()
         client = mock.Mock()
-        client.storage.from_.return_value = bucket
-        mock_create_client.return_value = client
+        client.from_.return_value = bucket
+        mock_storage_client.return_value = client
         supabase_helper._supabase_config_validated = False
         supabase_helper._client_cache = None
 
