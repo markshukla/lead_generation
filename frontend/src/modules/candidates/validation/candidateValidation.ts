@@ -26,10 +26,46 @@ export const C = {
 /** Keep regex aligned with `backend/apps/candidates/candidate_validation.py` EMAIL_PATTERN. */
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/i;
 
+export const INVALID_EMAIL_MESSAGE =
+  'Enter a valid email address (e.g. name@example.com).';
+
+const TLD_RE = /^[a-zA-Z]{2,}$/;
+
+/** Final domain segment after the last dot must be letters only, at least 2 chars. */
+export function isValidEmailTld(email: string): boolean {
+  const atIndex = email.lastIndexOf('@');
+  if (atIndex === -1) return false;
+  const domain = email.slice(atIndex + 1);
+  const lastDot = domain.lastIndexOf('.');
+  if (lastDot === -1) return false;
+  const tld = domain.slice(lastDot + 1);
+  return TLD_RE.test(tld);
+}
+
 export function isValidEmail(email: string): boolean {
   const t = email.trim();
   if (!t || t.length > C.primaryEmailMaxLength) return false;
-  return EMAIL_RE.test(t);
+  if (!EMAIL_RE.test(t)) return false;
+  return isValidEmailTld(t);
+}
+
+/** Returns format error for primary email, or undefined when valid/empty. */
+export function validatePrimaryEmailFormat(value: string): string | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  if (!isValidEmail(trimmed)) return INVALID_EMAIL_MESSAGE;
+  return undefined;
+}
+
+/** True when the input looks complete enough for live format validation. */
+export function emailLooksCompleteForLiveValidation(value: string): boolean {
+  const trimmed = value.trim();
+  const atIndex = trimmed.indexOf('@');
+  if (atIndex === -1) return false;
+  const domain = trimmed.slice(atIndex + 1);
+  const lastDot = domain.lastIndexOf('.');
+  if (lastDot === -1) return false;
+  return domain.slice(lastDot + 1).length > 0;
 }
 
 export function normalizePrimaryEmail(email: string): string {
@@ -39,7 +75,21 @@ export function normalizePrimaryEmail(email: string): string {
 export const SECONDARY_EMAIL_MATCHES_PRIMARY_MESSAGE =
   'This email is already the primary email.';
 
+export const PRIMARY_EMAIL_MATCHES_SECONDARY_MESSAGE =
+  'This email is already listed as a secondary email.';
+
 export const SECONDARY_EMAIL_ALREADY_LISTED_MESSAGE = 'This email is already listed.';
+
+export const EMAIL_CROSS_FIELD_ERROR_MESSAGES = new Set([
+  SECONDARY_EMAIL_MATCHES_PRIMARY_MESSAGE,
+  PRIMARY_EMAIL_MATCHES_SECONDARY_MESSAGE,
+  SECONDARY_EMAIL_ALREADY_LISTED_MESSAGE,
+]);
+
+export const EMAIL_FIELD_ERROR_MESSAGES = new Set([
+  INVALID_EMAIL_MESSAGE,
+  ...EMAIL_CROSS_FIELD_ERROR_MESSAGES,
+]);
 
 export function secondaryEmailMatchesPrimary(email: string, primaryEmail: string): boolean {
   const normalized = normalizePrimaryEmail(email);
@@ -58,6 +108,97 @@ export function isDuplicateSecondaryEmail(
   );
 }
 
+export function primaryEmailMatchesSecondary(
+  primaryEmail: string,
+  secondaryEmails: string[] | undefined,
+): boolean {
+  const trimmed = primaryEmail.trim();
+  if (!trimmed) return false;
+  return (secondaryEmails ?? []).some((secondary) =>
+    secondaryEmailMatchesPrimary(trimmed, secondary),
+  );
+}
+
+/** Returns an error when primary email duplicates a listed secondary email. */
+export function validatePrimaryEmailCrossField(
+  primaryEmail: string,
+  secondaryEmails: string[] | undefined,
+): string | undefined {
+  if (!primaryEmailMatchesSecondary(primaryEmail, secondaryEmails)) return undefined;
+  return PRIMARY_EMAIL_MATCHES_SECONDARY_MESSAGE;
+}
+
+/** Live format + cross-field checks while typing. */
+export function validateLiveEmailFields(
+  form: CreateCandidatePayload,
+  pendingSecondaryEmail: string,
+): Partial<Record<'primary_email' | 'secondary_email_input' | 'secondary_emails', string>> {
+  const errs: Partial<
+    Record<'primary_email' | 'secondary_email_input' | 'secondary_emails', string>
+  > = {};
+
+  const primaryCross = validatePrimaryEmailCrossField(
+    form.primary_email,
+    form.secondary_emails,
+  );
+  if (primaryCross) {
+    errs.primary_email = primaryCross;
+  } else if (emailLooksCompleteForLiveValidation(form.primary_email)) {
+    const formatError = validatePrimaryEmailFormat(form.primary_email);
+    if (formatError) {
+      errs.primary_email = formatError;
+    }
+  }
+
+  const pending = pendingSecondaryEmail.trim();
+  if (pending) {
+    const pendingError = validateSecondaryEmailCandidate(
+      pending,
+      form.primary_email,
+      form.secondary_emails,
+    );
+    if (pendingError) {
+      const isFormatError = pendingError === INVALID_EMAIL_MESSAGE;
+      const isCrossFieldError = EMAIL_CROSS_FIELD_ERROR_MESSAGES.has(pendingError);
+      if (
+        isCrossFieldError ||
+        (isFormatError && emailLooksCompleteForLiveValidation(pending))
+      ) {
+        errs.secondary_email_input = pendingError;
+      }
+    }
+  }
+
+  if (
+    !errs.primary_email &&
+    form.primary_email.trim() &&
+    (form.secondary_emails ?? []).some((em) =>
+      secondaryEmailMatchesPrimary(em, form.primary_email),
+    )
+  ) {
+    errs.secondary_emails = SECONDARY_EMAIL_MATCHES_PRIMARY_MESSAGE;
+  }
+
+  return errs;
+}
+
+export function applyLiveEmailFieldErrors(
+  previous: Partial<Record<CandidateFormFieldKey, string>>,
+  live: Partial<Record<'primary_email' | 'secondary_email_input' | 'secondary_emails', string>>,
+): Partial<Record<CandidateFormFieldKey, string>> {
+  const next = { ...previous };
+  for (const field of ['primary_email', 'secondary_email_input', 'secondary_emails'] as const) {
+    if (live[field]) {
+      next[field] = live[field];
+      continue;
+    }
+    if (EMAIL_FIELD_ERROR_MESSAGES.has(next[field] ?? '')) {
+      delete next[field];
+    }
+  }
+  return next;
+}
+
 /** Returns an error message when a secondary email candidate is invalid or conflicts. */
 export function validateSecondaryEmailCandidate(
   email: string,
@@ -67,7 +208,7 @@ export function validateSecondaryEmailCandidate(
   const trimmed = email.trim();
   if (!trimmed) return undefined;
   if (!isValidEmail(trimmed)) {
-    return 'Enter a valid email address (e.g. name@example.com).';
+    return INVALID_EMAIL_MESSAGE;
   }
   if (secondaryEmailMatchesPrimary(trimmed, primaryEmail)) {
     return SECONDARY_EMAIL_MATCHES_PRIMARY_MESSAGE;
@@ -126,8 +267,16 @@ export function validateCandidateForm(
     errs.primary_email = 'Email address is required.';
   } else if (primary.length > C.primaryEmailMaxLength) {
     errs.primary_email = 'Email address is too long.';
-  } else if (!isValidEmail(primary)) {
-    errs.primary_email = 'Enter a valid email address (e.g. name@example.com).';
+  } else {
+    const formatError = validatePrimaryEmailFormat(primary);
+    if (formatError) {
+      errs.primary_email = formatError;
+    } else {
+      const primaryCross = validatePrimaryEmailCrossField(primary, form.secondary_emails);
+      if (primaryCross) {
+        errs.primary_email = primaryCross;
+      }
+    }
   }
 
   if (!isValidPhoneIfPresent(form.phone || '')) {

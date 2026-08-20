@@ -36,7 +36,7 @@ lead_generation/
 ├── core/                          # Shared utilities, enums, base models
 ├── config/                        # Django settings, WSGI/ASGI, root URLs
 ├── master/                        # Master data (lookup tables, global configs)
-├── softdelete/                    # Soft-delete mixin utilities
+├
 │
 ├── static/                        # Static files
 ├── media/                         # Uploaded files

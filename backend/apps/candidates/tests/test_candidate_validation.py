@@ -26,6 +26,34 @@ class CandidateValidationTests(SimpleTestCase):
             "test@example.com",
         )
 
+    def test_validate_primary_email_format_tld_rule(self):
+        valid_emails = [
+            "name@example.com",
+            "name@example.co.uk",
+            "user@mail.company.co.uk",
+            "ram@gmail.com",
+        ]
+        invalid_emails = [
+            "name@example.co0m",
+            "name@example.123",
+            "name@example.c",
+            "ram@gmail.co0m",
+        ]
+        for email in valid_emails:
+            with self.subTest(email=email):
+                self.assertEqual(cv.validate_primary_email_format(email), email.lower())
+        for email in invalid_emails:
+            with self.subTest(email=email):
+                with self.assertRaisesMessage(ValueError, cv.INVALID_EMAIL_MESSAGE):
+                    cv.validate_primary_email_format(email)
+
+    def test_validate_secondary_emails_list_rejects_invalid_tld(self):
+        with self.assertRaisesMessage(
+            ValueError,
+            "One or more secondary emails are invalid. Remove or fix them.",
+        ):
+            cv.validate_secondary_emails_list(["alt@example.co0m"], "primary@example.com")
+
     def test_validate_phone_optional(self):
         self.assertIsNone(cv.validate_phone_optional(None))
         self.assertIsNone(cv.validate_phone_optional("  "))

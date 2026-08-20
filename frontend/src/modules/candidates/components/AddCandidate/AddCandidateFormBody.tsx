@@ -13,12 +13,13 @@ import type { AddCandidateFormSectionBaseProps } from '@/modules/candidates/comp
 
 type AddCandidateFormBodyProps = AddCandidateFormSectionBaseProps & {
     className?: string;
+    /** When `parent`, the modal/form wrapper owns scrolling (e.g. job links + fields together). */
+    scrollContainer?: 'self' | 'parent';
     banners?: ReactNode;
     extraSections?: ReactNode;
     secondaryEmailInput: string;
     setSecondaryEmailInput: (value: string) => void;
     onAddSecondaryEmail: () => void;
-    onClearSecondaryEmailInputError?: () => void;
     skillInput: string;
     setSkillInput: (value: string) => void;
     tagInput: string;
@@ -38,21 +39,21 @@ type AddCandidateFormBodyProps = AddCandidateFormSectionBaseProps & {
 
 export function AddCandidateFormBody({
     banners,
-    onClearSecondaryEmailInputError,
     className,
     extraSections,
+    scrollContainer = 'self',
     ...sectionProps
 }: AddCandidateFormBodyProps) {
     return (
-        <div className={cn('min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-5', className)}>
+        <div
+            className={cn(
+                'space-y-6 px-6 py-5',
+                scrollContainer === 'self' && 'min-h-0 flex-1 overflow-y-auto overscroll-contain',
+                className,
+            )}
+        >
             {banners}
-            <IdentitySection
-                {...sectionProps}
-                setSecondaryEmailInput={(value) => {
-                    sectionProps.setSecondaryEmailInput(value);
-                    onClearSecondaryEmailInputError?.();
-                }}
-            />
+            <IdentitySection {...sectionProps} />
             <ProfessionalSection {...sectionProps} />
             <DocumentsSection
                 offerLetterFile={sectionProps.offerLetterFile}

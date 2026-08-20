@@ -1127,6 +1127,8 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         snapshotPanelFilters,
         emptyPanelDraft,
         listParams: candidateListParams,
+        rangeFilterErrors,
+        hasInvalidRangeFilters,
     } = candidateFilters;
     const [selectAllError, setSelectAllError] = useState('');
     const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
@@ -2480,6 +2482,8 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                         setTextDraft={setTextDraft}
                         rangeFilters={rangeFilters}
                         updateRange={updateRange}
+                        rangeFilterErrors={rangeFilterErrors}
+                        hasInvalidRangeFilters={hasInvalidRangeFilters}
                         statusFilter={statusFilter}
                         onStatusChange={setStatusFilter}
                         filtersPanelOpen={filtersPanelOpen}

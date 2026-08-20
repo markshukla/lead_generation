@@ -6,7 +6,9 @@ import {
     EMPTY_CANDIDATE_TEXT_FILTERS,
     statusFilterToParam,
     statusFiltersToParam,
+    validateCandidateRangeFilters,
 } from '@/modules/candidates/utils/candidateListFilters';
+import { RANGE_DATE_ORDER_ERROR } from '@/shared/validation/rangeFilters';
 
 describe('candidateListFilters', () => {
     it('maps status filter labels to API params', () => {
@@ -41,5 +43,40 @@ describe('candidateListFilters', () => {
             statusFilter: 'New',
         });
         expect(chips.map((chip) => chip.label)).toEqual(['Search: sattus', 'Status: New']);
+    });
+
+    it('omits invalid expected joining range from API params', () => {
+        const range = {
+            ...EMPTY_CANDIDATE_RANGE_FILTERS,
+            expected_joining_from: '2026-09-01',
+            expected_joining_to: '2026-08-01',
+        };
+        expect(validateCandidateRangeFilters(range).expected_joining).toBe(RANGE_DATE_ORDER_ERROR);
+
+        const params = buildCandidateApiParams(
+            EMPTY_CANDIDATE_TEXT_FILTERS,
+            range,
+            'All Status',
+            1,
+        );
+        expect(params).toEqual({ page: 1 });
+    });
+
+    it('includes valid range params from config-driven builder', () => {
+        const params = buildCandidateApiParams(
+            EMPTY_CANDIDATE_TEXT_FILTERS,
+            {
+                ...EMPTY_CANDIDATE_RANGE_FILTERS,
+                years_exp_min: '2',
+                years_exp_max: '6',
+            },
+            'All Status',
+            1,
+        );
+        expect(params).toEqual({
+            page: 1,
+            years_exp_min: '2',
+            years_exp_max: '6',
+        });
     });
 });

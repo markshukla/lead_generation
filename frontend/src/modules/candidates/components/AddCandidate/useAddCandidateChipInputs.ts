@@ -1,10 +1,12 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
+    applyLiveEmailFieldErrors,
     normalizePrimaryEmail,
     validateCandidateForm,
     validateCandidateFormField,
+    validateLiveEmailFields,
     validateSecondaryEmailCandidate,
     type CandidateFormFieldKey,
 } from '@/modules/candidates/validation/candidateValidation';
@@ -33,10 +35,18 @@ export function useAddCandidateChipInputs({
         setTagInput('');
     }, []);
 
+    useEffect(() => {
+        setErrors((prev) =>
+            applyLiveEmailFieldErrors(prev, validateLiveEmailFields(form, secondaryEmailInput)),
+        );
+    }, [form.primary_email, form.secondary_emails, secondaryEmailInput, setErrors]);
+
     const upd: AddCandidateFormFieldUpdater = useCallback(
         (key, value) => {
             setForm((prev) => ({ ...prev, [key]: value }));
-            setErrors((prev) => ({ ...prev, [key]: '' }));
+            if (key !== 'primary_email' && key !== 'secondary_emails') {
+                setErrors((prev) => ({ ...prev, [key]: '' }));
+            }
             onFieldEdited?.(key);
         },
         [onFieldEdited, setErrors, setForm],

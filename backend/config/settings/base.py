@@ -318,32 +318,32 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # ------------------------------------------------------------------------------
 EMAIL_BACKEND = env("EMAIL_BACKEND", default="django.core.mail.backends.smtp.EmailBackend")
 EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
-EMAIL_HOST = env("EMAIL_HOST")
-EMAIL_PORT = env("EMAIL_PORT")
-EMAIL_HOST_USER = env("EMAIL_HOST_USER")
-EMAIL_USERNAME = env("EMAIL_USERNAME")
-EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD")
-DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL")
+EMAIL_HOST = env("EMAIL_HOST", default="")
+EMAIL_PORT = env.int("EMAIL_PORT", default=587)
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
+EMAIL_USERNAME = env("EMAIL_USERNAME", default="")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default=EMAIL_HOST_USER or "noreply@localhost")
 
 # ------------------------------------------------------------------------------
 # Social Authentication
 # ------------------------------------------------------------------------------
-GOOGLE_DEBUG_TOKEN_URL = env("GOOGLE_DEBUG_TOKEN_URL")
-GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID")
+GOOGLE_DEBUG_TOKEN_URL = env("GOOGLE_DEBUG_TOKEN_URL", default="")
+GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID", default="")
 GOOGLE_CLIENT_SECRET = env("GOOGLE_CLIENT_SECRET", default="")
-GOOGLE_CLIENT_ID_ANDROID = env("GOOGLE_CLIENT_ID_ANDROID")
-GOOGLE_CLIENT_ID_IOS = env("GOOGLE_CLIENT_ID_IOS")
-GOOGLE_CLIENT_ID_WEB = env("GOOGLE_CLIENT_ID_WEB")
+GOOGLE_CLIENT_ID_ANDROID = env("GOOGLE_CLIENT_ID_ANDROID", default="")
+GOOGLE_CLIENT_ID_IOS = env("GOOGLE_CLIENT_ID_IOS", default="")
+GOOGLE_CLIENT_ID_WEB = env("GOOGLE_CLIENT_ID_WEB", default="")
 
-FACEBOOK_USERINFO_URL = env("FACEBOOK_USERINFO_URL")
-FACEBOOK_DEBUG_TOKEN_URL = env("FACEBOOK_DEBUG_TOKEN_URL")
-FACEBOOK_APP_ID = env("FACEBOOK_APP_ID")
-FACEBOOK_APP_SECRET = env("FACEBOOK_APP_SECRET")
+FACEBOOK_USERINFO_URL = env("FACEBOOK_USERINFO_URL", default="")
+FACEBOOK_DEBUG_TOKEN_URL = env("FACEBOOK_DEBUG_TOKEN_URL", default="")
+FACEBOOK_APP_ID = env("FACEBOOK_APP_ID", default="")
+FACEBOOK_APP_SECRET = env("FACEBOOK_APP_SECRET", default="")
 
-LINKEDIN_CLIENT_ID = env("LINKEDIN_CLIENT_ID")
-LINKEDIN_CLIENT_SECRET = env("LINKEDIN_CLIENT_SECRET")
-LINKEDIN_DEBUG_TOKEN_URL = env("LINKEDIN_DEBUG_TOKEN_URL")
-LINKEDIN_USERINFO_URL = env("LINKEDIN_USERINFO_URL")
+LINKEDIN_CLIENT_ID = env("LINKEDIN_CLIENT_ID", default="")
+LINKEDIN_CLIENT_SECRET = env("LINKEDIN_CLIENT_SECRET", default="")
+LINKEDIN_DEBUG_TOKEN_URL = env("LINKEDIN_DEBUG_TOKEN_URL", default="")
+LINKEDIN_USERINFO_URL = env("LINKEDIN_USERINFO_URL", default="")
 
 # ------------------------------------------------------------------------------
 # Microsoft / Azure

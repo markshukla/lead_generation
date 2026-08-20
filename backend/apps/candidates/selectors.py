@@ -75,6 +75,17 @@ def _date_or_none(value: Any) -> date | None:
     return parsed
 
 
+def _apply_range_filter(qs, *, field: str, min_value, max_value):
+    """Apply gte/lte filters; skip the pair when min > max (invalid range)."""
+    if min_value is not None and max_value is not None and min_value > max_value:
+        return qs
+    if min_value is not None:
+        qs = qs.filter(**{f"{field}__gte": min_value})
+    if max_value is not None:
+        qs = qs.filter(**{f"{field}__lte": max_value})
+    return qs
+
+
 def _get_param(params, key: str) -> str:
     """First value for key from QueryDict or mapping; stripped."""
     if hasattr(params, "get"):
@@ -240,24 +251,17 @@ def apply_candidate_filters(
 
     y_min = _decimal_or_none(_get_param(params, "years_exp_min") or None)
     y_max = _decimal_or_none(_get_param(params, "years_exp_max") or None)
-    if y_min is not None:
-        qs = qs.filter(years_of_experience__gte=y_min)
-    if y_max is not None:
-        qs = qs.filter(years_of_experience__lte=y_max)
+    qs = _apply_range_filter(
+        qs, field="years_of_experience", min_value=y_min, max_value=y_max
+    )
 
     c_min = _decimal_or_none(_get_param(params, "current_ctc_min") or None)
     c_max = _decimal_or_none(_get_param(params, "current_ctc_max") or None)
-    if c_min is not None:
-        qs = qs.filter(current_ctc__gte=c_min)
-    if c_max is not None:
-        qs = qs.filter(current_ctc__lte=c_max)
+    qs = _apply_range_filter(qs, field="current_ctc", min_value=c_min, max_value=c_max)
 
     e_min = _decimal_or_none(_get_param(params, "expected_ctc_min") or None)
     e_max = _decimal_or_none(_get_param(params, "expected_ctc_max") or None)
-    if e_min is not None:
-        qs = qs.filter(expected_ctc__gte=e_min)
-    if e_max is not None:
-        qs = qs.filter(expected_ctc__lte=e_max)
+    qs = _apply_range_filter(qs, field="expected_ctc", min_value=e_min, max_value=e_max)
 
     notice = _get_param(params, "notice_period")
     if notice:
@@ -265,10 +269,7 @@ def apply_candidate_filters(
 
     j_from = _date_or_none(_get_param(params, "expected_joining_from") or None)
     j_to = _date_or_none(_get_param(params, "expected_joining_to") or None)
-    if j_from is not None:
-        qs = qs.filter(expected_joining__gte=j_from)
-    if j_to is not None:
-        qs = qs.filter(expected_joining__lte=j_to)
+    qs = _apply_range_filter(qs, field="expected_joining", min_value=j_from, max_value=j_to)
 
     st = _get_param(params, "status")
     if st and st.lower() not in ("all", "all status", ""):

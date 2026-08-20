@@ -19,7 +19,6 @@ import { buildCandidateForm } from '@/modules/candidates/candidateFormUtils';
 import { ResumeUploadCard } from '@/modules/candidates/components/ResumeUploadCard';
 import type { Candidate } from '@/modules/candidates/services/candidateService';
 import {
-    isValidEmail,
     validateCandidateForm,
 } from '@/modules/candidates/validation/candidateValidation';
 import { extractValidationFieldErrors, getApiError, isStorageConfigurationApiError } from '@/lib/apiUtils';
@@ -244,10 +243,6 @@ export function BenchPoolFormModal({
             setFieldErrors(errors);
             return;
         }
-        if (!isValidEmail(form.primary_email.trim())) {
-            setFieldErrors({ primary_email: 'Enter a valid email address.' });
-            return;
-        }
         if (resumeFile) {
             const sizeError = validateResumeFileSize(resumeFile, resumeUploadLimits);
             if (sizeError) {
@@ -412,9 +407,6 @@ export function BenchPoolFormModal({
                             secondaryEmailInput={secondaryEmailInput}
                             setSecondaryEmailInput={setSecondaryEmailInput}
                             onAddSecondaryEmail={addSecondaryEmail}
-                            onClearSecondaryEmailInputError={() =>
-                                setFieldErrors((prev) => ({ ...prev, secondary_email_input: '' }))
-                            }
                             skillInput={skillInput}
                             setSkillInput={setSkillInput}
                             tagInput={tagInput}

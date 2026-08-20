@@ -42,6 +42,8 @@ backend/static/
 backend/logs/
 backend/*.log
 backend/token_cache.json
+backend/core/management/commands/
+backend/core/tests/test_migrate_s3_to_supabase.py
 
 # Python tests and coverage
 .coverage

@@ -14,6 +14,8 @@ import { cn } from '@/lib/utils';
 import { AutosuggestFilterInput } from './AutosuggestFilterInput';
 import { StatusSearchableFilter } from './StatusSearchableFilter';
 import { STATUS_FILTERS } from '@/modules/candidates/constants/candidateStatusFilters';
+import { CANDIDATE_RANGE_FILTER_SPECS_BY_SECTION } from '@/modules/candidates/constants/candidateRangeFilterSpecs';
+import { RangeFilterPair } from '@/modules/candidates/components/RangeFilterPair';
 
 export type CandidateTextFilters = {
     search: string;
@@ -108,6 +110,42 @@ function PremiumFacetSection({
     );
 }
 
+function renderRangeSection(
+    specs: typeof CANDIDATE_RANGE_FILTER_SPECS_BY_SECTION.experience,
+    {
+        rangeFilters,
+        patchRange,
+        rangeFilterErrors,
+        inputClass,
+        isPremium,
+    }: {
+        rangeFilters: CandidateRangeFilters;
+        patchRange: (patch: Partial<CandidateRangeFilters>) => void;
+        rangeFilterErrors: Record<string, string | undefined>;
+        inputClass: string;
+        isPremium: boolean;
+    },
+) {
+    const labelClass = isPremium
+        ? 'mb-2 block text-[12px] font-medium text-gray-600'
+        : 'mb-1 block text-[11px] font-semibold text-gray-500';
+    const numericGapClass = isPremium ? undefined : 'gap-2';
+
+    return specs.map((spec) => (
+        <RangeFilterPair
+            key={spec.id}
+            spec={spec}
+            values={rangeFilters}
+            onChange={patchRange}
+            error={rangeFilterErrors[spec.id]}
+            inputClassName={inputClass}
+            labelClassName={labelClass}
+            inputsContainerClassName={spec.kind === 'numeric' ? numericGapClass : undefined}
+            stackDateInputs={isPremium && spec.kind === 'date'}
+        />
+    ));
+}
+
 export function CandidatesFilterFacets({
     textDraft,
     setTextDraft,
@@ -118,6 +156,7 @@ export function CandidatesFilterFacets({
     className,
     variant = 'default',
     onRangeChange,
+    rangeFilterErrors = {},
 }: {
     textDraft: CandidateTextFilters;
     setTextDraft: Dispatch<SetStateAction<CandidateTextFilters>>;
@@ -129,10 +168,19 @@ export function CandidatesFilterFacets({
     variant?: FacetVariant;
     /** When set (popover draft mode), range edits update local draft without immediate API apply. */
     onRangeChange?: (patch: Partial<CandidateRangeFilters>) => void;
+    rangeFilterErrors?: Record<string, string | undefined>;
 }) {
     const isPremium = variant === 'premium';
     const inputClass = isPremium ? PREMIUM_INPUT : INPUT;
     const patchRange = onRangeChange ?? updateRange;
+
+    const rangeSectionProps = {
+        rangeFilters,
+        patchRange,
+        rangeFilterErrors,
+        inputClass,
+        isPremium,
+    };
 
     const statusSection = isPremium ? (
         <PremiumFacetSection title="Status" icon={Filter} defaultOpen>
@@ -226,185 +274,31 @@ export function CandidatesFilterFacets({
 
     const experienceSection = isPremium ? (
         <PremiumFacetSection title="Experience" icon={Briefcase} defaultOpen={false}>
-            <div>
-                <span className="mb-2 block text-[12px] font-medium text-gray-600">Years of experience</span>
-                <div className="flex gap-2.5">
-                    <input
-                        type="text"
-                        inputMode="decimal"
-                        placeholder="Min"
-                        className={inputClass}
-                        value={rangeFilters.years_exp_min}
-                        onChange={(e) => patchRange({ years_exp_min: e.target.value })}
-                    />
-                    <input
-                        type="text"
-                        inputMode="decimal"
-                        placeholder="Max"
-                        className={inputClass}
-                        value={rangeFilters.years_exp_max}
-                        onChange={(e) => patchRange({ years_exp_max: e.target.value })}
-                    />
-                </div>
-            </div>
+            {renderRangeSection(CANDIDATE_RANGE_FILTER_SPECS_BY_SECTION.experience, rangeSectionProps)}
         </PremiumFacetSection>
     ) : (
         <DefaultFacetSection title="Experience" defaultOpen={false}>
-            <div>
-                <span className="mb-1 block text-[11px] font-semibold text-gray-500">Years of experience</span>
-                <div className="flex gap-2">
-                    <input
-                        type="text"
-                        inputMode="decimal"
-                        placeholder="Min"
-                        className={INPUT}
-                        value={rangeFilters.years_exp_min}
-                        onChange={(e) => patchRange({ years_exp_min: e.target.value })}
-                    />
-                    <input
-                        type="text"
-                        inputMode="decimal"
-                        placeholder="Max"
-                        className={INPUT}
-                        value={rangeFilters.years_exp_max}
-                        onChange={(e) => patchRange({ years_exp_max: e.target.value })}
-                    />
-                </div>
-            </div>
+            {renderRangeSection(CANDIDATE_RANGE_FILTER_SPECS_BY_SECTION.experience, rangeSectionProps)}
         </DefaultFacetSection>
     );
 
     const salarySection = isPremium ? (
         <PremiumFacetSection title="Salary" icon={Banknote} defaultOpen={false}>
-            <div>
-                <span className="mb-2 block text-[12px] font-medium text-gray-600">Current CTC</span>
-                <div className="flex gap-2.5">
-                    <input
-                        type="text"
-                        inputMode="decimal"
-                        placeholder="Min"
-                        className={inputClass}
-                        value={rangeFilters.current_ctc_min}
-                        onChange={(e) => patchRange({ current_ctc_min: e.target.value })}
-                    />
-                    <input
-                        type="text"
-                        inputMode="decimal"
-                        placeholder="Max"
-                        className={inputClass}
-                        value={rangeFilters.current_ctc_max}
-                        onChange={(e) => patchRange({ current_ctc_max: e.target.value })}
-                    />
-                </div>
-            </div>
-            <div>
-                <span className="mb-2 block text-[12px] font-medium text-gray-600">Expected CTC</span>
-                <div className="flex gap-2.5">
-                    <input
-                        type="text"
-                        inputMode="decimal"
-                        placeholder="Min"
-                        className={inputClass}
-                        value={rangeFilters.expected_ctc_min}
-                        onChange={(e) => patchRange({ expected_ctc_min: e.target.value })}
-                    />
-                    <input
-                        type="text"
-                        inputMode="decimal"
-                        placeholder="Max"
-                        className={inputClass}
-                        value={rangeFilters.expected_ctc_max}
-                        onChange={(e) => patchRange({ expected_ctc_max: e.target.value })}
-                    />
-                </div>
-            </div>
+            {renderRangeSection(CANDIDATE_RANGE_FILTER_SPECS_BY_SECTION.salary, rangeSectionProps)}
         </PremiumFacetSection>
     ) : (
         <DefaultFacetSection title="Salary" defaultOpen={false}>
-            <div>
-                <span className="mb-1 block text-[11px] font-semibold text-gray-500">Current CTC</span>
-                <div className="flex gap-2">
-                    <input
-                        type="text"
-                        inputMode="decimal"
-                        placeholder="Min"
-                        className={INPUT}
-                        value={rangeFilters.current_ctc_min}
-                        onChange={(e) => patchRange({ current_ctc_min: e.target.value })}
-                    />
-                    <input
-                        type="text"
-                        inputMode="decimal"
-                        placeholder="Max"
-                        className={INPUT}
-                        value={rangeFilters.current_ctc_max}
-                        onChange={(e) => patchRange({ current_ctc_max: e.target.value })}
-                    />
-                </div>
-            </div>
-            <div>
-                <span className="mb-1 block text-[11px] font-semibold text-gray-500">Expected CTC</span>
-                <div className="flex gap-2">
-                    <input
-                        type="text"
-                        inputMode="decimal"
-                        placeholder="Min"
-                        className={INPUT}
-                        value={rangeFilters.expected_ctc_min}
-                        onChange={(e) => patchRange({ expected_ctc_min: e.target.value })}
-                    />
-                    <input
-                        type="text"
-                        inputMode="decimal"
-                        placeholder="Max"
-                        className={INPUT}
-                        value={rangeFilters.expected_ctc_max}
-                        onChange={(e) => patchRange({ expected_ctc_max: e.target.value })}
-                    />
-                </div>
-            </div>
+            {renderRangeSection(CANDIDATE_RANGE_FILTER_SPECS_BY_SECTION.salary, rangeSectionProps)}
         </DefaultFacetSection>
     );
 
     const joiningSection = isPremium ? (
         <PremiumFacetSection title="Expected joining" icon={CalendarDays} defaultOpen={false}>
-            <div>
-                <span className="mb-2 block text-[12px] font-medium text-gray-600">Date range</span>
-                <div className="flex flex-col gap-2.5">
-                    <input
-                        type="date"
-                        className={inputClass}
-                        value={rangeFilters.expected_joining_from}
-                        onChange={(e) => patchRange({ expected_joining_from: e.target.value })}
-                    />
-                    <input
-                        type="date"
-                        className={inputClass}
-                        value={rangeFilters.expected_joining_to}
-                        onChange={(e) => patchRange({ expected_joining_to: e.target.value })}
-                    />
-                </div>
-            </div>
+            {renderRangeSection(CANDIDATE_RANGE_FILTER_SPECS_BY_SECTION.expected_joining, rangeSectionProps)}
         </PremiumFacetSection>
     ) : (
         <DefaultFacetSection title="Expected joining" defaultOpen={false}>
-            <div>
-                <span className="mb-1 block text-[11px] font-semibold text-gray-500">Date range</span>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                    <input
-                        type="date"
-                        className={INPUT}
-                        value={rangeFilters.expected_joining_from}
-                        onChange={(e) => patchRange({ expected_joining_from: e.target.value })}
-                    />
-                    <input
-                        type="date"
-                        className={INPUT}
-                        value={rangeFilters.expected_joining_to}
-                        onChange={(e) => patchRange({ expected_joining_to: e.target.value })}
-                    />
-                </div>
-            </div>
+            {renderRangeSection(CANDIDATE_RANGE_FILTER_SPECS_BY_SECTION.expected_joining, rangeSectionProps)}
         </DefaultFacetSection>
     );
 

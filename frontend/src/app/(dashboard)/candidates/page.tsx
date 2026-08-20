@@ -143,6 +143,8 @@ function CandidatesPageInner() {
         activeFilterCount,
         removeFilterChip,
         clearAllFilters,
+        rangeFilterErrors,
+        hasInvalidRangeFilters,
         listParams,
     } = useCandidateListFilters(currentPage, setCurrentPage);
     const [activeCandidate, setActiveCandidate] = useState<Candidate | null>(null);
@@ -462,6 +464,8 @@ function CandidatesPageInner() {
                             setTextDraft={setTextDraft}
                             rangeFilters={rangeFilters}
                             updateRange={updateRange}
+                            rangeFilterErrors={rangeFilterErrors}
+                            hasInvalidRangeFilters={hasInvalidRangeFilters}
                             statusFilter={statusFilter}
                             onStatusChange={setStatusFilter}
                             filtersPanelOpen={filtersPanelOpen}

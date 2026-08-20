@@ -12,9 +12,12 @@ import {
     EMPTY_CANDIDATE_PANEL_TEXT_FILTERS,
     EMPTY_CANDIDATE_RANGE_FILTERS,
     EMPTY_CANDIDATE_TEXT_FILTERS,
+    validateCandidateRangeFilters,
+    candidateRangeFiltersAreInvalid,
     type CandidateFilterChip,
     type CandidatePanelTextFilters,
 } from '@/modules/candidates/utils/candidateListFilters';
+import { CANDIDATE_RANGE_FILTER_SPECS } from '@/modules/candidates/constants/candidateRangeFilterSpecs';
 
 type SetPage = (value: number | ((previous: number) => number)) => void;
 
@@ -58,6 +61,16 @@ export function useCandidateListFilters(page: number, setPage: SetPage) {
 
     const activeFilterCount = filterChips.length;
 
+    const rangeFilterErrors = useMemo(
+        () => validateCandidateRangeFilters(rangeFilters),
+        [rangeFilters],
+    );
+
+    const hasInvalidRangeFilters = useMemo(
+        () => candidateRangeFiltersAreInvalid(rangeFilters),
+        [rangeFilters],
+    );
+
     const updateRange = useCallback(
         (patch: Partial<CandidateRangeFilters>) => {
             setRangeFilters((previous) => ({ ...previous, ...patch }));
@@ -83,26 +96,12 @@ export function useCandidateListFilters(page: number, setPage: SetPage) {
                 setPage(1);
                 return;
             }
-            if (chipId === 'years_exp') {
-                setRangeFilters((previous) => ({ ...previous, years_exp_min: '', years_exp_max: '' }));
-                setPage(1);
-                return;
-            }
-            if (chipId === 'current_ctc') {
-                setRangeFilters((previous) => ({ ...previous, current_ctc_min: '', current_ctc_max: '' }));
-                setPage(1);
-                return;
-            }
-            if (chipId === 'expected_ctc') {
-                setRangeFilters((previous) => ({ ...previous, expected_ctc_min: '', expected_ctc_max: '' }));
-                setPage(1);
-                return;
-            }
-            if (chipId === 'expected_joining') {
+            const rangeSpec = CANDIDATE_RANGE_FILTER_SPECS.find((spec) => spec.id === chipId);
+            if (rangeSpec) {
                 setRangeFilters((previous) => ({
                     ...previous,
-                    expected_joining_from: '',
-                    expected_joining_to: '',
+                    [rangeSpec.minKey]: '',
+                    [rangeSpec.maxKey]: '',
                 }));
                 setPage(1);
                 return;
@@ -189,6 +188,8 @@ export function useCandidateListFilters(page: number, setPage: SetPage) {
         snapshotPanelFilters,
         emptyPanelDraft,
         listParams,
+        rangeFilterErrors,
+        hasInvalidRangeFilters,
     };
 }
 

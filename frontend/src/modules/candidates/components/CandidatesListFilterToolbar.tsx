@@ -25,6 +25,8 @@ import type {
 } from '@/modules/candidates/utils/candidateListFilters';
 import {
     countPanelFilterSelections,
+    validateCandidateRangeFilters,
+    candidateRangeFiltersAreInvalid,
 } from '@/modules/candidates/utils/candidateListFilters';
 
 type FilterPanelLayout = 'sidebar' | 'popover';
@@ -47,6 +49,8 @@ type Props = {
     setTextDraft: Dispatch<SetStateAction<CandidateTextFilters>>;
     rangeFilters: CandidateRangeFilters;
     updateRange: (patch: Partial<CandidateRangeFilters>) => void;
+    rangeFilterErrors?: Record<string, string | undefined>;
+    hasInvalidRangeFilters?: boolean;
     statusFilter: string;
     onStatusChange: (value: string) => void;
     filtersPanelOpen: boolean;
@@ -104,6 +108,8 @@ export function CandidatesListFilterToolbar({
     setTextDraft,
     rangeFilters,
     updateRange,
+    rangeFilterErrors = {},
+    hasInvalidRangeFilters = false,
     statusFilter,
     onStatusChange,
     filtersPanelOpen,
@@ -208,6 +214,21 @@ export function CandidatesListFilterToolbar({
 
     const panelRangeFilters = panelDraft?.panelRange ?? rangeFilters;
     const panelStatusFilter = panelDraft?.panelStatus ?? statusFilter;
+
+    const panelRangeFilterErrors = useMemo(
+        () => validateCandidateRangeFilters(panelRangeFilters),
+        [panelRangeFilters],
+    );
+
+    const panelHasInvalidRangeFilters = useMemo(
+        () => candidateRangeFiltersAreInvalid(panelRangeFilters),
+        [panelRangeFilters],
+    );
+
+    const activeRangeFilterErrors = useStagedApply ? panelRangeFilterErrors : rangeFilterErrors;
+    const activeHasInvalidRangeFilters = useStagedApply
+        ? panelHasInvalidRangeFilters
+        : hasInvalidRangeFilters;
 
     const setPanelTextDraft = useCallback(
         (updater: SetStateAction<CandidateTextFilters>) => {
@@ -461,7 +482,8 @@ export function CandidatesListFilterToolbar({
                 <button
                     type="button"
                     onClick={handleApplyPanel}
-                    className="inline-flex h-10 flex-[1.2] items-center justify-center rounded-xl bg-gradient-to-r from-purple-600 to-purple-700 px-4 text-[13px] font-semibold text-white shadow-sm transition-all duration-150 hover:from-purple-700 hover:to-purple-800 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/50 active:scale-[0.99]"
+                    disabled={activeHasInvalidRangeFilters}
+                    className="inline-flex h-10 flex-[1.2] items-center justify-center rounded-xl bg-gradient-to-r from-purple-600 to-purple-700 px-4 text-[13px] font-semibold text-white shadow-sm transition-all duration-150 hover:from-purple-700 hover:to-purple-800 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/50 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                     Apply Filters{draftFilterCount > 0 ? ` (${draftFilterCount})` : ''}
                 </button>
@@ -487,6 +509,7 @@ export function CandidatesListFilterToolbar({
                 onRangeChange={premium ? setPanelRange : undefined}
                 statusFilter={premium ? panelStatusFilter : statusFilter}
                 onStatusChange={premium ? setPanelStatus : onStatusChange}
+                rangeFilterErrors={activeRangeFilterErrors}
             />
         </div>
     );

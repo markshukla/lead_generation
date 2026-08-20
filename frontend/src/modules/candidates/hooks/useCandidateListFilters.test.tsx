@@ -4,6 +4,7 @@ import {
     useCandidateListFilters,
     withBestMatchJobParams,
 } from '@/modules/candidates/hooks/useCandidateListFilters';
+import { RANGE_DATE_ORDER_ERROR } from '@/shared/validation/rangeFilters';
 
 describe('useCandidateListFilters', () => {
     beforeEach(() => {
@@ -132,5 +133,21 @@ describe('useCandidateListFilters', () => {
             },
             panelStatus: 'All Status',
         });
+    });
+
+    it('derives hasInvalidRangeFilters and omits invalid range from list params', () => {
+        const setPage = vi.fn();
+        const { result } = renderHook(() => useCandidateListFilters(1, setPage));
+
+        act(() => {
+            result.current.updateRange({
+                expected_joining_from: '2026-09-01',
+                expected_joining_to: '2026-08-01',
+            });
+        });
+
+        expect(result.current.rangeFilterErrors.expected_joining).toBe(RANGE_DATE_ORDER_ERROR);
+        expect(result.current.hasInvalidRangeFilters).toBe(true);
+        expect(result.current.listParams).toEqual({ page: 1 });
     });
 });

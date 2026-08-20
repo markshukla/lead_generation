@@ -730,6 +730,52 @@ export function AddCandidateModal({
         e.preventDefault();
     };
 
+    const jobLinkFormSection =
+        !bulkContext ? (
+            <div className="space-y-1 border-b border-gray-100 px-6 pb-4 pt-3">
+                <p className="text-[11px] font-semibold text-gray-800">Company and job (optional)</p>
+                <p className="text-[11px] text-gray-500">
+                    Link this candidate to one or more job postings when you save.
+                </p>
+                <MultiJobLinkSelectors
+                    rows={jobLinkRows}
+                    onChange={handleJobLinkRowsChange}
+                    jobs={linkableJobs}
+                    leads={linkableLeadOptions}
+                    coordinatorOptions={coordinatorOptions}
+                    coordinatorsLoading={coordinatorsLoading}
+                    jobsLoading={linkableJobsLoading}
+                    jobsError={linkableJobsError}
+                    disabled={submitting || parsingResume}
+                    error={errors.job_description_ids || errors.candidate_job_links || errors.general}
+                />
+                {!linkableJobsLoading && linkableLeadOptions.length === 0 && !linkableJobsError ? (
+                    <p className="text-xs text-amber-700">
+                        No job postings yet — create a job under Jobs, then link it here.
+                    </p>
+                ) : null}
+            </div>
+        ) : bulkContext.bulkJobLink ? (
+            <div className="space-y-1 border-b border-gray-100 px-6 pb-4 pt-3">
+                <p className="text-[11px] font-semibold text-gray-800">Company and job (optional)</p>
+                <p className="text-[11px] text-gray-500">Link this candidate to a job posting when you save.</p>
+                <BulkJobLinkSelectors
+                    compact
+                    jobs={bulkContext.bulkJobLink.availableJobs}
+                    leadId={bulkLinkLeadId}
+                    jobDescriptionId={bulkLinkJobId}
+                    onLeadChange={setBulkLinkLeadId}
+                    onJobChange={setBulkLinkJobId}
+                    disabled={submitting || parsingResume}
+                />
+                {bulkContext.bulkJobLink.availableJobs.length === 0 ? (
+                    <p className="text-xs text-amber-700">
+                        Loading jobs or none available — you can save without linking, or wait for the list to load.
+                    </p>
+                ) : null}
+            </div>
+        ) : null;
+
     return (
         <div
             className={cn(
@@ -746,10 +792,10 @@ export function AddCandidateModal({
         >
             <div
                 className={cn(
-                    'bg-white rounded-2xl shadow-2xl w-full flex flex-col overflow-hidden',
+                    'bg-white rounded-2xl shadow-2xl w-full flex flex-col overflow-hidden min-h-0',
                     showResumePreview
                         ? 'max-h-[min(96dvh,calc(100dvh-0.75rem))] h-[min(96dvh,calc(100dvh-0.75rem))] max-w-[calc(100vw-0.75rem)] sm:max-w-[calc(100vw-1rem)] rounded-xl md:rounded-2xl'
-                        : 'max-w-2xl max-h-[92vh]'
+                        : 'max-w-2xl max-h-[min(92vh,calc(100dvh-2rem))]'
                 )}
                 onClick={e => e.stopPropagation()}
             >
@@ -780,59 +826,6 @@ export function AddCandidateModal({
                     }
                     onClose={closeOrCancel}
                     closeDisabled={hasActiveSubmit}
-                    headerExtra={
-                        <>
-                            {!bulkContext ? (
-                                <div className="mt-3 space-y-1 border-t border-gray-100 pt-3">
-                                    <p className="text-[11px] font-semibold text-gray-800">Company and job (optional)</p>
-                                    <p className="text-[11px] text-gray-500">
-                                        Link this candidate to one or more job postings when you save.
-                                    </p>
-                                    <MultiJobLinkSelectors
-                                        rows={jobLinkRows}
-                                        onChange={handleJobLinkRowsChange}
-                                        jobs={linkableJobs}
-                                        leads={linkableLeadOptions}
-                                        coordinatorOptions={coordinatorOptions}
-                                        coordinatorsLoading={coordinatorsLoading}
-                                        jobsLoading={linkableJobsLoading}
-                                        jobsError={linkableJobsError}
-                                        disabled={submitting || parsingResume}
-                                        error={errors.job_description_ids || errors.candidate_job_links || errors.general}
-                                    />
-                                    {!linkableJobsLoading &&
-                                        linkableLeadOptions.length === 0 &&
-                                        !linkableJobsError && (
-                                        <p className="text-xs text-amber-700">
-                                            No job postings yet — create a job under Jobs, then link it here.
-                                        </p>
-                                    )}
-                                </div>
-                            ) : null}
-                            {bulkContext?.bulkJobLink ? (
-                                <div className="mt-3 space-y-1 border-t border-gray-100 pt-3">
-                                    <p className="text-[11px] font-semibold text-gray-800">Company and job (optional)</p>
-                                    <p className="text-[11px] text-gray-500">
-                                        Link this candidate to a job posting when you save.
-                                    </p>
-                                    <BulkJobLinkSelectors
-                                        compact
-                                        jobs={bulkContext.bulkJobLink.availableJobs}
-                                        leadId={bulkLinkLeadId}
-                                        jobDescriptionId={bulkLinkJobId}
-                                        onLeadChange={setBulkLinkLeadId}
-                                        onJobChange={setBulkLinkJobId}
-                                        disabled={submitting || parsingResume}
-                                    />
-                                    {bulkContext.bulkJobLink.availableJobs.length === 0 && (
-                                        <p className="text-xs text-amber-700">
-                                            Loading jobs or none available — you can save without linking, or wait for the list to load.
-                                        </p>
-                                    )}
-                                </div>
-                            ) : null}
-                        </>
-                    }
                     resumeSlot={
                         <ResumeUploadCard
                             file={resumeFile}
@@ -876,61 +869,63 @@ export function AddCandidateModal({
                     onSubmit={handleSubmit}
                     onKeyDownCapture={blockImplicitSubmitOnEnter}
                     className={cn(
-                        'flex min-h-0 flex-1 flex-col',
+                        'flex min-h-0 flex-1 flex-col overflow-hidden',
                         showResumePreview ? 'min-w-0 row-start-2 lg:col-start-1 lg:row-start-2' : '',
                     )}
                 >
-                    <AddCandidateFormBody
-                        form={form}
-                        errors={errors}
-                        onUpdate={upd}
-                        onBlurValidate={blurValidate}
-                        secondaryEmailInput={secondaryEmailInput}
-                        setSecondaryEmailInput={setSecondaryEmailInput}
-                        onAddSecondaryEmail={addSecondaryEmail}
-                        onClearSecondaryEmailInputError={() =>
-                            setErrors((prev) => ({ ...prev, secondary_email_input: '' }))
-                        }
-                        skillInput={skillInput}
-                        setSkillInput={setSkillInput}
-                        tagInput={tagInput}
-                        setTagInput={setTagInput}
-                        onAddSkill={addSkill}
-                        onAddTag={addTag}
-                        offerLetterFile={offerLetterFile}
-                        onOfferLetterChange={(f) => {
-                            setOfferLetterFile(f);
-                            if (f) setStripExistingOfferLetter(false);
-                            if (!f) setOfferLetterInputKey((k) => k + 1);
-                            setErrors((p) => ({ ...p, offer_letter: '' }));
-                        }}
-                        savedOfferLetterUrl={detailDocUrls.offer_letter ?? initialData?.offer_letter}
-                        stripOfferLetter={stripExistingOfferLetter}
-                        onStripOfferLetter={() => setStripExistingOfferLetter(true)}
-                        offerLetterInputKey={offerLetterInputKey}
-                        offerLetterError={errors.offer_letter}
-                        isEdit={Boolean(initialData)}
-                        banners={
-                            <>
-                                {errors.general ? (
-                                    <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-600">
-                                        {errors.general}
-                                    </div>
-                                ) : null}
-                                {loadingDetail ? (
-                                    <div role="status" className="rounded-lg border border-purple-100 bg-purple-50 p-3 text-sm text-purple-700">
-                                        Loading full candidate details...
-                                    </div>
-                                ) : null}
-                                <ResumeAutofillBanners
-                                    parsingResume={parsingResume}
-                                    resumeAutofillInfo={resumeAutofillInfo}
-                                    resumeAutofillError={resumeAutofillError}
-                                    onCancelParse={cancelResumeParse}
-                                />
-                            </>
-                        }
-                    />
+                    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                        {jobLinkFormSection}
+                        <AddCandidateFormBody
+                            scrollContainer="parent"
+                            className="pt-5"
+                            form={form}
+                            errors={errors}
+                            onUpdate={upd}
+                            onBlurValidate={blurValidate}
+                            secondaryEmailInput={secondaryEmailInput}
+                            setSecondaryEmailInput={setSecondaryEmailInput}
+                            onAddSecondaryEmail={addSecondaryEmail}
+                            skillInput={skillInput}
+                            setSkillInput={setSkillInput}
+                            tagInput={tagInput}
+                            setTagInput={setTagInput}
+                            onAddSkill={addSkill}
+                            onAddTag={addTag}
+                            offerLetterFile={offerLetterFile}
+                            onOfferLetterChange={(f) => {
+                                setOfferLetterFile(f);
+                                if (f) setStripExistingOfferLetter(false);
+                                if (!f) setOfferLetterInputKey((k) => k + 1);
+                                setErrors((p) => ({ ...p, offer_letter: '' }));
+                            }}
+                            savedOfferLetterUrl={detailDocUrls.offer_letter ?? initialData?.offer_letter}
+                            stripOfferLetter={stripExistingOfferLetter}
+                            onStripOfferLetter={() => setStripExistingOfferLetter(true)}
+                            offerLetterInputKey={offerLetterInputKey}
+                            offerLetterError={errors.offer_letter}
+                            isEdit={Boolean(initialData)}
+                            banners={
+                                <>
+                                    {errors.general ? (
+                                        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-600">
+                                            {errors.general}
+                                        </div>
+                                    ) : null}
+                                    {loadingDetail ? (
+                                        <div role="status" className="rounded-lg border border-purple-100 bg-purple-50 p-3 text-sm text-purple-700">
+                                            Loading full candidate details...
+                                        </div>
+                                    ) : null}
+                                    <ResumeAutofillBanners
+                                        parsingResume={parsingResume}
+                                        resumeAutofillInfo={resumeAutofillInfo}
+                                        resumeAutofillError={resumeAutofillError}
+                                        onCancelParse={cancelResumeParse}
+                                    />
+                                </>
+                            }
+                        />
+                    </div>
                 </form>
 
                 {showResumePreview ? (

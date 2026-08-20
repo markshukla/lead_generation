@@ -30,6 +30,13 @@ ALLOWED_ATTACHMENT_TYPES = getattr(
 _s3_config_validated = False
 
 
+def _s3_setting(name: str, default=None):
+    value = getattr(settings, name, None)
+    if value not in (None, ""):
+        return value
+    return os.environ.get(name, default)
+
+
 def _storage_backend() -> str:
     if getattr(settings, "USE_S3", False):
         return "s3"
@@ -54,7 +61,7 @@ def validate_s3_config() -> None:
     if not getattr(settings, "USE_IAM_ROLE", False):
         required.extend(["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"])
 
-    missing = [key for key in required if not getattr(settings, key, None)]
+    missing = [key for key in required if not _s3_setting(key)]
     if missing:
         raise ValueError(f"Missing S3 configuration: {', '.join(missing)}")
 
@@ -74,15 +81,19 @@ def get_s3_client():
     """Return a configured boto3 S3 client."""
     _ensure_s3_config_validated()
 
-    if getattr(settings, "AWS_ACCESS_KEY_ID", None):
+    access_key = _s3_setting("AWS_ACCESS_KEY_ID")
+    secret_key = _s3_setting("AWS_SECRET_ACCESS_KEY")
+    region = _s3_setting("AWS_S3_REGION_NAME")
+
+    if access_key:
         return boto3.client(
             "s3",
-            aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
-            aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
-            region_name=settings.AWS_S3_REGION_NAME,
+            aws_access_key_id=access_key,
+            aws_secret_access_key=secret_key,
+            region_name=region,
         )
 
-    return boto3.client("s3", region_name=settings.AWS_S3_REGION_NAME)
+    return boto3.client("s3", region_name=region)
 
 
 def extract_s3_key(file_or_path) -> Optional[str]:
@@ -153,8 +164,9 @@ def build_private_file_url(file_or_path, request=None, expires_in: int = 3600) -
         if not key:
             return None
         try:
+            bucket_name = _s3_setting("AWS_STORAGE_BUCKET_NAME")
             params = {
-                "Bucket": settings.AWS_STORAGE_BUCKET_NAME,
+                "Bucket": bucket_name,
                 "Key": key,
                 "ResponseContentDisposition": "inline",
             }
@@ -236,7 +248,8 @@ def upload_attachment_to_s3(
         return _upload_attachment_local(file_bytes, original_filename)
 
     s3_client = get_s3_client()
-    bucket_name = settings.AWS_STORAGE_BUCKET_NAME
+    bucket_name = _s3_setting("AWS_STORAGE_BUCKET_NAME")
+    region = _s3_setting("AWS_S3_REGION_NAME")
     filename = os.path.basename(original_filename)
     s3_key = _build_attachment_relative_path(original_filename)
 
@@ -256,7 +269,7 @@ def upload_attachment_to_s3(
                 ContentType="application/octet-stream",
             )
 
-            s3_url = f"https://{bucket_name}.s3.{settings.AWS_S3_REGION_NAME}.amazonaws.com/{s3_key}"
+            s3_url = f"https://{bucket_name}.s3.{region}.amazonaws.com/{s3_key}"
             logger.info("S3 upload success: %s -> %s", filename, s3_key)
             return s3_url
 

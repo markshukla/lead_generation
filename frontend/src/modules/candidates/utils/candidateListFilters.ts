@@ -3,6 +3,12 @@ import type {
     CandidateRangeFilters,
     CandidateTextFilters,
 } from '@/modules/candidates/components/CandidatesFilterFacets';
+import { CANDIDATE_RANGE_FILTER_SPECS } from '@/modules/candidates/constants/candidateRangeFilterSpecs';
+import {
+    hasInvalidRangeFilters,
+    isRangeFilterValid,
+    validateRangeFilters,
+} from '@/shared/validation/rangeFilters';
 
 export const TEXT_CHIP_LABELS: Record<keyof CandidateTextFilters, string> = {
     search: 'Search',
@@ -64,17 +70,19 @@ export function buildCandidateApiParams(
     if (trim(text.designation)) params.designation = trim(text.designation);
     if (trim(text.skill)) params.skill = trim(text.skill);
     if (trim(text.notice_period)) params.notice_period = trim(text.notice_period);
-    if (trim(range.years_exp_min)) params.years_exp_min = trim(range.years_exp_min);
-    if (trim(range.years_exp_max)) params.years_exp_max = trim(range.years_exp_max);
-    if (trim(range.current_ctc_min)) params.current_ctc_min = trim(range.current_ctc_min);
-    if (trim(range.current_ctc_max)) params.current_ctc_max = trim(range.current_ctc_max);
-    if (trim(range.expected_ctc_min)) params.expected_ctc_min = trim(range.expected_ctc_min);
-    if (trim(range.expected_ctc_max)) params.expected_ctc_max = trim(range.expected_ctc_max);
-    if (trim(range.expected_joining_from)) {
-        params.expected_joining_from = trim(range.expected_joining_from).slice(0, 10);
-    }
-    if (trim(range.expected_joining_to)) {
-        params.expected_joining_to = trim(range.expected_joining_to).slice(0, 10);
+
+    for (const spec of CANDIDATE_RANGE_FILTER_SPECS) {
+        if (!isRangeFilterValid(range, spec)) continue;
+        const minValue = trim(range[spec.minKey]);
+        const maxValue = trim(range[spec.maxKey]);
+        if (minValue) {
+            params[spec.apiMinKey] =
+                spec.kind === 'date' ? minValue.slice(0, 10) : minValue;
+        }
+        if (maxValue) {
+            params[spec.apiMaxKey] =
+                spec.kind === 'date' ? maxValue.slice(0, 10) : maxValue;
+        }
     }
     const status = statusFilterToParam(statusFilter);
     if (status) params.status = status;
@@ -128,30 +136,22 @@ export function buildCandidateFilterChips(input: {
         });
     });
 
-    if (trim(input.rangeFilters.years_exp_min) || trim(input.rangeFilters.years_exp_max)) {
+    for (const spec of CANDIDATE_RANGE_FILTER_SPECS) {
+        const minValue = trim(input.rangeFilters[spec.minKey]);
+        const maxValue = trim(input.rangeFilters[spec.maxKey]);
+        if (!minValue && !maxValue) continue;
+
+        if (spec.kind === 'date') {
+            chips.push({
+                id: spec.id,
+                label: `${spec.chipLabel}: ${minValue ? formatFilterChipDate(minValue) : '…'} – ${maxValue ? formatFilterChipDate(maxValue) : '…'}`,
+            });
+            continue;
+        }
+
         chips.push({
-            id: 'years_exp',
-            label: `Experience: ${trim(input.rangeFilters.years_exp_min) || '…'}–${trim(input.rangeFilters.years_exp_max) || '…'}`,
-        });
-    }
-    if (trim(input.rangeFilters.current_ctc_min) || trim(input.rangeFilters.current_ctc_max)) {
-        chips.push({
-            id: 'current_ctc',
-            label: `Current CTC: ${trim(input.rangeFilters.current_ctc_min) || '…'}–${trim(input.rangeFilters.current_ctc_max) || '…'}`,
-        });
-    }
-    if (trim(input.rangeFilters.expected_ctc_min) || trim(input.rangeFilters.expected_ctc_max)) {
-        chips.push({
-            id: 'expected_ctc',
-            label: `Expected CTC: ${trim(input.rangeFilters.expected_ctc_min) || '…'}–${trim(input.rangeFilters.expected_ctc_max) || '…'}`,
-        });
-    }
-    if (trim(input.rangeFilters.expected_joining_from) || trim(input.rangeFilters.expected_joining_to)) {
-        const from = trim(input.rangeFilters.expected_joining_from);
-        const to = trim(input.rangeFilters.expected_joining_to);
-        chips.push({
-            id: 'expected_joining',
-            label: `Joining: ${from ? formatFilterChipDate(from) : '…'} – ${to ? formatFilterChipDate(to) : '…'}`,
+            id: spec.id,
+            label: `${spec.chipLabel}: ${minValue || '…'}–${maxValue || '…'}`,
         });
     }
     if (input.statusFilter && input.statusFilter !== 'All Status') {
@@ -162,4 +162,14 @@ export function buildCandidateFilterChips(input: {
     }
 
     return chips;
+}
+
+export function validateCandidateRangeFilters(
+    rangeFilters: CandidateRangeFilters,
+): Record<string, string | undefined> {
+    return validateRangeFilters(rangeFilters, CANDIDATE_RANGE_FILTER_SPECS);
+}
+
+export function candidateRangeFiltersAreInvalid(rangeFilters: CandidateRangeFilters): boolean {
+    return hasInvalidRangeFilters(validateCandidateRangeFilters(rangeFilters));
 }

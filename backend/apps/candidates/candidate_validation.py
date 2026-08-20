@@ -35,6 +35,34 @@ EMAIL_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$", re.IGNORECASE)
 
 _EMAIL_VALIDATOR = EmailValidator()
 
+INVALID_EMAIL_MESSAGE = "Enter a valid email address (e.g. name@example.com)."
+
+_TLD_PATTERN = re.compile(r"^[a-zA-Z]{2,}$")
+
+
+def _email_tld_is_valid(email: str) -> bool:
+    """Final domain segment after the last dot must be letters only, at least 2 chars."""
+    at_index = email.rfind("@")
+    if at_index == -1:
+        return False
+    domain = email[at_index + 1 :]
+    last_dot = domain.rfind(".")
+    if last_dot == -1:
+        return False
+    tld = domain[last_dot + 1 :]
+    return bool(_TLD_PATTERN.match(tld))
+
+
+def _validate_email_format(email: str) -> None:
+    if not EMAIL_PATTERN.match(email):
+        raise ValueError(INVALID_EMAIL_MESSAGE)
+    try:
+        _EMAIL_VALIDATOR(email)
+    except Exception:
+        raise ValueError(INVALID_EMAIL_MESSAGE) from None
+    if not _email_tld_is_valid(email):
+        raise ValueError(INVALID_EMAIL_MESSAGE)
+
 _URL_VALIDATOR = URLValidator(schemes=("http", "https"))
 
 
@@ -59,12 +87,7 @@ def validate_primary_email_format(value: str | None) -> str:
         raise ValueError("Email address is required.")
     if len(email) > PRIMARY_EMAIL_MAX_LEN:
         raise ValueError("Email address is too long.")
-    if not EMAIL_PATTERN.match(email):
-        raise ValueError("Enter a valid email address (e.g. name@example.com).")
-    try:
-        _EMAIL_VALIDATOR(email)
-    except Exception:
-        raise ValueError("Enter a valid email address (e.g. name@example.com).") from None
+    _validate_email_format(email)
     return email
 
 
@@ -188,10 +211,8 @@ def validate_secondary_emails_list(secondary: list[str] | None, primary: str) ->
             continue
         seen.add(e)
         try:
-            _EMAIL_VALIDATOR(e)
-        except Exception:
+            _validate_email_format(e)
+        except ValueError:
             raise ValueError("One or more secondary emails are invalid. Remove or fix them.") from None
-        if not EMAIL_PATTERN.match(e):
-            raise ValueError("One or more secondary emails are invalid. Remove or fix them.")
         cleaned.append(e)
     return cleaned
