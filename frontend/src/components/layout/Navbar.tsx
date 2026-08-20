@@ -47,21 +47,23 @@ export function Navbar() {
 
             <div className="flex items-center gap-x-3 ml-auto">
                 {/* Messages icon */}
-                <button type="button" className="relative p-2 text-gray-400 hover:text-gray-600 rounded-lg hover:bg-gray-50 transition-colors">
-                    <span className="sr-only">View messages</span>
+                <button
+                    type="button"
+                    title="View messages"
+                    aria-label="View messages"
+                    className="relative p-2 text-gray-400 hover:text-gray-600 rounded-lg hover:bg-gray-50 transition-colors"
+                >
                     <Mail className="h-5 w-5" aria-hidden="true" />
-                    <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-purple-500 text-[10px] font-bold text-white ring-2 ring-white">
-                        2
-                    </span>
                 </button>
 
                 {/* Notifications icon */}
-                <button type="button" className="relative p-2 text-gray-400 hover:text-gray-600 rounded-lg hover:bg-gray-50 transition-colors">
-                    <span className="sr-only">View notifications</span>
+                <button
+                    type="button"
+                    title="View notifications"
+                    aria-label="View notifications"
+                    className="relative p-2 text-gray-400 hover:text-gray-600 rounded-lg hover:bg-gray-50 transition-colors"
+                >
                     <Bell className="h-5 w-5" aria-hidden="true" />
-                    <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-purple-500 text-[10px] font-bold text-white ring-2 ring-white">
-                        2
-                    </span>
                 </button>
 
                 {/* Separator */}
