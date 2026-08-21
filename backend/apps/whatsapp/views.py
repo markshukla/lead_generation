@@ -68,7 +68,8 @@ def _queue_webhook_payload(request) -> HttpResponse:
         logger.warning("Invalid webhook signature")
         return HttpResponse("Invalid Signature", status=403)
     logger.info("whatsapp_webhook_received")
-    print(f"WEBHOOK RECEIVED: {request.data}")
+    import json
+    print(f"WEBHOOK RECEIVED:\n{json.dumps(request.data, indent=2)}")
     try:
         process_whatsapp_webhook.delay(request.data)
     except Exception:
