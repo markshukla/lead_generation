@@ -301,7 +301,7 @@ function ContactCandidatePanelInner({
                 </div>
             </header>
 
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable]">
             {/* Profile — scrolls with tab content */}
             <div
                 id="contact-candidate-profile"

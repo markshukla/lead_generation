@@ -445,7 +445,7 @@ export function ChatArea({ contact, hideHeader, onContactUpdate }: { contact: an
                     <div
                         ref={scrollContainerRef}
                         onScroll={handleScroll}
-                        className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-4 [scrollbar-gutter:stable]"
+                        className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 [scrollbar-gutter:stable]"
                     >
                     <div className="space-y-4">
                         {isLoadingMore && (
