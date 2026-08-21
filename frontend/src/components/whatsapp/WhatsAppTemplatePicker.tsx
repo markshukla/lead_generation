@@ -190,7 +190,8 @@ function SelectedTemplateForm({
                             {Object.keys(variables).map((key) => (
                                 <div key={key} className="space-y-1">
                                     <label className="block truncate text-[10px] font-bold text-gray-500">
-                                        Variable {key}
+                                        {key.startsWith('header_') ? 'Header Variable ' : 'Body Variable '}
+                                        {key.replace('header_', '').replace('body_', '')}
                                     </label>
                                     <input
                                         type="text"
@@ -199,7 +200,7 @@ function SelectedTemplateForm({
                                             onVariablesChange({ ...variables, [key]: e.target.value })
                                         }
                                         className="w-full rounded-md border border-gray-300 bg-white px-2 py-1 text-xs text-gray-700 focus:border-sky-500 focus:outline-none"
-                                        placeholder={`Value for {{${key}}}`}
+                                        placeholder={`Value for {{${key.replace('header_', '').replace('body_', '')}}}`}
                                     />
                                 </div>
                             ))}
@@ -234,12 +235,15 @@ function SelectedTemplateForm({
                             )}
                             {selectedTemplate.header_type === 'TEXT' && selectedTemplate.header_content && (
                                 <p className="mb-1 border-b border-gray-100 pb-1 font-bold">
-                                    {selectedTemplate.header_content}
+                                    {selectedTemplate.header_content.replace(/\{\{([^}]+)\}\}/g, (match: string, p1: string) => {
+                                        const val = variables['header_' + p1.trim()];
+                                        return val ? resolvePlaceholders(val) : match;
+                                    })}
                                 </p>
                             )}
                             <p className="whitespace-pre-wrap">
                                 {selectedTemplate.body.replace(/\{\{([^}]+)\}\}/g, (match: string, p1: string) => {
-                                    const val = variables[p1.trim()];
+                                    const val = variables['body_' + p1.trim()];
                                     return val ? resolvePlaceholders(val) : match;
                                 })}
                             </p>

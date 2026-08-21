@@ -9,6 +9,71 @@ import { resolveMediaUrl } from '@/services/apiBaseUrl';
 import { useWhatsAppUnreadCount } from '@/hooks/useWhatsAppUnreadCount';
 import { WhatsAppEmptyWorkspace, WhatsAppTemplatePicker } from '@/components/whatsapp/WhatsAppTemplatePicker';
 
+const renderWhatsAppText = (text: string | undefined | null) => {
+    if (!text) return null;
+    
+    // Split text into lines to handle buttons at the bottom added by backend
+    const lines = text.split('\n');
+    const buttons: string[] = [];
+    const links: string[] = [];
+    
+    // Parse from bottom up to find buttons
+    let i = lines.length - 1;
+    for (; i >= 0; i--) {
+        const line = lines[i].trim();
+        if (!line) continue;
+        
+        // Match [Button] [Button]
+        if (/^(\[[^\]]+\]\s*)+$/.test(line)) {
+            const btnMatches = Array.from(line.matchAll(/\[([^\]]+)\]/g));
+            btnMatches.forEach(m => buttons.unshift(m[1])); 
+            continue;
+        }
+        
+        // Match 🔗 Link: url or 📞 Call: number
+        if (line.startsWith('🔗') || line.startsWith('📞')) {
+            links.unshift(line);
+            continue;
+        }
+        
+        break; // Stop when we hit normal text
+    }
+    
+    // The rest is normal text
+    const normalText = lines.slice(0, i + 1).join('\n');
+    
+    // Apply WhatsApp Markdown formatting
+    const formattedText = normalText
+        // Bold: *text*
+        .replace(/\*([^*]+)\*/g, '<strong>$1</strong>')
+        // Italic: _text_
+        .replace(/_([^_]+)_/g, '<em>$1</em>')
+        // Strikethrough: ~text~
+        .replace(/~([^~]+)~/g, '<del>$1</del>')
+        // Code: ```text```
+        .replace(/```([^`]+)```/g, '<code class="bg-gray-100 p-1 rounded font-mono text-xs">$1</code>');
+
+    return (
+        <div className="flex flex-col">
+            <div 
+                className="text-[13px] leading-relaxed whitespace-pre-wrap"
+                dangerouslySetInnerHTML={{ __html: formattedText }}
+            />
+            
+            {(buttons.length > 0 || links.length > 0) && (
+                <div className="mt-1.5 flex flex-col border-t border-black/10 pt-1">
+                    {links.map((link, idx) => (
+                        <div key={'link'+idx} className="text-center text-[#0284c7] font-medium py-1.5 text-[13px] border-b border-black/5 last:border-0 truncate">{link}</div>
+                    ))}
+                    {buttons.map((btn, idx) => (
+                        <div key={'btn'+idx} className="text-center text-[#0284c7] font-medium py-1.5 text-[13px] border-b border-black/5 last:border-0 truncate">{btn}</div>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+};
+
 export function ChatArea({ contact, hideHeader, onContactUpdate }: { contact: any | null; hideHeader?: boolean; onContactUpdate?: (data?: any) => void }) {
     const handleWebSocketMessage = useCallback((msgData: any) => {
         onContactUpdate?.(msgData);
@@ -111,16 +176,28 @@ export function ChatArea({ contact, hideHeader, onContactUpdate }: { contact: an
     // Auto-extract variables when template selected
     useEffect(() => {
         if (selectedTemplate) {
-            const matches = Array.from(selectedTemplate.body.matchAll(/\{\{([^}]+)\}\}/g)).map((m: any) => m[1].trim());
-            const uniqueVars = Array.from(new Set(matches)) as string[];
             const initialVars: Record<string, string> = {};
-            uniqueVars.forEach((v, index) => {
+            
+            if (selectedTemplate.header_type === 'TEXT' && selectedTemplate.header_content) {
+                const headerMatches = Array.from(selectedTemplate.header_content.matchAll(/\{\{([^}]+)\}\}/g)).map((m: any) => m[1].trim());
+                Array.from(new Set(headerMatches)).forEach((v: any, index) => {
+                    if (index === 0 && contact?.name) {
+                        initialVars[`header_${v}`] = contact.name.split(' ')[0];
+                    } else {
+                        initialVars[`header_${v}`] = '';
+                    }
+                });
+            }
+
+            const bodyMatches = Array.from(selectedTemplate.body.matchAll(/\{\{([^}]+)\}\}/g)).map((m: any) => m[1].trim());
+            Array.from(new Set(bodyMatches)).forEach((v: any, index) => {
                 if (index === 0 && contact?.name) {
-                    initialVars[v] = contact.name; // Smart default: populates {{1}} with contact name
+                    initialVars[`body_${v}`] = contact.name;
                 } else {
-                    initialVars[v] = '';
+                    initialVars[`body_${v}`] = '';
                 }
             });
+            
             setVariables(initialVars);
         } else {
             setVariables({});
@@ -141,19 +218,34 @@ export function ChatArea({ contact, hideHeader, onContactUpdate }: { contact: an
         setIsSendingTemplate(true);
         try {
             let res;
-            const componentsData = Object.keys(variables).length > 0 ? [{
-                type: "body",
-                parameters: Object.keys(variables)
-                    .sort((a, b) => parseInt(a) - parseInt(b))
-                    .map(key => {
-                        const val = resolvePlaceholders(variables[key]).trim();
-                        return {
-                            type: "text",
-                            text: val || " ",
-                            parameter_name: key
-                        };
-                    })
-            }] : [];
+            const headerVars = Object.keys(variables).filter(k => k.startsWith('header_'));
+            const bodyVars = Object.keys(variables).filter(k => k.startsWith('body_'));
+
+            const componentsData: any[] = [];
+            
+            if (headerVars.length > 0) {
+                componentsData.push({
+                    type: "header",
+                    parameters: headerVars
+                        .sort((a, b) => parseInt(a.replace('header_', '')) - parseInt(b.replace('header_', '')))
+                        .map(key => {
+                            const val = resolvePlaceholders(variables[key]).trim();
+                            return { type: "text", text: val || " " };
+                        })
+                });
+            }
+
+            if (bodyVars.length > 0) {
+                componentsData.push({
+                    type: "body",
+                    parameters: bodyVars
+                        .sort((a, b) => parseInt(a.replace('body_', '')) - parseInt(b.replace('body_', '')))
+                        .map(key => {
+                            const val = resolvePlaceholders(variables[key]).trim();
+                            return { type: "text", text: val || " " };
+                        })
+                });
+            }
 
             if (templateHeaderFile) {
                 const formData = new FormData();
@@ -617,10 +709,10 @@ export function ChatArea({ contact, hideHeader, onContactUpdate }: { contact: an
                                                             <img src={msg.attachment_url.startsWith('http') ? msg.attachment_url : resolveMediaUrl(msg.attachment_url)} alt="Template Media" className="rounded max-w-full max-h-[250px] object-cover" />
                                                         </div>
                                                     )}
-                                                    <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
+                                                    {renderWhatsAppText(msg.content)}
                                                 </div>
                                             ) : (
-                                                <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
+                                                renderWhatsAppText(msg.content)
                                             )}
                                             <div className="text-[10px] mt-1 flex justify-end items-center gap-1 text-gray-500">
                                                 <span>

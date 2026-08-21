@@ -37,6 +37,8 @@ logger = logging.getLogger(__name__)
 
 def _send_meta_payload(msg, phone_number_id, access_token, payload, api_version="v17.0"):
     url = messages_api_url(phone_number_id, version=api_version)
+    import json
+    logger.info(f"Sending Meta payload: {json.dumps(payload, indent=2)}")
     response = requests.post(url, headers=meta_json_headers(access_token), json=payload)
     apply_meta_send_response(msg, response, response.json())
 
