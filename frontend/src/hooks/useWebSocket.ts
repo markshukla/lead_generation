@@ -13,6 +13,8 @@ export function useWebSocket(
     const ws = useRef<WebSocket | null>(null);
 
     useEffect(() => {
+        setMessages([]);
+        setNextPageUrl(null);
         if (!contactId) return;
 
         let reconnectTimer: ReturnType<typeof setTimeout>;

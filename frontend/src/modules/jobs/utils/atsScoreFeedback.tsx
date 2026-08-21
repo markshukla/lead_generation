@@ -88,30 +88,7 @@ function buildSuccessAtsTooltipContent(feedback: CandidateJobAtsFeedback): React
                 </div>
             ) : null}
 
-            {baseScore != null || adj?.adjustment != null || penaltyRows.length > 0 ? (
-                <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
-                        AI Adjustments
-                    </p>
-                    <ul className="mt-0.5 space-y-0.5 text-gray-800">
-                        {baseScore != null && baseScore !== '' ? (
-                            <li>
-                                Base Score: <span className="font-medium">{String(baseScore)}</span>
-                            </li>
-                        ) : null}
-                        {adj?.adjustment != null && adj.adjustment !== '' ? (
-                            <li>
-                                Adjustment: <span className="font-medium">{String(adj.adjustment)}</span>
-                            </li>
-                        ) : null}
-                        {penaltyRows.map((row) => (
-                            <li key={row.label}>
-                                {row.label}: <span className="font-medium">{row.value}</span>
-                            </li>
-                        ))}
-                    </ul>
-                </div>
-            ) : null}
+
 
             {feedback.matchReason ? (
                 <div>
@@ -257,8 +234,6 @@ export function buildAtsTooltipPlainText(
             if (value != null && value !== '') lines.push(`${label}: ${value}`);
         }
 
-        const baseScore = feedback.score ?? feedback.adjustment_details?.baseScore;
-        if (baseScore != null) lines.push(`Base Score: ${baseScore}`);
 
         if (feedback.matchReason) lines.push(`Summary: ${feedback.matchReason}`);
         if (feedback.code) lines.push(`Code: ${feedback.code}`);
