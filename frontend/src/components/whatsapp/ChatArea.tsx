@@ -143,11 +143,16 @@ export function ChatArea({ contact, hideHeader, onContactUpdate }: { contact: an
             let res;
             const componentsData = Object.keys(variables).length > 0 ? [{
                 type: "body",
-                parameters: Object.keys(variables).map(key => ({
-                    type: "text",
-                    text: resolvePlaceholders(variables[key]),
-                    parameter_name: key
-                }))
+                parameters: Object.keys(variables)
+                    .sort((a, b) => parseInt(a) - parseInt(b))
+                    .map(key => {
+                        const val = resolvePlaceholders(variables[key]).trim();
+                        return {
+                            type: "text",
+                            text: val || " ",
+                            parameter_name: key
+                        };
+                    })
             }] : [];
 
             if (templateHeaderFile) {

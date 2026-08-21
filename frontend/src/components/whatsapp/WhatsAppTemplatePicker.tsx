@@ -184,8 +184,7 @@ function SelectedTemplateForm({
                             Fill Variables
                         </p>
                         <p className="mb-2 text-[10px] text-blue-600">
-                            Use static text or candidate placeholders: <code>{'{first_name}'}</code>,{' '}
-                            <code>{'{full_name}'}</code>, <code>{'{company}'}</code>, <code>{'{email}'}</code>.
+                            💡 <strong>Tip:</strong> Type <code>{'{first_name}'}</code>, <code>{'{company}'}</code>, or <code>{'{email}'}</code> to auto-fill the candidate's details.
                         </p>
                         <div className="grid grid-cols-2 gap-2">
                             {Object.keys(variables).map((key) => (
@@ -260,7 +259,7 @@ function SelectedTemplateForm({
                 <button
                     type="button"
                     onClick={onSendTemplate}
-                    disabled={isSendingTemplate || Object.values(variables).some((v) => !v.trim())}
+                    disabled={isSendingTemplate}
                     className="flex flex-1 items-center justify-center gap-1.5 rounded bg-[#25d366] px-3 py-2 text-sm font-semibold text-white hover:bg-[#20ba59] disabled:cursor-not-allowed disabled:bg-gray-300"
                 >
                     {isSendingTemplate ? 'Sending...' : 'Send WhatsApp'}
