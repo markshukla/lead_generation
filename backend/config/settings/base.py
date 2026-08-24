@@ -559,7 +559,7 @@ RESUME_LLM_PROVIDER = (
     if _RESUME_LLM_PROVIDER_ENV
     else ("gemini" if GEMINI_API_KEY.strip() else "none")
 )
-RESUME_LLM_MODEL = env.str("RESUME_LLM_MODEL", default="gemini-2.5-flash-lite")
+RESUME_LLM_MODEL = env.str("RESUME_LLM_MODEL", default="gemini-3.5-flash-lite")
 # Tried only when the primary model responds with a recoverable error
 # (503 ServiceUnavailable, 504 DeadlineExceeded, 429 ResourceExhausted).
 # Set to an empty string to disable the automatic fallback.

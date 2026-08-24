@@ -101,7 +101,7 @@ def _run_gemini(prompt: str) -> dict[str, Any]:
     from google.api_core import exceptions as _gexc  # type: ignore  # noqa: WPS433
 
     timeout = int(getattr(settings, "RESUME_LLM_TIMEOUT_SECONDS", 12) or 12)
-    primary = (getattr(settings, "RESUME_LLM_MODEL", "gemini-2.5-flash-lite") or "").strip()
+    primary = (getattr(settings, "RESUME_LLM_MODEL", "gemini-3.5-flash-lite") or "").strip()
     fallback = (getattr(settings, "RESUME_LLM_FALLBACK_MODEL", "") or "").strip()
     candidates = [m for m in dict.fromkeys([primary, fallback]) if m]
     if not candidates:

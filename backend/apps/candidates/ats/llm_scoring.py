@@ -35,14 +35,11 @@ def classify_gemini_exception(exc: Exception) -> str:
 
 
 class GeminiScoringService:
-    def __init__(self):
-        self._model = None
-
-    @property
-    def model(self):
-        if self._model is None:
-            self._model = genai.GenerativeModel("gemini-2.5-flash-lite")
-        return self._model
+    def _get_models(self) -> list[str]:
+        primary = (getattr(settings, "RESUME_LLM_MODEL", "gemini-3.5-flash-lite") or "").strip() or "gemini-3.5-flash-lite"
+        fallback = (getattr(settings, "RESUME_LLM_FALLBACK_MODEL", "gemini-2.0-flash") or "").strip()
+        models = [m for m in dict.fromkeys([primary, fallback]) if m]
+        return models or ["gemini-3.5-flash-lite"]
 
     def build_prompt(self, resume_text: str, jd_text: str) -> str:
         return f"""You are an expert ATS (Applicant Tracking System) and HR resume analyzer.
@@ -102,10 +99,7 @@ Resume:
         job_id: int | None = None,
     ) -> dict[str, Any]:
         """
-        Score resume against JD via Gemini.
-
-        On success returns scoring feedback dict with ``score``.
-        On failure returns structured error dict with ``code`` (no score).
+        Score resume against JD via Gemini with automatic model fallback.
         """
         api_key = _configure_gemini()
         if not api_key:
@@ -135,81 +129,106 @@ Resume:
             )
 
         prompt = self.build_prompt(resume_text, jd_text)
+        models_to_try = self._get_models()
+        last_exception: Exception | None = None
 
-        try:
-            logger.info(
-                "ats_gemini_request candidate_id=%s job_id=%s resume_len=%s jd_len=%s",
-                candidate_id,
-                job_id,
-                len(resume_text),
-                len(jd_text),
-            )
-            response = self.model.generate_content(
-                prompt,
-                generation_config=genai.types.GenerationConfig(
-                    response_mime_type="application/json",
-                    temperature=0.0,
-                ),
-            )
-
-            response_text = (response.text or "").strip()
-            if response_text.startswith("```json"):
-                response_text = response_text[7:]
-                if response_text.endswith("```"):
-                    response_text = response_text[:-3]
-            response_text = response_text.strip()
-
-            feedback = json.loads(response_text)
-            if "score" not in feedback:
-                logger.error(
-                    "ats_gemini_invalid_response candidate_id=%s job_id=%s response=%s",
+        for model_name in models_to_try:
+            try:
+                logger.info(
+                    "ats_gemini_request model=%s candidate_id=%s job_id=%s resume_len=%s jd_len=%s",
+                    model_name,
                     candidate_id,
                     job_id,
-                    response_text[:500],
+                    len(resume_text),
+                    len(jd_text),
+                )
+                model_inst = genai.GenerativeModel(model_name)
+                response = model_inst.generate_content(
+                    prompt,
+                    generation_config=genai.types.GenerationConfig(
+                        response_mime_type="application/json",
+                        temperature=0.0,
+                    ),
+                )
+
+                response_text = (response.text or "").strip()
+                if response_text.startswith("```json"):
+                    response_text = response_text[7:]
+                    if response_text.endswith("```"):
+                        response_text = response_text[:-3]
+                response_text = response_text.strip()
+
+                feedback = json.loads(response_text)
+                if "score" not in feedback:
+                    logger.error(
+                        "ats_gemini_invalid_response model=%s candidate_id=%s job_id=%s response=%s",
+                        model_name,
+                        candidate_id,
+                        job_id,
+                        response_text[:500],
+                    )
+                    return ats_errors.build_ats_error_feedback(
+                        ats_errors.GEMINI_INVALID_RESPONSE,
+                        candidate_id=candidate_id,
+                        job_id=job_id,
+                        details={"response_preview": response_text[:300]},
+                    )
+
+                logger.info(
+                    "ats_gemini_success model=%s candidate_id=%s job_id=%s base_score=%s",
+                    model_name,
+                    candidate_id,
+                    job_id,
+                    feedback.get("score"),
+                )
+                return feedback
+
+            except json.JSONDecodeError as exc:
+                logger.error(
+                    "ats_gemini_json_error model=%s candidate_id=%s job_id=%s error=%s",
+                    model_name,
+                    candidate_id,
+                    job_id,
+                    exc,
                 )
                 return ats_errors.build_ats_error_feedback(
                     ats_errors.GEMINI_INVALID_RESPONSE,
                     candidate_id=candidate_id,
                     job_id=job_id,
-                    details={"response_preview": response_text[:300]},
+                    details={"parse_error": str(exc)},
                 )
+            except Exception as exc:
+                last_exception = exc
+                logger.warning(
+                    "ats_gemini_model_failed model=%s candidate_id=%s job_id=%s error=%s; attempting next fallback...",
+                    model_name,
+                    candidate_id,
+                    job_id,
+                    exc,
+                )
+                continue
 
-            logger.info(
-                "ats_gemini_success candidate_id=%s job_id=%s base_score=%s",
-                candidate_id,
-                job_id,
-                feedback.get("score"),
-            )
-            return feedback
-
-        except json.JSONDecodeError as exc:
-            logger.error(
-                "ats_gemini_json_error candidate_id=%s job_id=%s error=%s",
-                candidate_id,
-                job_id,
-                exc,
-            )
-            return ats_errors.build_ats_error_feedback(
-                ats_errors.GEMINI_INVALID_RESPONSE,
-                candidate_id=candidate_id,
-                job_id=job_id,
-                details={"parse_error": str(exc)},
-            )
-        except Exception as exc:
-            code = classify_gemini_exception(exc)
+        if last_exception:
+            code = classify_gemini_exception(last_exception)
             logger.exception(
                 "ats_gemini_error candidate_id=%s job_id=%s code=%s error=%s",
                 candidate_id,
                 job_id,
                 code,
-                exc,
+                last_exception,
             )
             return ats_errors.build_ats_error_feedback(
                 code,
                 candidate_id=candidate_id,
                 job_id=job_id,
-                details={"exception_type": type(exc).__name__, "exception_message": str(exc)},
+                details={"exception_type": type(last_exception).__name__, "exception_message": str(last_exception)},
             )
+
+        return ats_errors.build_ats_error_feedback(
+            ats_errors.GEMINI_INTERNAL_ERROR,
+            candidate_id=candidate_id,
+            job_id=job_id,
+        )
 
 
 llm_scoring_service = GeminiScoringService()

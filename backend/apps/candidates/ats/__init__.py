@@ -27,6 +27,10 @@ from apps.candidates.ats.constants import (
     PROFILE_TOTAL_POINTS,
 )
 from apps.candidates.ats.manager import (
+    create_and_queue_new_job_link,
+    dispatch_compute_job_link_ats_score,
+    dispatch_refresh_candidate_job_scores,
+    dispatch_refresh_job_candidate_scores,
     persist_job_link_ats_score,
     refresh_active_job_link_scores_for_candidate,
     score_and_persist_new_job_link,
@@ -59,7 +63,11 @@ __all__ = [
     "calculate_candidate_profile_ats_score",
     "calculate_job_match_ats_score",
     "calculate_job_match_ats_score_normalized",
+    "create_and_queue_new_job_link",
     "criteria_weight_map",
+    "dispatch_compute_job_link_ats_score",
+    "dispatch_refresh_candidate_job_scores",
+    "dispatch_refresh_job_candidate_scores",
     "persist_job_link_ats_score",
     "refresh_active_job_link_scores_for_candidate",
     "refresh_active_job_link_scores_for_job",

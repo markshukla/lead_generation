@@ -15,6 +15,7 @@ from apps.candidates.ats.refresh import (
     job_update_affects_ats_scoring,
     refresh_active_job_link_scores_for_job,
 )
+from apps.candidates.ats.manager import dispatch_refresh_job_candidate_scores
 from apps.candidates.best_job_match import (
     build_match_params,
     describe_match,
@@ -101,7 +102,7 @@ def update_job(instance: JobDescription, validated_data: dict) -> JobDescription
 
         extract_and_persist_jd_raw_text(updated)
     if should_refresh_ats:
-        refresh_active_job_link_scores_for_job(job=updated, trigger="job_update")
+        dispatch_refresh_job_candidate_scores(job_id=updated.pk, trigger="job_update")
     return updated
 
 

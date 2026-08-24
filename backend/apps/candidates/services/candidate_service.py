@@ -26,6 +26,9 @@ from apps.candidates.choices import (
 from apps.candidates.models import Candidate
 from apps.candidates.models.candidate_job_corelation_model import CandidateJobCorelation
 from apps.candidates.ats.manager import (
+    create_and_queue_new_job_link,
+    dispatch_compute_job_link_ats_score,
+    dispatch_refresh_candidate_job_scores,
     persist_job_link_ats_score,
     refresh_active_job_link_scores_for_candidate,
     score_and_persist_new_job_link,
@@ -171,7 +174,7 @@ def update_candidate(
         from apps.candidates.ats.text_sources import extract_and_persist_resume_raw_text
 
         extract_and_persist_resume_raw_text(instance)
-    refresh_active_job_link_scores_for_candidate(instance, trigger="update_candidate")
+    dispatch_refresh_candidate_job_scores(instance.pk, trigger="update_candidate")
     if new_status is not _STATUS_NOT_IN_PAYLOAD:
         from apps.candidates.services.candidate_status_pipeline import sync_candidate_pipeline_status
 
@@ -262,10 +265,8 @@ def link_candidate_to_job_description(
             update_fields.append("candidate_coordinator")
         if len(update_fields) > 1:
             existing.save(update_fields=update_fields)
-        persist_job_link_ats_score(
-            existing,
-            candidate=candidate,
-            job=job,
+        dispatch_compute_job_link_ats_score(
+            existing.pk,
             trigger="link_existing",
         )
         return existing
@@ -279,7 +280,7 @@ def link_candidate_to_job_description(
         }
         if candidate_coordinator_id is not _COORDINATOR_NOT_PROVIDED:
             create_kwargs["candidate_coordinator_id"] = candidate_coordinator_id
-        return score_and_persist_new_job_link(**create_kwargs)
+        return create_and_queue_new_job_link(**create_kwargs)
     except IntegrityError:
         logger.debug(
             "CandidateJobCorelation create race for candidate=%s job=%s",
@@ -292,10 +293,8 @@ def link_candidate_to_job_description(
             is_active=True,
         ).first()
         if link:
-            persist_job_link_ats_score(
-                link,
-                candidate=candidate,
-                job=job,
+            dispatch_compute_job_link_ats_score(
+                link.pk,
                 trigger="link_integrity_recovery",
             )
         return link

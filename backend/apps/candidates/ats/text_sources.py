@@ -139,12 +139,38 @@ def synthesize_jd_text_from_fields(job: JobDescription) -> str:
     return "\n".join(parts).strip()
 
 
+def synthesize_candidate_text_from_fields(candidate: Candidate) -> str:
+    """Build structured profile summary text from candidate fields."""
+    parts: list[str] = []
+    if candidate.full_name:
+        parts.append(f"Candidate Name: {candidate.full_name}")
+    if candidate.current_title or candidate.current_designation:
+        parts.append(f"Title / Designation: {candidate.current_title or candidate.current_designation}")
+    if candidate.skills and isinstance(candidate.skills, list):
+        parts.append(f"Skills: {', '.join(str(s) for s in candidate.skills)}")
+    if candidate.years_of_experience is not None:
+        parts.append(f"Experience: {candidate.years_of_experience} years")
+    if candidate.current_location or candidate.preferred_location:
+        loc = candidate.current_location or candidate.preferred_location
+        parts.append(f"Location: {loc}")
+    if candidate.expected_ctc or candidate.current_ctc:
+        ctc_info = []
+        if candidate.current_ctc:
+            ctc_info.append(f"Current CTC: {candidate.current_ctc}")
+        if candidate.expected_ctc:
+            ctc_info.append(f"Expected CTC: {candidate.expected_ctc}")
+        parts.append(" | ".join(ctc_info))
+    if candidate.notice_period:
+        parts.append(f"Notice Period: {candidate.notice_period}")
+    return "\n".join(parts).strip()
+
+
 def resolve_resume_text(candidate: Candidate) -> tuple[str | None, str | None, dict[str, Any]]:
     """
     Resolve resume plain text.
 
-    Returns (text, error_code, details).
-    error_code is None when text is available.
+    Combines latest candidate profile fields with resume document text so edits to
+    skills, experience, location, CTC, or notice period immediately update ATS scores.
     """
     details: dict[str, Any] = {
         "resume_exists": bool(getattr(candidate, "resume", None)),
@@ -152,26 +178,36 @@ def resolve_resume_text(candidate: Candidate) -> tuple[str | None, str | None, d
     }
 
     raw = (getattr(candidate, "resume_raw_text", None) or "").strip()
+    profile_summary = synthesize_candidate_text_from_fields(candidate)
+
     if raw:
         details["source"] = "resume_raw_text"
+        if profile_summary:
+            return f"Candidate Profile Overview:\n{profile_summary}\n\nResume Details:\n{raw}", None, details
         return raw, None, details
 
-    if not candidate.resume:
-        return None, ats_errors.RESUME_NOT_UPLOADED, details
+    if candidate.resume:
+        text, _, extract_details = _extract_text_from_file_field(
+            candidate.resume,
+            supported_extensions=RESUME_EXTENSIONS,
+            resource_label="resume",
+        )
+        details.update(extract_details)
+        details["source"] = "resume_file_extraction"
 
-    text, _, extract_details = _extract_text_from_file_field(
-        candidate.resume,
-        supported_extensions=RESUME_EXTENSIONS,
-        resource_label="resume",
-    )
-    details.update(extract_details)
-    details["source"] = "resume_file_extraction"
+        if text:
+            if profile_summary:
+                return f"Candidate Profile Overview:\n{profile_summary}\n\nResume Details:\n{text}", None, details
+            return text, None, details
+        if extract_details.get("extraction_error"):
+            return None, ats_errors.RESUME_TEXT_EXTRACTION_FAILED, details
+        return None, ats_errors.RESUME_TEXT_EMPTY, details
 
-    if text:
-        return text, None, details
-    if extract_details.get("extraction_error"):
-        return None, ats_errors.RESUME_TEXT_EXTRACTION_FAILED, details
-    return None, ats_errors.RESUME_TEXT_EMPTY, details
+    if profile_summary:
+        details["source"] = "structured_fields"
+        return profile_summary, None, details
+
+    return None, ats_errors.RESUME_NOT_UPLOADED, details
 
 
 def resolve_jd_text(job: JobDescription) -> tuple[str | None, str | None, dict[str, Any]]:
