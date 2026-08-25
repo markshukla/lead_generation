@@ -42,10 +42,10 @@ backend/static/
 backend/logs/
 backend/*.log
 backend/token_cache.json
-# Ignore ad-hoc local management commands; tracked commands are whitelisted below.
+# Ignore ad-hoc local management commands and keep migration retry helpers local-only.
 backend/core/management/commands/*
 !backend/core/management/commands/__init__.py
-!backend/core/management/commands/migrate_s3_to_supabase.py
+backend/core/management/commands/migrate_s3_to_supabase.py
 
 # Python tests and coverage
 .coverage
