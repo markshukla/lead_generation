@@ -46,3 +46,14 @@ class BuildDatedStoragePathTests(SimpleTestCase):
         self.assertTrue(path.startswith("offer_letters/2026/08/19/"))
         self.assertTrue(path.endswith("_signed.pdf"))
         self.assertNotIn("\\", path)
+
+    def test_sanitizes_unicode_basename_for_new_uploads(self):
+        path = build_dated_storage_path(
+            "attachments",
+            "Manoj Burji – Qa.pdf",
+            now=self.FIXED_NOW,
+        )
+
+        leaf = path.rsplit("/", maxsplit=1)[-1]
+        self.assertNotIn("–", leaf)
+        self.assertTrue(leaf.endswith(".pdf"))

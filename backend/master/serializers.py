@@ -1,8 +1,13 @@
+from __future__ import annotations
+
 from rest_framework import serializers
 
-class StatusCodeSerializer(serializers.Serializer):
-    """
-    Serializer for returning a status code message
-    """
+from master.models import Location
 
-    details = serializers.CharField()
+
+class LocationSearchSerializer(serializers.ModelSerializer):
+    label = serializers.CharField(source="display_label", read_only=True)
+
+    class Meta:
+        model = Location
+        fields = ("id", "label", "city", "state")

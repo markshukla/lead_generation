@@ -52,7 +52,7 @@ class AtsErrorCatalogTests(SimpleTestCase):
 
 class ResumeTextResolutionTests(SimpleTestCase):
     def test_resume_not_uploaded(self):
-        candidate = Candidate(primary_email="a@example.com", full_name="A")
+        candidate = Candidate(primary_email="a@example.com")
         text, code, details = resolve_resume_text(candidate)
         self.assertIsNone(text)
         self.assertEqual(code, ats_errors.RESUME_NOT_UPLOADED)
@@ -65,7 +65,8 @@ class ResumeTextResolutionTests(SimpleTestCase):
             resume_raw_text="John Doe\nPython developer",
         )
         text, code, details = resolve_resume_text(candidate)
-        self.assertEqual(text, "John Doe\nPython developer")
+        self.assertIn("John Doe", text or "")
+        self.assertIn("Python developer", text or "")
         self.assertIsNone(code)
         self.assertEqual(details["source"], "resume_raw_text")
 
@@ -136,6 +137,7 @@ class AtsScoringErrorIntegrationTests(SimpleTestCase):
         )
 
     def test_missing_resume_returns_structured_error(self):
+        self.candidate.full_name = ""
         score, feedback = calculate_job_match_ats_score(self.candidate, self.job)
         self.assertEqual(score, 0)
         self.assertEqual(feedback["code"], ats_errors.RESUME_NOT_UPLOADED)
@@ -215,25 +217,55 @@ class GeminiExceptionClassificationTests(SimpleTestCase):
         code = classify_gemini_exception(Exception("Request timed out after 60s"))
         self.assertEqual(code, ats_errors.GEMINI_TIMEOUT)
 
-    @patch("apps.candidates.ats.llm_scoring._configure_gemini", return_value="test-key")
-    def test_gemini_timeout_returns_structured_error(self, _mock_key):
+    @patch("apps.candidates.ats.llm_scoring.generate_json_content")
+    @patch("apps.candidates.ats.llm_scoring.configure_gemini_api", return_value=True)
+    def test_gemini_timeout_returns_structured_error(self, _mock_configure, mock_generate):
         from apps.candidates.ats.llm_scoring import GeminiScoringService
+        from core.ai.gemini_client import GeminiCallError
 
+        mock_generate.side_effect = GeminiCallError(
+            "timeout",
+            last_exception=Exception("Deadline exceeded"),
+            models_tried=["primary"],
+        )
         service = GeminiScoringService()
-        service._model = MagicMock()
-        service._model.generate_content.side_effect = Exception("Deadline exceeded")
         result = service.score_resume_against_jd("resume text", "jd text")
         self.assertEqual(result["code"], ats_errors.GEMINI_TIMEOUT)
 
-    @patch("apps.candidates.ats.llm_scoring._configure_gemini", return_value="test-key")
-    def test_gemini_rate_limit_returns_structured_error(self, _mock_key):
+    @patch("apps.candidates.ats.llm_scoring.generate_json_content")
+    @patch("apps.candidates.ats.llm_scoring.configure_gemini_api", return_value=True)
+    def test_gemini_rate_limit_returns_structured_error(self, _mock_configure, mock_generate):
         from apps.candidates.ats.llm_scoring import GeminiScoringService
+        from core.ai.gemini_client import GeminiCallError
 
+        mock_generate.side_effect = GeminiCallError(
+            "quota",
+            last_exception=Exception("429 quota exceeded"),
+            models_tried=["primary"],
+        )
         service = GeminiScoringService()
-        service._model = MagicMock()
-        service._model.generate_content.side_effect = Exception("429 quota exceeded")
         result = service.score_resume_against_jd("resume text", "jd text")
         self.assertEqual(result["code"], ats_errors.GEMINI_RATE_LIMIT)
+
+
+class ResumeStorageMissingTests(SimpleTestCase):
+    @patch("apps.candidates.ats.text_sources._extract_text_from_file_field")
+    def test_missing_storage_returns_extraction_failed(self, mock_extract):
+        candidate = Candidate(full_name="Jane", primary_email="jane@example.com")
+        candidate.resume = MagicMock(name="resumes/missing.pdf")
+        mock_extract.return_value = (
+            None,
+            "pdfplumber/pypdf",
+            {
+                "file_name": "resumes/missing.pdf",
+                "storage_missing": True,
+                "storage_key": "resumes/missing.pdf",
+            },
+        )
+        text, code, details = resolve_resume_text(candidate)
+        self.assertIsNone(text)
+        self.assertEqual(code, ats_errors.RESUME_TEXT_EXTRACTION_FAILED)
+        self.assertTrue(details.get("storage_missing"))
 
 
 class ResumeFileExtractionTests(SimpleTestCase):

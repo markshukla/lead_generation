@@ -25,6 +25,7 @@ from core.serializers import (
     UserMiniSerializer,
 )
 from core.upload_limits import validate_jd_file_size
+from master.services.location_normalizer import coerce_location_field
 
 
 # ---------------------------------------------------------------------------
@@ -370,6 +371,12 @@ class CandidateCreateUpdateSerializer(CandidateProfileWriteValidationMixin, seri
             )
         except ValueError as exc:
             raise serializers.ValidationError(str(exc)) from exc
+
+    def validate_current_location(self, value):
+        return coerce_location_field(value)
+
+    def validate_preferred_location(self, value):
+        return coerce_location_field(value)
 
     def _existing_recruiter_job_ids(self) -> set[int]:
         if not self.instance:

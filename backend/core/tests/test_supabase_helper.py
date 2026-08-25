@@ -3,7 +3,8 @@ from unittest import mock
 from django.test import SimpleTestCase, override_settings
 
 from core import s3_helper, supabase_helper
-from core.storage_errors import StorageConfigurationError
+from core.storage_errors import StorageConfigurationError, StorageObjectNotFoundError
+from core.storage_key_utils import encode_object_key_for_api
 
 
 class _SupabaseAuthError(Exception):
@@ -42,7 +43,7 @@ class SupabaseHelperTests(SimpleTestCase):
 
         self.assertEqual(saved_name, "resumes/test.pdf")
         bucket.upload.assert_called_once_with(
-            "resumes/test.pdf",
+            encode_object_key_for_api("resumes/test.pdf"),
             b"%PDF-1.4",
             file_options={"content-type": "application/pdf", "upsert": "true"},
         )
@@ -55,7 +56,7 @@ class SupabaseHelperTests(SimpleTestCase):
         deleted = supabase_helper.delete_file("resumes/delete-me.pdf")
 
         self.assertTrue(deleted)
-        bucket.remove.assert_called_once_with(["resumes/delete-me.pdf"])
+        bucket.remove.assert_called_once_with([encode_object_key_for_api("resumes/delete-me.pdf")])
 
     @mock.patch("core.supabase_helper.SyncStorageClient")
     def test_exists_checks_storage_list_result(self, mock_storage_client):
@@ -75,11 +76,12 @@ class SupabaseHelperTests(SimpleTestCase):
         data = supabase_helper.download_file("resumes/test.pdf")
 
         self.assertEqual(data, b"hello")
-        bucket.download.assert_called_once_with("resumes/test.pdf")
+        bucket.download.assert_called_once_with(encode_object_key_for_api("resumes/test.pdf"))
 
     @mock.patch("core.supabase_helper.SyncStorageClient")
     def test_generate_signed_private_url_expands_relative_signed_path(self, mock_storage_client):
         client, bucket = self._build_client_and_bucket()
+        bucket.list.return_value = [{"name": "test.pdf"}]
         bucket.create_signed_url.return_value = {
             "signedURL": "/storage/v1/object/sign/test-bucket/resumes/test.pdf?token=abc"
         }
@@ -134,6 +136,41 @@ class SupabaseHelperTests(SimpleTestCase):
         )
         self.assertEqual(key, "resumes/test.pdf")
 
+    @mock.patch("core.supabase_helper.SyncStorageClient")
+    def test_signed_url_returns_none_when_object_missing(self, mock_storage_client):
+        client, bucket = self._build_client_and_bucket()
+        bucket.list.return_value = []
+        mock_storage_client.return_value = client
+
+        url = supabase_helper.generate_signed_private_url("resumes/missing.pdf")
+
+        self.assertIsNone(url)
+        bucket.create_signed_url.assert_not_called()
+
+    @mock.patch("core.supabase_helper.SyncStorageClient")
+    def test_download_raises_storage_object_not_found(self, mock_storage_client):
+        client, bucket = self._build_client_and_bucket()
+
+        class _NotFoundError(Exception):
+            status_code = 404
+
+        bucket.download.side_effect = _NotFoundError("Object not found")
+        mock_storage_client.return_value = client
+
+        with self.assertRaises(StorageObjectNotFoundError) as ctx:
+            supabase_helper.download_file("resumes/missing.pdf")
+        self.assertEqual(ctx.exception.storage_key, "resumes/missing.pdf")
+
+    @mock.patch("core.supabase_helper.SyncStorageClient")
+    def test_upload_encodes_unicode_filename(self, mock_storage_client):
+        client, bucket = self._build_client_and_bucket()
+        mock_storage_client.return_value = client
+        key = "attachments/2026/05/28/file – name.pdf"
+        supabase_helper.upload_bytes(b"data", key, content_type="application/pdf")
+        uploaded_key = bucket.upload.call_args[0][0]
+        self.assertNotIn("–", uploaded_key)
+        self.assertIn("%E2%80%93", uploaded_key)
+
 
 @override_settings(
     USE_S3=False,
@@ -162,7 +199,7 @@ class SupabaseLegacyMediaPrefixTests(SimpleTestCase):
         supabase_helper.upload_bytes(b"hello", "resumes/test.pdf")
 
         bucket.upload.assert_called_once_with(
-            "media/resumes/test.pdf",
+            encode_object_key_for_api("media/resumes/test.pdf"),
             b"hello",
             file_options={"content-type": "application/octet-stream", "upsert": "true"},
         )

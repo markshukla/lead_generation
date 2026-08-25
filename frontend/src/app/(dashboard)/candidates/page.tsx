@@ -15,6 +15,7 @@ import { useCandidateListFilters } from '@/modules/candidates/hooks/useCandidate
 
 import { ContactCandidatePanel, type ContactPanelTab } from '@/modules/candidates/components/ContactCandidatePanel';
 import { TextOverflowTooltip } from '@/components/ui/TextOverflowTooltip';
+import { LocationSuggestInput } from '@/components/ui/LocationSuggestInput';
 import { extractValidationFieldErrors, getApiError } from '@/lib/apiUtils';
 import {
     isValidEmail,
@@ -869,14 +870,11 @@ function CandidatesPageInner() {
                                                 >
                                                     {isInlineEditingCell(candidate, 'current_location') && inlineDraft ? (
                                                         <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                                                            <input
-                                                                type="text"
+                                                            <LocationSuggestInput
                                                                 value={inlineDraft.current_location}
-                                                                onChange={(e) => updateInlineDraft('current_location', e.target.value)}
-                                                                onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
-                                                                onClick={(e) => e.stopPropagation()}
-                                                                className={INLINE_INPUT}
+                                                                onChange={(next) => updateInlineDraft('current_location', next)}
                                                                 placeholder="Location"
+                                                                className={INLINE_INPUT}
                                                             />
                                                             {renderInlineEditControls(candidate, 'current_location')}
                                                         </div>
@@ -895,14 +893,11 @@ function CandidatesPageInner() {
                                                 >
                                                     {isInlineEditingCell(candidate, 'preferred_location') && inlineDraft ? (
                                                         <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                                                            <input
-                                                                type="text"
+                                                            <LocationSuggestInput
                                                                 value={inlineDraft.preferred_location}
-                                                                onChange={(e) => updateInlineDraft('preferred_location', e.target.value)}
-                                                                onKeyDown={(e) => void handleInlineKeyDown(e, candidate)}
-                                                                onClick={(e) => e.stopPropagation()}
-                                                                className={INLINE_INPUT}
+                                                                onChange={(next) => updateInlineDraft('preferred_location', next)}
                                                                 placeholder="Preferred location"
+                                                                className={INLINE_INPUT}
                                                             />
                                                             {renderInlineEditControls(candidate, 'preferred_location')}
                                                         </div>

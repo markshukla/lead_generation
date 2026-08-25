@@ -16,7 +16,7 @@ from django.core.exceptions import SuspiciousOperation
 from django.http import FileResponse, Http404
 
 from core.s3_helper import inferred_response_content_type
-from core.storage_errors import StorageConfigurationError, is_storage_configuration_error
+from core.storage_errors import StorageConfigurationError, StorageObjectNotFoundError, is_storage_configuration_error
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +53,7 @@ def storage_file_exists(file_field) -> bool:
 
 
 def _is_storage_not_found_error(exc: BaseException) -> bool:
-    if isinstance(exc, FileNotFoundError):
+    if isinstance(exc, (FileNotFoundError, StorageObjectNotFoundError)):
         return True
     if isinstance(exc, OSError) and getattr(exc, "errno", None) == 2:
         return True

@@ -1,24 +1,24 @@
-from rest_framework.views import APIView
-from rest_framework.response import Response
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
+
 from core.mixins import AuthenticatedOrAnonymousAPIMixin
-from master.helpers import search_google_places
-from master.api_descriptions import (
-    GoogleMapLocationSearchExtender_GET
-)
+from master.api_descriptions import LocationSearch_GET
+from master.selectors import search_locations
+from master.serializers import LocationSearchSerializer
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
-# Create your views here.
 
-class GoogleMapLocationSearchExtender(AuthenticatedOrAnonymousAPIMixin, APIView):
-    """
-    API endpoint for extended Google Map location search.
-    """
-    @extend_schema(**GoogleMapLocationSearchExtender_GET)
+class LocationSearchView(AuthenticatedOrAnonymousAPIMixin, APIView):
+    """Search curated India locations for autocomplete suggestions."""
+
+    @extend_schema(**LocationSearch_GET)
     def get(self, request):
-        input_text = request.query_params.get("input")
-        if not input_text:
-            return Response({"error": "input query param is required"}, status=400)
+        q = request.query_params.get("q", "")
+        try:
+            limit = int(request.query_params.get("limit", 10))
+        except (TypeError, ValueError):
+            limit = 10
 
-        descriptions = search_google_places(input_text)
-        return Response(descriptions)
-
+        locations = search_locations(q, limit=limit)
+        serializer = LocationSearchSerializer(locations, many=True)
+        return Response(serializer.data)

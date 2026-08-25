@@ -83,7 +83,7 @@ class AppJsonFormatter(JsonFormatter):
         log_record["path"] = _request_path_var.get()
         log_record["method"] = _method_var.get()
 
-        log_record["env"] = os.environ.get("ENVIRONMENT", "development")
+        log_record["env"] = getattr(settings, "ENVIRONMENT", "development")
 
         for attr in ("status_code", "duration_ms"):
             value = getattr(record, attr, None)

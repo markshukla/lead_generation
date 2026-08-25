@@ -2,7 +2,10 @@
 import os
 import sys
 
-from core.multiprocessing_utils import configure_spawn_safe_multiprocessing
+from core.multiprocessing_utils import configure_macos_fork_safety, configure_spawn_safe_multiprocessing
+
+configure_macos_fork_safety()
+
 
 def main():
     default_env = "dev"
@@ -17,16 +20,22 @@ def main():
 
     args = sys.argv[1:]  # skip manage.py
 
-    # Shortcut: run <env>
+    # Shortcut: run <env> [--stable]
+    # --stable disables autoreload (use if macOS still shows "Python quit unexpectedly").
     if args and args[0].lower() == "run":
-        if len(args) > 1 and args[1].lower() in settings_map:
-            env = args[1].lower()
+        run_args = [a for a in args[1:] if a != "--stable"]
+        if len(run_args) > 0 and run_args[0].lower() in settings_map:
+            env = run_args[0].lower()
         else:
             env = default_env
-            print(f"Unknown or missing environment, defaulting to {default_env}")
+            if args[1:] and "--stable" not in args[1:]:
+                print(f"Unknown or missing environment, defaulting to {default_env}")
         os.environ.setdefault("DJANGO_SETTINGS_MODULE", settings_map[env])
-       
-        sys.argv = [sys.argv[0]] + default_command
+
+        command = list(default_command)
+        if "--stable" in args[1:] or os.environ.get("DJANGO_RUNSERVER_NORELOAD") == "1":
+            command.append("--noreload")
+        sys.argv = [sys.argv[0]] + command
     else:
         if args and args[0] == "test":
             os.environ.setdefault("DJANGO_SETTINGS_MODULE", settings_map["test"])

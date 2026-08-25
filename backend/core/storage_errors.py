@@ -37,6 +37,14 @@ class StorageConfigurationError(Exception):
         super().__init__(message or STORAGE_CONFIGURATION_DEFAULT_MESSAGE)
 
 
+class StorageObjectNotFoundError(FileNotFoundError):
+    """Raised when a requested storage object does not exist."""
+
+    def __init__(self, storage_key: str, message: str | None = None) -> None:
+        self.storage_key = storage_key
+        super().__init__(message or f"Storage object not found: {storage_key}")
+
+
 def _client_error_code(exc: BaseException) -> str | None:
     try:
         from botocore.exceptions import ClientError

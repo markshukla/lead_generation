@@ -27,6 +27,7 @@ from apps.leads.models import Lead
 from core.upload_limits import validate_jd_file_size
 from core.s3_helper import build_private_file_url
 from core.serializers import UserMiniSerializer
+from master.services.location_normalizer import coerce_location_field
 
 User = get_user_model()
 
@@ -260,6 +261,9 @@ class JobDescriptionCreateUpdateSerializer(serializers.ModelSerializer):
             return validate_job_refer_links_list(value)
         except ValueError as exc:
             raise serializers.ValidationError(str(exc)) from exc
+
+    def validate_job_location(self, value):
+        return coerce_location_field(value)
 
     def validate_jd_description(self, value):
         if value is not None:

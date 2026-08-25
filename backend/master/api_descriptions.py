@@ -1,29 +1,28 @@
 from drf_spectacular.utils import OpenApiParameter
 
-from core.openapi_schema import openapi_error_400_schema
+from master.serializers import LocationSearchSerializer
 
-GoogleMapLocationSearchExtender_GET = {
-    "summary": "Search Google Places for location suggestions",
-    "description": "Search autocomplete suggestions from Google Places API, returns up to 10 location descriptions only.",
+LocationSearch_GET = {
+    "summary": "Search India location master for autocomplete suggestions",
+    "description": (
+        "Returns ranked location suggestions from the curated master table. "
+        "Free-text values not in the master remain valid on save."
+    ),
     "parameters": [
         OpenApiParameter(
-            name="input",
-            description="The text input to search (e.g. 'new')",
-            required=True,
-            type=str
+            name="q",
+            description="Search query (minimum 2 characters recommended)",
+            required=False,
+            type=str,
+        ),
+        OpenApiParameter(
+            name="limit",
+            description="Maximum number of suggestions (default 10, max 20)",
+            required=False,
+            type=int,
         ),
     ],
     "responses": {
-        "200": {
-            "description": "List of location descriptions",
-            "schema": {
-                "type": "array",
-                "items": {"type": "string"},
-                "example": ["New York, NY, USA", "New Delhi, Delhi, India"]
-            }
-        },
-        "400": openapi_error_400_schema(
-            description="Bad request - missing input parameter or API error",
-        ),
-    }
+        200: LocationSearchSerializer(many=True),
+    },
 }

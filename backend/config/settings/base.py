@@ -559,12 +559,15 @@ RESUME_LLM_PROVIDER = (
     if _RESUME_LLM_PROVIDER_ENV
     else ("gemini" if GEMINI_API_KEY.strip() else "none")
 )
-RESUME_LLM_MODEL = env.str("RESUME_LLM_MODEL", default="gemini-3.5-flash-lite")
+RESUME_LLM_MODEL = env.str("RESUME_LLM_MODEL", default="gemini-2.5-flash-lite")
 # Tried only when the primary model responds with a recoverable error
 # (503 ServiceUnavailable, 504 DeadlineExceeded, 429 ResourceExhausted).
 # Set to an empty string to disable the automatic fallback.
-RESUME_LLM_FALLBACK_MODEL = env.str("RESUME_LLM_FALLBACK_MODEL", default="gemini-2.0-flash")
+RESUME_LLM_FALLBACK_MODEL = env.str("RESUME_LLM_FALLBACK_MODEL", default="gemini-3.1-flash-lite")
 RESUME_LLM_TIMEOUT_SECONDS = env.int("RESUME_LLM_TIMEOUT_SECONDS", default=12)
+RESUME_LLM_MAX_RETRIES = env.int("RESUME_LLM_MAX_RETRIES", default=3)
+RESUME_LLM_RETRY_INITIAL_SECONDS = env.float("RESUME_LLM_RETRY_INITIAL_SECONDS", default=0.5)
+RESUME_LLM_RETRY_MAX_SECONDS = env.float("RESUME_LLM_RETRY_MAX_SECONDS", default=2.0)
 RESUME_LLM_MAX_INPUT_CHARS = env.int("RESUME_LLM_MAX_INPUT_CHARS", default=12000)
 RESUME_PARSE_CACHE_TTL_SECONDS = env.int("RESUME_PARSE_CACHE_TTL_SECONDS", default=3600)
 RESUME_PARSE_CACHE_VERSION = env.str("RESUME_PARSE_CACHE_VERSION", default="v1")

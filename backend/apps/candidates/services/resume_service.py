@@ -137,9 +137,13 @@ def _normalize_current_company(value: Any) -> str | None:
     return _normalize_short_text(value, max_len=255)
 
 
+from master.services.location_normalizer import coerce_location_field
+
+
 @register_field_normalizer("current_location")
 def _normalize_current_location(value: Any) -> str | None:
-    return _normalize_short_text(value, max_len=255)
+    normalized = coerce_location_field(_normalize_short_text(value, max_len=255))
+    return normalized
 
 
 @register_field_normalizer("industry")

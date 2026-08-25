@@ -20,6 +20,7 @@ from core.serializers import (
     PrivateFileUrlSerializerMixin,
     UserMiniSerializer,
 )
+from master.services.location_normalizer import coerce_location_field
 
 
 class BenchPoolCandidateListSerializer(PrivateFileUrlSerializerMixin, serializers.ModelSerializer):
@@ -169,6 +170,12 @@ class BenchPoolCandidateCreateUpdateSerializer(
             )
         except ValueError as exc:
             raise serializers.ValidationError(str(exc)) from exc
+
+    def validate_current_location(self, value):
+        return coerce_location_field(value)
+
+    def validate_preferred_location(self, value):
+        return coerce_location_field(value)
 
 
 class BenchPoolResumeDownloadSerializer(serializers.Serializer):

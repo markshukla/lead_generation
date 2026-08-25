@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from core.parsing.exceptions import UnsupportedDocumentError
 from core.parsing.utils import extract_document_text, get_extension
+from core.storage_errors import StorageObjectNotFoundError
 
 from apps.candidates.ats import errors as ats_errors
 
@@ -61,8 +62,20 @@ def _extract_text_from_file_field(
         parser = "unknown"
 
     details["parser"] = parser
+    storage_key = details["file_name"]
 
     try:
+        if storage_key and hasattr(file_field, "storage") and hasattr(file_field.storage, "exists"):
+            if not file_field.storage.exists(storage_key):
+                details["storage_missing"] = True
+                details["storage_key"] = storage_key
+                logger.warning(
+                    "ats_storage_object_missing resource=%s storage_key=%s",
+                    resource_label,
+                    storage_key,
+                )
+                return None, parser, details
+
         file_field.open("rb")
         try:
             text = extract_document_text(
@@ -83,6 +96,17 @@ def _extract_text_from_file_field(
             "ats_text_extraction_failed resource=%s file=%s error=%s",
             resource_label,
             details["file_name"],
+            exc,
+        )
+        return None, parser, details
+    except (FileNotFoundError, StorageObjectNotFoundError) as exc:
+        details["storage_missing"] = True
+        details["storage_key"] = getattr(exc, "storage_key", None) or storage_key
+        details["extraction_error"] = str(exc)
+        logger.warning(
+            "ats_storage_object_missing resource=%s storage_key=%s error=%s",
+            resource_label,
+            details["storage_key"],
             exc,
         )
         return None, parser, details
@@ -199,6 +223,8 @@ def resolve_resume_text(candidate: Candidate) -> tuple[str | None, str | None, d
             if profile_summary:
                 return f"Candidate Profile Overview:\n{profile_summary}\n\nResume Details:\n{text}", None, details
             return text, None, details
+        if extract_details.get("storage_missing"):
+            return None, ats_errors.RESUME_TEXT_EXTRACTION_FAILED, details
         if extract_details.get("extraction_error"):
             return None, ats_errors.RESUME_TEXT_EXTRACTION_FAILED, details
         return None, ats_errors.RESUME_TEXT_EMPTY, details
@@ -236,6 +262,8 @@ def resolve_jd_text(job: JobDescription) -> tuple[str | None, str | None, dict[s
         details["source"] = "jd_file_extraction"
         if text:
             return text, None, details
+        if extract_details.get("storage_missing"):
+            return None, ats_errors.JD_TEXT_EXTRACTION_FAILED, details
         if extract_details.get("extraction_error"):
             return None, ats_errors.JD_TEXT_EXTRACTION_FAILED, details
         return None, ats_errors.JD_TEXT_EMPTY, details

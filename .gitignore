@@ -42,8 +42,10 @@ backend/static/
 backend/logs/
 backend/*.log
 backend/token_cache.json
-backend/core/management/commands/
-backend/core/tests/test_migrate_s3_to_supabase.py
+# Ignore ad-hoc local management commands; tracked commands are whitelisted below.
+backend/core/management/commands/*
+!backend/core/management/commands/__init__.py
+!backend/core/management/commands/migrate_s3_to_supabase.py
 
 # Python tests and coverage
 .coverage

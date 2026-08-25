@@ -1,8 +1,7 @@
 from django.urls import path
-from .views import (
-    GoogleMapLocationSearchExtender
-)
+
+from master.views import LocationSearchView
 
 urlpatterns = [
-    path('google-map-location-search/', GoogleMapLocationSearchExtender.as_view(), name='google-map-location-search'),
-] 
+    path("locations/search/", LocationSearchView.as_view(), name="location-search"),
+]

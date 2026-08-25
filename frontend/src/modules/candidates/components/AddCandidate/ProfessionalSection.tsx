@@ -7,6 +7,7 @@ import {
     AddCandidateSectionTitle,
 } from '@/modules/candidates/components/AddCandidate/addCandidateFormStyles';
 import type { AddCandidateFormSectionBaseProps } from '@/modules/candidates/components/AddCandidate/addCandidateFormTypes';
+import { LocationSuggestInput } from '@/components/ui/LocationSuggestInput';
 
 export function ProfessionalSection({ form, errors, onUpdate, onBlurValidate }: AddCandidateFormSectionBaseProps) {
     return (
@@ -85,29 +86,23 @@ export function ProfessionalSection({ form, errors, onUpdate, onBlurValidate }: 
                 <div className="grid grid-cols-2 gap-3">
                     <div>
                         <label className={ADD_CANDIDATE_LC}>Current Location</label>
-                        <input
-                            type="text"
+                        <LocationSuggestInput
                             value={form.current_location || ''}
-                            onChange={(e) => onUpdate('current_location', e.target.value)}
+                            onChange={(next) => onUpdate('current_location', next)}
                             placeholder="e.g. Mumbai, India"
                             className={errors.current_location ? ADD_CANDIDATE_IC_ERR : ADD_CANDIDATE_IC}
+                            error={errors.current_location}
                         />
-                        {errors.current_location ? (
-                            <p className="mt-0.5 text-xs text-red-500">{errors.current_location}</p>
-                        ) : null}
                     </div>
                     <div>
                         <label className={ADD_CANDIDATE_LC}>Preferred Location</label>
-                        <input
-                            type="text"
+                        <LocationSuggestInput
                             value={form.preferred_location || ''}
-                            onChange={(e) => onUpdate('preferred_location', e.target.value)}
+                            onChange={(next) => onUpdate('preferred_location', next)}
                             placeholder="e.g. Bangalore"
                             className={errors.preferred_location ? ADD_CANDIDATE_IC_ERR : ADD_CANDIDATE_IC}
+                            error={errors.preferred_location}
                         />
-                        {errors.preferred_location ? (
-                            <p className="mt-0.5 text-xs text-red-500">{errors.preferred_location}</p>
-                        ) : null}
                     </div>
                 </div>
                 <div>

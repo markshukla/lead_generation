@@ -809,6 +809,7 @@ class ResumePipelineTests(APITestCase):
             RESUME_LLM_MODEL="primary-model",
             RESUME_LLM_FALLBACK_MODEL="fallback-model",
             RESUME_LLM_TIMEOUT_SECONDS=6,
+            RESUME_LLM_MAX_RETRIES=1,
         ), mock.patch(
             "google.generativeai.GenerativeModel",
             side_effect=fake_generative_model,

@@ -26,6 +26,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ModalBackdrop } from '@/components/ui/ModalBackdrop';
+import { LocationSuggestInput } from '@/components/ui/LocationSuggestInput';
 import { StatusDropdown } from '@/components/ui/StatusDropdown';
 import { jobCompanyKey, isJobArchived, areAllJobsArchived } from '@/modules/jobs/archive/jobsArchive';
 import { useJobsArchiveActions } from '@/modules/jobs/hooks/useJobsArchive';
@@ -1105,16 +1106,13 @@ function PostNewJobModal({
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <div>
                             <label className={labelCls}>Location</label>
-                            <input
-                                type="text"
+                            <LocationSuggestInput
                                 value={form.job_location || ''}
-                                onChange={(e) => upd('job_location', e.target.value)}
+                                onChange={(next) => upd('job_location', next)}
                                 placeholder="e.g. Remote, Bangalore"
                                 className={errors.job_location ? inputErrCls : inputCls}
+                                error={errors.job_location}
                             />
-                            {errors.job_location && (
-                                <p className="text-xs text-red-500 mt-0.5">{errors.job_location}</p>
-                            )}
                         </div>
                         <div>
                             <label className={labelCls}>Job Type</label>
@@ -2428,12 +2426,11 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
             >
                 {isEditingCell(job, 'job_location') && inlineDraft ? (
                     <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                        <input
-                            type="text"
+                        <LocationSuggestInput
                             value={inlineDraft.job_location}
-                            onChange={(e) => updateInlineDraft('job_location', e.target.value)}
-                            className={inlineInputCls}
+                            onChange={(next) => updateInlineDraft('job_location', next)}
                             placeholder="Location"
+                            className={inlineInputCls}
                         />
                         {renderInlineControls(job, 'job_location')}
                     </div>

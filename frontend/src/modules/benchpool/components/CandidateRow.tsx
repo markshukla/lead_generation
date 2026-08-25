@@ -22,6 +22,7 @@ import {
     type InlineBenchPoolDraft,
 } from '@/modules/benchpool/inlineEdit/benchpoolInlineEdit';
 import { TextOverflowTooltip } from '@/components/ui/TextOverflowTooltip';
+import { LocationSuggestInput } from '@/components/ui/LocationSuggestInput';
 import { InstantHoverTooltip } from '@/components/ui/InstantHoverTooltip';
 import { todayDateInputValue } from '@/shared/validation/expectedJoiningDate';
 import { TABLE_ACTIONS_CELL_CLASS } from '@/shared/table/tableStyles';
@@ -180,6 +181,32 @@ export const CandidateRow = memo(function CandidateRow({
         );
     };
 
+    const editableLocationCell = (
+        field: 'current_location' | 'preferred_location',
+        display: ReactNode,
+        placeholder: string,
+    ) => (
+        <td
+            className={cn(cell, EDITABLE_CELL)}
+            onDoubleClick={(e) => handleEditableCellDoubleClick(e, field)}
+            title="Double-click to edit this field"
+        >
+            {isEditing(candidate, field) && inlineDraft ? (
+                <div className="min-w-0 max-w-full space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                    <LocationSuggestInput
+                        value={inlineDraft[field]}
+                        onChange={(next) => updateDraft(field, next)}
+                        placeholder={placeholder}
+                        className={INLINE_INPUT}
+                    />
+                    {renderControls(candidate, field)}
+                </div>
+            ) : (
+                display
+            )}
+        </td>
+    );
+
     return (
         <tr
             className={cn(
@@ -267,12 +294,8 @@ export const CandidateRow = memo(function CandidateRow({
             {editableInputCell('industry_designation', <TextOverflowTooltip text={candidate.industry_designation || ''} />, {
                 placeholder: 'Industry designation',
             })}
-            {editableInputCell('current_location', <TextOverflowTooltip text={candidate.current_location || ''} />, {
-                placeholder: 'Current location',
-            })}
-            {editableInputCell('preferred_location', <TextOverflowTooltip text={candidate.preferred_location || ''} />, {
-                placeholder: 'Preferred location',
-            })}
+            {editableLocationCell('current_location', <TextOverflowTooltip text={candidate.current_location || ''} />, 'Current location')}
+            {editableLocationCell('preferred_location', <TextOverflowTooltip text={candidate.preferred_location || ''} />, 'Preferred location')}
             <td
                 className={cn(cell, EDITABLE_CELL)}
                 onDoubleClick={(e) => handleEditableCellDoubleClick(e, 'source')}

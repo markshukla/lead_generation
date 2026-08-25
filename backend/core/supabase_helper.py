@@ -17,7 +17,8 @@ from urllib.parse import urlparse, unquote
 
 from django.conf import settings
 
-from core.storage_errors import StorageConfigurationError
+from core.storage_errors import StorageConfigurationError, StorageObjectNotFoundError
+from core.storage_key_utils import encode_object_key_for_api
 from core.storage_paths import build_dated_storage_path
 
 try:
@@ -185,6 +186,11 @@ def _storage_bucket():
     return get_supabase_client().from_(_supabase_bucket_name())
 
 
+def _api_object_key(object_key: str) -> str:
+    """Return percent-encoded object key for Supabase Storage HTTP API calls."""
+    return encode_object_key_for_api(object_key)
+
+
 def _exception_status_code(exc: BaseException) -> Optional[int]:
     for attr in ("status_code", "status", "code"):
         value = getattr(exc, attr, None)
@@ -224,13 +230,35 @@ def generate_signed_private_url(file_or_path, expires_in: int = 3600) -> Optiona
         return None
 
     object_key = build_object_key(relative_key)
+    if not storage_file_exists(relative_key):
+        logger.warning(
+            "Supabase signed URL skipped: object not found storage_key=%s object_key=%s",
+            relative_key,
+            object_key,
+        )
+        return None
+
+    api_key = _api_object_key(object_key)
     try:
-        result = _storage_bucket().create_signed_url(object_key, expires_in)
+        result = _storage_bucket().create_signed_url(api_key, expires_in)
     except Exception as exc:
         mapped = _map_supabase_exception(exc)
         if isinstance(mapped, StorageConfigurationError):
             raise mapped from exc
-        logger.error("Failed to generate Supabase signed URL for %s: %s", object_key, exc)
+        if _is_supabase_not_found_error(exc):
+            logger.warning(
+                "Supabase signed URL failed: object not found storage_key=%s object_key=%s error=%s",
+                relative_key,
+                object_key,
+                exc,
+            )
+            return None
+        logger.error(
+            "Failed to generate Supabase signed URL storage_key=%s object_key=%s error=%s",
+            relative_key,
+            object_key,
+            exc,
+        )
         return None
 
     if isinstance(result, str):
@@ -268,11 +296,17 @@ def upload_bytes(
         "upsert": "true" if upsert else "false",
     }
     try:
-        _storage_bucket().upload(object_key, file_bytes, file_options=options)
+        _storage_bucket().upload(_api_object_key(object_key), file_bytes, file_options=options)
     except Exception as exc:
         mapped = _map_supabase_exception(exc)
         if isinstance(mapped, StorageConfigurationError):
             raise mapped from exc
+        logger.error(
+            "Supabase upload failed storage_key=%s object_key=%s error=%s",
+            relative_key,
+            object_key,
+            exc,
+        )
         raise
     return relative_key
 
@@ -319,7 +353,7 @@ def delete_file(file_or_path) -> bool:
         return False
     object_key = build_object_key(relative_key)
     try:
-        _storage_bucket().remove([object_key])
+        _storage_bucket().remove([_api_object_key(object_key)])
         return True
     except Exception as exc:
         if _is_supabase_not_found_error(exc):
@@ -336,8 +370,9 @@ def storage_file_exists(file_or_path) -> bool:
         return False
     object_key = build_object_key(relative_key)
     folder, _, filename = object_key.rpartition("/")
+    api_folder = _api_object_key(folder) if folder else ""
     try:
-        results = _storage_bucket().list(folder, {"search": filename})
+        results = _storage_bucket().list(api_folder, {"search": filename})
     except Exception as exc:
         mapped = _map_supabase_exception(exc)
         if isinstance(mapped, StorageConfigurationError):
@@ -355,20 +390,26 @@ def storage_file_exists(file_or_path) -> bool:
 def download_file(file_or_path) -> bytes:
     relative_key = extract_storage_key(file_or_path)
     if not relative_key:
-        raise FileNotFoundError("Missing storage key.")
+        raise StorageObjectNotFoundError("", "Missing storage key.")
     object_key = build_object_key(relative_key)
     try:
-        data = _storage_bucket().download(object_key)
+        data = _storage_bucket().download(_api_object_key(object_key))
     except Exception as exc:
         if _is_supabase_not_found_error(exc):
-            raise FileNotFoundError(relative_key) from exc
+            raise StorageObjectNotFoundError(relative_key) from exc
         mapped = _map_supabase_exception(exc)
         if isinstance(mapped, StorageConfigurationError):
             raise mapped from exc
+        logger.error(
+            "Supabase download failed storage_key=%s object_key=%s error=%s",
+            relative_key,
+            object_key,
+            exc,
+        )
         raise
 
     if data is None:
-        raise FileNotFoundError(relative_key)
+        raise StorageObjectNotFoundError(relative_key)
     if isinstance(data, bytes):
         return data
     if hasattr(data, "read"):
@@ -388,8 +429,9 @@ def get_file_size(file_or_path) -> Optional[int]:
         return None
     object_key = build_object_key(relative_key)
     folder, _, filename = object_key.rpartition("/")
+    api_folder = _api_object_key(folder) if folder else ""
     try:
-        results = _storage_bucket().list(folder, {"search": filename})
+        results = _storage_bucket().list(api_folder, {"search": filename})
     except Exception as exc:
         mapped = _map_supabase_exception(exc)
         if isinstance(mapped, StorageConfigurationError):

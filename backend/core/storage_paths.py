@@ -8,6 +8,8 @@ from datetime import datetime
 
 from django.utils import timezone
 
+from core.storage_key_utils import sanitize_storage_basename
+
 
 def build_dated_storage_path(
     folder_prefix: str,
@@ -23,9 +25,8 @@ def build_dated_storage_path(
     ``{folder}/{YYYY}/{MM}/{DD}/{middle}/{uuid8}_{basename}``.
     """
     prefix = str(folder_prefix or "").strip().strip("/")
-    basename = os.path.basename(str(filename or "file").replace("\\", "/"))
-    if not basename:
-        basename = "file"
+    raw_basename = os.path.basename(str(filename or "file").replace("\\", "/"))
+    basename, _ = sanitize_storage_basename(raw_basename or "file")
     unique_id = str(uuid.uuid4())[:8]
     ts = now or timezone.now()
     dated_prefix = f"{ts.year}/{ts.month:02d}/{ts.day:02d}"

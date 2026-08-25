@@ -94,6 +94,9 @@ export const API_ROUTES = {
         resumeDelete: (id: string | number) => `/benchpool/candidates/${id}/resume/`,
         resumeDownload: '/benchpool/candidates/resumes/download/',
     },
+    master: {
+        locationSearch: '/master/locations/search/',
+    },
     whatsapp: {
         contacts: '/whatsapp/contacts/',
         contactUnreadCount: '/whatsapp/contacts/unread_count/',
