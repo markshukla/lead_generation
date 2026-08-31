@@ -88,6 +88,25 @@ DEFAULT_TEMPLATES: tuple[BulkEmailTemplate, ...] = (
             "<p>Best regards,<br>{{recruiter_name}}<br>{{recruiter_email}}</p>"
         ),
     ),
+    BulkEmailTemplate(
+        id="rejected",
+        label="Rejected",
+        description="Notify candidates that their application was not selected for the position.",
+        subject="Update on your application - {{job_title}} at {{company_name}}",
+        body_html=(
+            "<p>Hi {{candidate_name}},</p>"
+            "<p>Thank you for your interest in the <strong>{{job_title}}</strong> position at "
+            "<strong>{{company_name}}</strong> and for taking the time to participate in our recruitment process.</p>"
+            "<p>After careful consideration, we have decided not to move forward with your application "
+            "for this position. We received a strong pool of candidates, and our decision was based on "
+            "the requirements of the role and the overall fit for our current needs.</p>"
+            "<p>We truly appreciate the time and effort you invested in the process. We encourage you to "
+            "keep an eye on future opportunities with <strong>{{company_name}}</strong> that may be a better "
+            "match for your skills and experience.</p>"
+            "<p>We wish you every success in your job search and future career.</p>"
+            "<p>Best regards,<br>{{recruiter_name}}<br>{{recruiter_email}}</p>"
+        ),
+    ),
 )
 
 

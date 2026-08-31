@@ -122,6 +122,19 @@ class BulkEmailMergeServiceTests(TestCase):
         self.assertIn("Rahul Sharma", merged_body)
         self.assertIn("500000", merged_body)
 
+    def test_rejected_template_renders_without_supported_placeholders(self):
+        rejected_template = next(template for template in DEFAULT_TEMPLATES if template.id == "rejected")
+        context = build_merge_context(candidate=self.candidate, job=self.job, coordinator=self.user)
+        merged_subject = apply_merge_tags(rejected_template.subject, context)
+        merged_body = apply_merge_tags(rejected_template.body_html, context, escape_values=True)
+
+        self.assertNotIn("{{candidate_name}}", merged_body)
+        self.assertNotIn("{{job_title}}", merged_body)
+        self.assertNotIn("{{company_name}}", merged_subject)
+        self.assertIn("Rahul Sharma", merged_body)
+        self.assertIn("Senior Data Engineer", merged_body)
+        self.assertIn("ABC Technologies", merged_body)
+
     def test_find_unknown_merge_tags_ignores_supported_and_flags_invalid(self):
         unknown = find_unknown_merge_tags("Hi {{candidate_name}} {{joining_d}} {{not_a_tag}}")
         self.assertEqual(unknown, {"joining_d", "not_a_tag"})

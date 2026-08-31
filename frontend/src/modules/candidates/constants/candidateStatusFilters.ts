@@ -9,6 +9,7 @@ export const STATUS_FILTERS = [
     'Offer',
     'Hired',
     'Rejected',
+    'Others',
 ] as const;
 
 export const SELECTABLE_STATUS_FILTERS = STATUS_FILTERS.filter((status) => status !== 'All Status');

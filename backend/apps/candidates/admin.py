@@ -116,6 +116,7 @@ class CandidateAdmin(admin.ModelAdmin):
             CandidateStatus.OFFER:        "#d63384",
             CandidateStatus.HIRED:        "#20c997",
             CandidateStatus.REJECTED:     "#dc3545",
+            CandidateStatus.OTHERS:       "#fd7e14",
             CandidateStatus.ARCHIVED:     "#6c757d",
         }
         color = color_map.get(obj.status, "#6c757d")

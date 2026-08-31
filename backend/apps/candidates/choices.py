@@ -33,6 +33,7 @@ class CandidateStatus(models.TextChoices):
     OFFER = _pair(RecruitmentPipelineStage.OFFER)
     HIRED = _pair(RecruitmentPipelineStage.HIRED)
     REJECTED = _pair(RecruitmentPipelineStage.REJECTED)
+    OTHERS = "others", "Others"
     ARCHIVED = "archived", "Archived"
 
 

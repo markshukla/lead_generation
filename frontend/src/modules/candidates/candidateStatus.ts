@@ -20,6 +20,7 @@ export const CANDIDATE_STATUS_CONFIG: Record<
     offer: { label: 'Offer', dot: 'bg-green-500', bg: 'bg-green-100', text: 'text-green-700' },
     hired: { label: 'Hired', dot: 'bg-emerald-600', bg: 'bg-emerald-100', text: 'text-emerald-700' },
     rejected: { label: 'Rejected', dot: 'bg-red-500', bg: 'bg-red-100', text: 'text-red-600' },
+    others: { label: 'Others', dot: 'bg-orange-500', bg: 'bg-orange-100', text: 'text-orange-700' },
     archived: { label: 'Archived', dot: 'bg-stone-400', bg: 'bg-stone-100', text: 'text-stone-500' },
 };
 
@@ -36,6 +37,7 @@ export const CANDIDATE_STATUS_OPTIONS = [
     { value: 'offer', label: 'Offer' },
     { value: 'hired', label: 'Hired' },
     { value: 'rejected', label: 'Rejected' },
+    { value: 'others', label: 'Others' },
     { value: 'archived', label: 'Archived' },
 ] as const;
 
