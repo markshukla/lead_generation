@@ -523,14 +523,31 @@ LOGGING = {
 # ------------------------------------------------------------------------------
 # Django cache
 # ------------------------------------------------------------------------------
-# Lightweight in-memory cache used by resume autofill to avoid re-parsing the
-# exact same upload repeatedly during a running server session.
-CACHES = {
-    "default": {
-        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-        "LOCATION": "crm-project-default-cache",
+# Shared across Gunicorn workers when REDIS_CACHE_URL is set (production).
+# Falls back to per-process LocMemCache for local dev when unset.
+REDIS_CACHE_URL = env.str("REDIS_CACHE_URL", default="").strip()
+
+
+def _caches_for_redis_url(redis_cache_url: str) -> dict:
+    redis_cache_url = (redis_cache_url or "").strip()
+    if redis_cache_url:
+        return {
+            "default": {
+                "BACKEND": "django.core.cache.backends.redis.RedisCache",
+                "LOCATION": redis_cache_url,
+                "KEY_PREFIX": "crm",
+                "TIMEOUT": 300,
+            }
+        }
+    return {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "crm-project-default-cache",
+        }
     }
-}
+
+
+CACHES = _caches_for_redis_url(REDIS_CACHE_URL)
 
 # ------------------------------------------------------------------------------
 # Auto-configure loggers for all local apps
