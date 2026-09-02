@@ -12,6 +12,7 @@ from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import status
 
 from core import custom_pagination
+from core.download_filenames import jd_filename
 from core.file_stream import build_inline_file_response
 from core.mixins import SuccessResponseEnvelopeMixin
 from apps.jobs.models import JobDescription
@@ -260,9 +261,16 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
     @action(detail=True, methods=["get"], url_path="jd-file")
     def jd_file(self, request, pk=None):
         job = self.get_object()
+        title = job.client_job_designation or job.industry_designation or "Job"
+        company = job.lead.company_name if job.lead_id else None
         return build_inline_file_response(
             job.jd_description,
             default_basename="job-description",
+            download_basename=jd_filename(
+                company,
+                title,
+                getattr(job.jd_description, "name", "") or "",
+            ),
             empty_field_message="No job description file is attached.",
             missing_storage_message="Job description file no longer exists in storage.",
             log_context={

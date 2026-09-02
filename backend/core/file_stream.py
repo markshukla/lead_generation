@@ -90,6 +90,7 @@ def build_inline_file_response(
     file_field,
     *,
     default_basename: str = "file",
+    download_basename: str | None = None,
     not_found_message: str | None = None,
     empty_field_message: str = "File not found.",
     missing_storage_message: str = "File no longer exists in storage.",
@@ -126,7 +127,7 @@ def build_inline_file_response(
         )
         raise Http404(missing_storage_message)
 
-    basename = os.path.basename(file_name) or default_basename
+    basename = download_basename or os.path.basename(file_name) or default_basename
     content_type = inferred_response_content_type(file_field)
     if not content_type:
         content_type, _ = mimetypes.guess_type(basename)

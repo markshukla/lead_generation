@@ -4,7 +4,6 @@ Build ZIP downloads from stored file fields (resumes, documents, etc.).
 
 from __future__ import annotations
 
-import os
 import shutil
 import tempfile
 import zipfile
@@ -12,31 +11,10 @@ from typing import Callable, Iterable, TypeVar
 
 from django.http import FileResponse
 
+from core.download_filenames import resume_zip_member
 from core.storage_errors import StorageConfigurationError, is_storage_configuration_error
 
 T = TypeVar("T")
-
-
-def safe_unique_zip_member_name(
-    *,
-    source_label: str,
-    stored_name: str,
-    fallback_ext: str = ".pdf",
-    used: set[str],
-) -> str:
-    """Readable, unique ZIP member name without path separators."""
-    raw_name = os.path.basename(stored_name or "file")
-    _, ext = os.path.splitext(raw_name)
-    ext = ext or fallback_ext
-    safe_base = "".join(ch if ch.isalnum() else "_" for ch in str(source_label)).strip("_")
-    safe_base = safe_base or "file"
-    member_name = f"{safe_base}{ext}"
-    counter = 2
-    while member_name in used:
-        member_name = f"{safe_base}_{counter}{ext}"
-        counter += 1
-    used.add(member_name)
-    return member_name
 
 
 def build_zip_file_response(
@@ -65,10 +43,12 @@ def build_zip_file_response(
                 missing.append(get_source_label(record))
                 continue
             try:
-                member_name = safe_unique_zip_member_name(
-                    source_label=get_source_label(record),
-                    stored_name=getattr(file_field, "name", "") or "",
-                    used=used_names,
+                member_name = resume_zip_member(
+                    getattr(record, "full_name", None),
+                    getattr(record, "primary_email", None),
+                    getattr(record, "pk", 0),
+                    getattr(file_field, "name", "") or "",
+                    used_names,
                 )
                 with file_field.open("rb") as source, archive.open(member_name, "w") as member:
                     shutil.copyfileobj(source, member)

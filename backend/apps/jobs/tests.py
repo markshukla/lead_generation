@@ -159,6 +159,7 @@ class JobDescriptionJdFileApiTests(APITestCase):
         response = self.client.get(f"/jobs/job-descriptions/{self.job.pk}/jd-file/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn("inline", response.get("Content-Disposition", "").lower())
+        self.assertIn('filename="Acme-Corp-JD-Preview-Role.docx"', response.get("Content-Disposition", ""))
         self.assertEqual(
             response["Content-Type"].split(";")[0],
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -173,9 +174,21 @@ class JobDescriptionJdFileApiTests(APITestCase):
         response = self.client.get(f"/jobs/job-descriptions/{self.job.pk}/jd-file/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn("inline", response.get("Content-Disposition", "").lower())
-        self.assertIn("pasted-job-description.txt", response.get("Content-Disposition", ""))
+        self.assertIn('filename="Acme-Corp-JD-Preview-Role.txt"', response.get("Content-Disposition", ""))
         self.assertEqual(response["Content-Type"].split(";")[0], "text/plain")
         self.assertEqual(b"".join(response.streaming_content), b"HR Intern role summary")
+
+    def test_jd_file_uses_client_job_designation_when_present(self):
+        self.job.client_job_designation = "Software Engineer"
+        self.job.save(update_fields=["client_job_designation"])
+        response = self.client.get(f"/jobs/job-descriptions/{self.job.pk}/jd-file/")
+        self.assertIn('filename="Acme-Corp-Software-Engineer.docx"', response.get("Content-Disposition", ""))
+
+    def test_jd_file_falls_back_to_company_when_lead_company_missing(self):
+        self.job.lead.company_name = ""
+        self.job.lead.save(update_fields=["company_name"])
+        response = self.client.get(f"/jobs/job-descriptions/{self.job.pk}/jd-file/")
+        self.assertIn('filename="Company-JD-Preview-Role.docx"', response.get("Content-Disposition", ""))
 
     def test_jd_file_requires_authentication(self):
         self.client.force_authenticate(user=None)

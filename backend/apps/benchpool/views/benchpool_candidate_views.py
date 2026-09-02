@@ -30,6 +30,7 @@ from apps.benchpool.serializers import (
     BenchPoolCandidateListSerializer,
     BenchPoolResumeDownloadSerializer,
 )
+from core.download_filenames import resume_filename
 from core.file_bundle import build_zip_file_response
 from core.file_stream import build_inline_file_response
 from core.mixins import SuccessResponseEnvelopeMixin
@@ -97,9 +98,11 @@ class BenchPoolCandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelView
     @action(detail=True, methods=["get"], url_path="resume-file")
     def resume_file(self, request, pk=None):
         instance = self.get_object()
+        label = instance.full_name or instance.primary_email or f"Candidate_{instance.pk}"
         return build_inline_file_response(
             instance.resume,
             default_basename="resume",
+            download_basename=resume_filename(label, getattr(instance.resume, "name", "") or ""),
             empty_field_message="No resume file on this bench pool candidate.",
             missing_storage_message="Resume file no longer exists in storage.",
             log_context={

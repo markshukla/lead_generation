@@ -5,6 +5,7 @@ from django.core.files.storage import FileSystemStorage
 from django.http import Http404
 from django.test import SimpleTestCase, override_settings
 
+from core.download_filenames import jd_filename, resume_filename, resume_zip_member, sanitize_part
 from core.file_stream import build_inline_file_response, storage_file_exists
 from core.storage_errors import StorageConfigurationError
 
@@ -60,6 +61,21 @@ class BuildInlineFileResponseTests(SimpleTestCase):
         response = build_inline_file_response(field, default_basename="preview.txt")
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"hello jd", b"".join(response.streaming_content))
+
+    def test_uses_download_basename_when_provided(self):
+        storage = FileSystemStorage()
+        name = "jd_descriptions/preview.txt"
+        storage.save(name, ContentFile(b"hello jd"))
+        field = mock.Mock()
+        field.name = name
+        field.storage = storage
+        field.open = mock.Mock(side_effect=lambda mode: storage.open(name, mode))
+
+        response = build_inline_file_response(
+            field,
+            download_basename="Acme-Corp-Software-Engineer.txt",
+        )
+        self.assertIn('filename="Acme-Corp-Software-Engineer.txt"', response["Content-Disposition"])
 
     def test_open_file_not_found_maps_to_404(self):
         storage = FileSystemStorage()
@@ -124,3 +140,41 @@ class BuildInlineFileResponseTests(SimpleTestCase):
 
         with self.assertRaises(StorageConfigurationError):
             build_inline_file_response(field)
+
+
+class DownloadFilenamesTests(SimpleTestCase):
+    @mock.patch("core.download_filenames.timezone.localdate")
+    def test_resume_filename_uses_localdate_and_sanitized_name(self, mock_localdate):
+        from datetime import date
+
+        mock_localdate.return_value = date(2026, 9, 1)
+        self.assertEqual(
+            resume_filename("John O'Brien (Sr.)", "resumes/jane.pdf"),
+            "2026-09-01-John-O-Brien-Sr.pdf",
+        )
+
+    def test_jd_filename_sanitizes_company_and_title_independently(self):
+        self.assertEqual(
+            jd_filename("ABC & Co. Ltd!", "HR / Intern", "jd_descriptions/spec.docx"),
+            "ABC-Co-Ltd-HR-Intern.docx",
+        )
+
+    def test_jd_filename_falls_back_when_company_missing(self):
+        self.assertEqual(
+            jd_filename(None, "Software Engineer", "jd.pdf"),
+            "Company-Software-Engineer.pdf",
+        )
+
+    def test_sanitize_part_never_returns_empty(self):
+        self.assertEqual(sanitize_part("!!!", "Candidate"), "Candidate")
+
+    @mock.patch("core.download_filenames.timezone.localdate")
+    def test_resume_zip_member_deduplicates_collisions(self, mock_localdate):
+        from datetime import date
+
+        mock_localdate.return_value = date(2026, 9, 1)
+        used: set[str] = set()
+        first = resume_zip_member("John Doe", None, 1, "a.pdf", used)
+        second = resume_zip_member("John Doe", None, 2, "b.pdf", used)
+        self.assertEqual(first, "2026-09-01-John-Doe.pdf")
+        self.assertEqual(second, "2026-09-01-John-Doe-2.pdf")

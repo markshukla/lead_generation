@@ -2,6 +2,8 @@
 
 import io
 import zipfile
+from datetime import date
+from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
@@ -85,7 +87,8 @@ class ResumeDownloadApiTests(APITestCase):
             candidate.resume.save(f"{name.replace(' ', '_')}.pdf", ContentFile(resume_bytes), save=True)
         return candidate
 
-    def test_download_resumes_returns_zip_with_selected_resumes(self):
+    @mock.patch("core.download_filenames.timezone.localdate", return_value=date(2026, 9, 1))
+    def test_download_resumes_returns_zip_with_selected_resumes(self, _mock_localdate):
         first = self._candidate("Jane Smith", "jane@example.com", resume_bytes=b"%PDF jane")
         second = self._candidate("Alex Ray", "alex@example.com", resume_bytes=b"%PDF alex")
 
@@ -100,12 +103,13 @@ class ResumeDownloadApiTests(APITestCase):
         payload = b"".join(response.streaming_content)
         with zipfile.ZipFile(io.BytesIO(payload)) as archive:
             names = archive.namelist()
-            self.assertIn("Jane_Smith_Resume.pdf", names)
-            self.assertIn("Alex_Ray_Resume.pdf", names)
-            self.assertEqual(archive.read("Jane_Smith_Resume.pdf"), b"%PDF jane")
-            self.assertEqual(archive.read("Alex_Ray_Resume.pdf"), b"%PDF alex")
+            self.assertIn("2026-09-01-Jane-Smith.pdf", names)
+            self.assertIn("2026-09-01-Alex-Ray.pdf", names)
+            self.assertEqual(archive.read("2026-09-01-Jane-Smith.pdf"), b"%PDF jane")
+            self.assertEqual(archive.read("2026-09-01-Alex-Ray.pdf"), b"%PDF alex")
 
-    def test_download_resumes_includes_missing_summary_for_candidates_without_resume(self):
+    @mock.patch("core.download_filenames.timezone.localdate", return_value=date(2026, 9, 1))
+    def test_download_resumes_includes_missing_summary_for_candidates_without_resume(self, _mock_localdate):
         with_resume = self._candidate("Has Resume", "has@example.com", resume_bytes=b"%PDF has")
         without_resume = self._candidate("No Resume", "none@example.com")
 
@@ -118,9 +122,27 @@ class ResumeDownloadApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK, getattr(response, "data", None))
         payload = b"".join(response.streaming_content)
         with zipfile.ZipFile(io.BytesIO(payload)) as archive:
-            self.assertIn("Has_Resume_Resume.pdf", archive.namelist())
+            self.assertIn("2026-09-01-Has-Resume.pdf", archive.namelist())
             self.assertIn("missing_resumes.txt", archive.namelist())
             self.assertIn("No Resume", archive.read("missing_resumes.txt").decode("utf-8"))
+
+    @mock.patch("core.download_filenames.timezone.localdate", return_value=date(2026, 9, 1))
+    def test_download_resumes_deduplicates_duplicate_candidate_names(self, _mock_localdate):
+        first = self._candidate("John Doe", "john.one@example.com", resume_bytes=b"%PDF one")
+        second = self._candidate("John Doe", "john.two@example.com", resume_bytes=b"%PDF two")
+
+        response = self.client.post(
+            "/candidates/candidates/resumes/download/",
+            {"candidate_ids": [first.pk, second.pk]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, getattr(response, "data", None))
+        payload = b"".join(response.streaming_content)
+        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            names = archive.namelist()
+            self.assertIn("2026-09-01-John-Doe.pdf", names)
+            self.assertIn("2026-09-01-John-Doe-2.pdf", names)
 
     def test_download_resumes_rejects_empty_selection(self):
         response = self.client.post(

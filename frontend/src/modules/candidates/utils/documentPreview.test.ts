@@ -17,6 +17,7 @@ import {
     fetchDocumentArrayBuffer,
     fileToPdfPreviewBlob,
     isApiHostedDocumentUrl,
+    resolveSavedDocumentFilename,
     wrapDocumentPreviewHtmlDocument,
 } from '@/modules/candidates/utils/documentPreview';
 import { DocumentFetchError } from '@/lib/apiUtils';
@@ -61,6 +62,26 @@ describe('document preview helpers', () => {
         expect(html).toContain('<p>Hello</p>');
         expect(html).not.toContain('<script>alert(1)</script>');
         expect(html).not.toContain('alert(1)');
+    });
+
+    it('uses explicit filename when provided to createDownloadActionFromBytes', () => {
+        const action = createDownloadActionFromBytes(
+            new TextEncoder().encode('hello').buffer,
+            'https://bucket.s3.amazonaws.com/uuid-only-key?sig=abc',
+            null,
+            { filename: '2026-09-01-John-Doe.pdf' },
+        );
+        expect(action.filename).toBe('2026-09-01-John-Doe.pdf');
+        expect(action.previewSourceMime).toBeUndefined();
+    });
+
+    it('prefers Content-Disposition over presigned URL basename', () => {
+        const filename = resolveSavedDocumentFilename(
+            'https://app.example.com/api/candidates/1/resume-file/',
+            'https://bucket.s3.amazonaws.com/resumes/a1b2c3d4_jane.pdf?sig=abc',
+            'inline; filename="2026-09-01-John-Doe.pdf"',
+        );
+        expect(filename).toBe('2026-09-01-John-Doe.pdf');
     });
 
     it('builds download links from fetched bytes instead of expiring presigned URLs', () => {
@@ -114,7 +135,8 @@ describe('document preview helpers', () => {
         expect(action.previewSourceMime).toBe('text/plain');
         expect(html).toContain('data-download-bytes="');
         expect(html).toContain('data-download-mime="text/plain"');
-        expect(html).toContain('const binary = atob(base64)');
+        expect(html).toContain('addEventListener(\'click\'');
+        expect(html).toContain('showSaveFilePicker');
     });
 
     it('can prepare PDF JD download bytes inside the preview tab when requested', () => {

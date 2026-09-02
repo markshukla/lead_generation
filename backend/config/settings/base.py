@@ -247,6 +247,7 @@ CORS_ALLOW_HEADERS = [
     "x-requested-with",
     "x-company-id",
 ]
+CORS_EXPOSE_HEADERS = ["Content-Disposition"]
 
 # ------------------------------------------------------------------------------
 # Internationalization

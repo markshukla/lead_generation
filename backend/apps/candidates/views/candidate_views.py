@@ -8,7 +8,6 @@ Uses a ModelViewSet with:
   - CSV export endpoint
 """
 
-import os
 import logging
 import shutil
 import tempfile
@@ -65,6 +64,7 @@ from apps.email_sync.serializers import (
 )
 from apps.email_sync.config import EmailConfigurationError, EmailProviderFactory, email_not_configured_response
 from core.enums import DirectionChoice
+from core.download_filenames import resume_filename, resume_zip_member
 from core.file_stream import build_inline_file_response
 from core.pagination.cursor import clamp_limit
 from core.mixins import SuccessResponseEnvelopeMixin
@@ -191,23 +191,6 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
         if self.action in ("create", "update", "partial_update"):
             return CandidateCreateUpdateSerializer
         return CandidateDetailSerializer
-
-    @staticmethod
-    def _safe_resume_zip_name(candidate: Candidate, used: set[str]) -> str:
-        """Readable, unique ZIP member name without path separators."""
-        raw_name = os.path.basename(getattr(candidate.resume, "name", "") or "resume")
-        _, ext = os.path.splitext(raw_name)
-        ext = ext or ".pdf"
-        base_source = candidate.full_name or candidate.primary_email or f"Candidate_{candidate.pk}"
-        safe_base = "".join(ch if ch.isalnum() else "_" for ch in str(base_source)).strip("_")
-        safe_base = safe_base or f"Candidate_{candidate.pk}"
-        candidate_name = f"{safe_base}_Resume{ext}"
-        counter = 2
-        while candidate_name in used:
-            candidate_name = f"{safe_base}_Resume_{counter}{ext}"
-            counter += 1
-        used.add(candidate_name)
-        return candidate_name
 
     @staticmethod
     def _pop_job_link_write_fields(payload: dict):
@@ -533,9 +516,11 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=["get"], url_path="resume-file")
     def resume_file(self, request, pk=None):
         instance = self.get_object()
+        label = instance.full_name or instance.primary_email or f"Candidate_{instance.pk}"
         return build_inline_file_response(
             instance.resume,
             default_basename="resume",
+            download_basename=resume_filename(label, getattr(instance.resume, "name", "") or ""),
             empty_field_message="No resume file on this candidate.",
             missing_storage_message="Resume file no longer exists in storage.",
             log_context={
@@ -591,7 +576,13 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
                     missing.append(candidate.full_name or candidate.primary_email or f"Candidate {candidate.pk}")
                     continue
                 try:
-                    member_name = self._safe_resume_zip_name(candidate, used_names)
+                    member_name = resume_zip_member(
+                        candidate.full_name,
+                        candidate.primary_email,
+                        candidate.pk,
+                        getattr(candidate.resume, "name", "") or "",
+                        used_names,
+                    )
                     with candidate.resume.open("rb") as resume_file, archive.open(member_name, "w") as member:
                         shutil.copyfileobj(resume_file, member)
                     included += 1
