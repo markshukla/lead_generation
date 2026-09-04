@@ -1,5 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 
+vi.mock('sonner', () => ({
+    toast: {
+        success: vi.fn(),
+        error: vi.fn(),
+        loading: vi.fn(() => 'toast-id'),
+        dismiss: vi.fn(),
+    },
+}));
+
 vi.mock('@/modules/candidates/utils/documentLink', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/modules/candidates/utils/documentLink')>();
     return {
@@ -129,7 +138,11 @@ describe('document preview helpers', () => {
             null,
             { prepareInPreviewTab: true },
         );
-        const html = wrapDocumentPreviewHtmlDocument('<pre>JD body</pre>', action);
+        const html = wrapDocumentPreviewHtmlDocument(
+            '<pre>JD body</pre>',
+            action,
+            'doc-preview-feedback-channel',
+        );
         expect(action.preparedInPreviewTab).toBe(true);
         expect(action.previewSourceBase64).toBeTruthy();
         expect(action.previewSourceMime).toBe('text/plain');
@@ -137,6 +150,17 @@ describe('document preview helpers', () => {
         expect(html).toContain('data-download-mime="text/plain"');
         expect(html).toContain('addEventListener(\'click\'');
         expect(html).toContain('showSaveFilePicker');
+        expect(html).toContain('download-start');
+        expect(html).toContain('download-success');
+        expect(html).toContain('confirmed');
+        expect(html).toContain('download-error');
+        expect(html).toContain('download-cancelled');
+        expect(html).toContain('isSaving');
+        expect(html).toContain('doc-preview-feedback-channel');
+        expect(html).toContain('id="doc-download-status"');
+        expect(html).toContain('reportDownloadStart');
+        expect(html).toContain('Download successful');
+        expect(html).toContain('Download started successfully');
     });
 
     it('can prepare PDF JD download bytes inside the preview tab when requested', () => {
@@ -146,11 +170,34 @@ describe('document preview helpers', () => {
             null,
             { prepareInPreviewTab: true },
         );
-        const html = wrapDocumentPreviewHtmlDocument('<iframe></iframe>', action);
+        const html = wrapDocumentPreviewHtmlDocument(
+            '<iframe></iframe>',
+            action,
+            'doc-preview-feedback-channel',
+        );
         expect(action.preparedInPreviewTab).toBe(true);
         expect(action.previewSourceMime).toBe('application/pdf');
         expect(html).toContain('data-download-bytes="');
         expect(html).toContain('data-download-mime="application/pdf"');
+        expect(html).toContain('download-start');
+        expect(html).toContain('download-success');
+        expect(html).toContain('confirmed');
+        expect(html).toContain('download-error');
+        expect(html).toContain('isSaving');
+        expect(html).toContain('id="doc-download-status"');
+        expect(html).toContain('reportDownloadSuccess');
+    });
+
+    it('omits prepared download script when feedback channel is missing', () => {
+        const action = createDownloadActionFromBytes(
+            new TextEncoder().encode('JD body').buffer,
+            null,
+            null,
+            { prepareInPreviewTab: true },
+        );
+        const html = wrapDocumentPreviewHtmlDocument('<pre>JD body</pre>', action);
+        expect(html).not.toContain('download-success');
+        expect(html).not.toContain('BroadcastChannel');
     });
 
     it('escapes HTML entities', () => {

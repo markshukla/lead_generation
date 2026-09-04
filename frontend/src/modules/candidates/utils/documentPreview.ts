@@ -2,6 +2,7 @@ import {
     DocumentFetchError,
     getDocumentPreviewErrorMessage,
 } from '@/lib/apiUtils';
+import { toast } from 'sonner';
 import {
     getApiBaseUrl,
     isAbsoluteHttpUrl,
@@ -283,27 +284,99 @@ function mimeTypeForSavedHref(savedHref: string | null | undefined): string | un
     return extensionMime(savedHref) ?? undefined;
 }
 
+const PREVIEW_DOWNLOAD_STATUS_MARKUP =
+    '<span id="doc-download-status" class="doc-download-status" hidden></span>';
+
+const PREVIEW_DOWNLOAD_STATUS_STYLES = `
+      .doc-download-status{font-size:12px;font-weight:600;margin-left:auto;white-space:nowrap}
+      .doc-download-status[data-state="loading"]{color:#6b7280}
+      .doc-download-status[data-state="success"]{color:#15803d}
+      .doc-download-status[data-state="error"]{color:#b91c1c}`;
+
+const PREVIEW_DOWNLOAD_STATUS_INLINE_HELPER = String.raw`
+  function setDownloadStatus(state, message) {
+    const el = document.getElementById('doc-download-status');
+    if (!el) return;
+    if (!message) {
+      el.textContent = '';
+      el.removeAttribute('data-state');
+      el.hidden = true;
+      return;
+    }
+    el.hidden = false;
+    el.textContent = message;
+    el.setAttribute('data-state', state);
+  }
+  function reportDownloadStart() {
+    setDownloadStatus('loading', 'Downloading...');
+  }
+  function reportDownloadSuccess(confirmed) {
+    setDownloadStatus(
+      'success',
+      confirmed ? 'Download successful' : 'Download started successfully',
+    );
+  }
+  function reportDownloadError() {
+    setDownloadStatus('error', 'Download failed');
+  }
+  function clearDownloadStatus() {
+    setDownloadStatus('', '');
+  }`;
+
 function buildDownloadToolbarMarkup(download: DocumentDownloadAction): string {
     const safeName = escapeHtml(download.filename);
     const safeUrl = escapeHtml(download.href);
     if (download.preparedInPreviewTab && download.previewSourceBase64 && download.previewSourceMime) {
-        return `<div class="doc-toolbar"><a class="doc-download" href="#" download="${safeName}" data-download-filename="${safeName}" data-download-mime="${escapeHtml(download.previewSourceMime)}" data-download-bytes="${download.previewSourceBase64}">Download original file</a><span class="doc-filename">${safeName}</span></div>`;
+        return `<div class="doc-toolbar"><a class="doc-download" href="#" download="${safeName}" data-download-filename="${safeName}" data-download-mime="${escapeHtml(download.previewSourceMime)}" data-download-bytes="${download.previewSourceBase64}">Download original file</a><span class="doc-filename">${safeName}</span>${PREVIEW_DOWNLOAD_STATUS_MARKUP}</div>`;
     }
     return `<div class="doc-toolbar"><a class="doc-download" href="${safeUrl}" download="${safeName}">Download original file</a><span class="doc-filename">${safeName}</span></div>`;
 }
 
-function buildDownloadToolbarScript(): string {
+function buildDownloadToolbarScript(feedbackChannelName: string): string {
+    const channelJson = JSON.stringify(feedbackChannelName);
     const source = String.raw`(() => {
+${PREVIEW_DOWNLOAD_STATUS_INLINE_HELPER}
+  const feedbackChannel = new BroadcastChannel(${channelJson});
+  let isSaving = false;
+  function postDownloadStart() {
+    reportDownloadStart();
+    feedbackChannel.postMessage({ type: 'download-start' });
+  }
+  function postDownloadCancelled() {
+    clearDownloadStatus();
+    feedbackChannel.postMessage({ type: 'download-cancelled' });
+  }
+  function postDownloadSuccess(filename, confirmed) {
+    reportDownloadSuccess(confirmed);
+    feedbackChannel.postMessage({ type: 'download-success', filename, confirmed: !!confirmed });
+  }
+  function postDownloadError() {
+    reportDownloadError();
+    feedbackChannel.postMessage({ type: 'download-error' });
+  }
   async function savePreparedFile(anchor) {
+    if (isSaving) return;
     const base64 = anchor.dataset.downloadBytes;
     const mime = anchor.dataset.downloadMime;
     const filename = anchor.dataset.downloadFilename || 'document';
-    if (!base64 || !mime) return;
+    if (!base64 || !mime) {
+      postDownloadError();
+      return;
+    }
+    isSaving = true;
+    anchor.setAttribute('aria-disabled', 'true');
+    anchor.style.pointerEvents = 'none';
+    anchor.style.opacity = '0.6';
+    postDownloadStart();
     try {
       const binary = atob(base64);
       const bytes = new Uint8Array(binary.length);
       for (let i = 0; i < binary.length; i += 1) {
         bytes[i] = binary.charCodeAt(i);
+      }
+      if (bytes.length === 0) {
+        postDownloadError();
+        return;
       }
       const blob = new Blob([bytes], { type: mime });
       if (typeof window.showSaveFilePicker === 'function') {
@@ -316,9 +389,15 @@ function buildDownloadToolbarScript(): string {
           const writable = await handle.createWritable();
           await writable.write(blob);
           await writable.close();
+          postDownloadSuccess(filename, true);
           return;
         } catch (error) {
-          if (error && error.name === 'AbortError') return;
+          if (error && error.name === 'AbortError') {
+            postDownloadCancelled();
+            return;
+          }
+          postDownloadError();
+          return;
         }
       }
       const downloadUrl = URL.createObjectURL(blob);
@@ -330,7 +409,15 @@ function buildDownloadToolbarScript(): string {
       temp.click();
       temp.remove();
       window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
-    } catch (_error) {}
+      postDownloadSuccess(filename, false);
+    } catch (_error) {
+      postDownloadError();
+    } finally {
+      isSaving = false;
+      anchor.removeAttribute('aria-disabled');
+      anchor.style.pointerEvents = '';
+      anchor.style.opacity = '';
+    }
   }
   const anchor = document.querySelector('.doc-download');
   if (!(anchor instanceof HTMLAnchorElement)) return;
@@ -347,22 +434,27 @@ const DOCUMENT_PREVIEW_BASE_STYLES = `
       .doc-toolbar{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:12px;padding:10px 16px;background:#f9fafb;border-bottom:1px solid #e5e7eb}
       .doc-download{display:inline-flex;align-items:center;padding:6px 12px;border-radius:8px;background:#7c3aed;color:#fff!important;font-size:13px;font-weight:600;text-decoration:none}
       .doc-download:hover{background:#6d28d9}
+      .doc-download[aria-disabled="true"]{opacity:0.6;pointer-events:none}
       .doc-filename{font-size:12px;color:#6b7280;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .doc-content{padding:1rem 1.25rem;max-width:52rem;margin:0 auto}
       table{border-collapse:collapse;width:100%;margin:1rem 0;font-size:0.925rem}
       td,th{border:1px solid #e5e7eb;padding:.4rem .55rem;vertical-align:top}
       img{max-width:100%;height:auto}
       pre{white-space:pre-wrap;word-break:break-word;margin:0;font-size:0.9rem}
-      .doc-pdf-frame{display:block;width:100%;height:calc(100vh - 49px);border:0}
+      .doc-pdf-frame{display:block;width:100%;height:calc(100vh - 49px);border:0}${PREVIEW_DOWNLOAD_STATUS_STYLES}
 `;
 
 export function wrapDocumentPreviewHtmlDocument(
     innerBody: string,
     download?: DocumentDownloadAction,
+    feedbackChannelName?: string,
 ): string {
     const safeInnerBody = sanitizeRichHtml(innerBody);
     const toolbar = download ? buildDownloadToolbarMarkup(download) : '';
-    const script = download?.preparedInPreviewTab ? buildDownloadToolbarScript() : '';
+    const script =
+        download?.preparedInPreviewTab && feedbackChannelName
+            ? buildDownloadToolbarScript(feedbackChannelName)
+            : '';
     return buildHtmlDocument({
         title: download?.filename ?? 'Document preview',
         bodyHtml: `${toolbar}${script}<div class="doc-content">${safeInnerBody}</div>`,
@@ -379,11 +471,14 @@ const PDF_PREVIEW_SHELL_STYLES = `
       .doc-toolbar{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:12px;padding:10px 16px;background:#f9fafb;border-bottom:1px solid #e5e7eb}
       .doc-download{display:inline-flex;align-items:center;padding:6px 12px;border-radius:8px;background:#7c3aed;color:#fff!important;font-size:13px;font-weight:600;text-decoration:none;border:0;cursor:pointer}
       .doc-download:hover{background:#6d28d9}
+      .doc-download:disabled{opacity:0.6;cursor:not-allowed}
       .doc-filename{font-size:12px;color:#6b7280;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       #pdf-pages{display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px;background:#f3f4f6}
       #pdf-pages canvas{max-width:100%;height:auto;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.12)}
-      #pdf-status{padding:24px;text-align:center;color:#6b7280}
+      #pdf-status{padding:24px;text-align:center;color:#6b7280}${PREVIEW_DOWNLOAD_STATUS_STYLES}
 `;
+
+const PREVIEW_CHANNEL_LIFETIME_MS = 30 * 60_000;
 
 function createPdfPreviewChannelName(): string {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -392,62 +487,158 @@ function createPdfPreviewChannelName(): string {
     return `doc-preview-${Date.now()}`;
 }
 
-function attachPdfPreviewPayload(
+function attachPreviewChannelListener(
     channelName: string,
-    arrayBuffer: ArrayBuffer,
-    filename: string,
+    options?: { arrayBuffer?: ArrayBuffer; filename?: string },
 ): void {
     if (typeof BroadcastChannel === 'undefined') return;
     const channel = new BroadcastChannel(channelName);
+    let payloadSent = false;
+    let activeDownloadToastId: string | number | undefined;
+
     const onMessage = (event: MessageEvent) => {
-        if (event.data?.type !== 'ready') return;
-        const bytes = arrayBuffer.slice(0);
-        channel.postMessage({ type: 'payload', filename, bytes });
-        channel.removeEventListener('message', onMessage);
-        window.setTimeout(() => channel.close(), 60_000);
+        const data = event.data;
+        if (!data?.type) return;
+
+        if (data.type === 'ready' && !payloadSent && options?.arrayBuffer) {
+            payloadSent = true;
+            channel.postMessage({
+                type: 'payload',
+                filename: options.filename ?? 'document',
+                bytes: options.arrayBuffer.slice(0),
+            });
+            return;
+        }
+
+        if (data.type === 'download-start') {
+            activeDownloadToastId = toast.loading('Downloading...');
+            return;
+        }
+
+        if (data.type === 'download-cancelled') {
+            if (activeDownloadToastId !== undefined) {
+                toast.dismiss(activeDownloadToastId);
+                activeDownloadToastId = undefined;
+            }
+            return;
+        }
+
+        if (data.type === 'download-success') {
+            if (data.confirmed) {
+                toast.success('Download successful', { id: activeDownloadToastId });
+            } else {
+                toast.success('Download started successfully', { id: activeDownloadToastId });
+            }
+            activeDownloadToastId = undefined;
+            return;
+        }
+
+        if (data.type === 'download-error') {
+            toast.error('Download failed', {
+                id: activeDownloadToastId,
+                description: 'Please try again.',
+            });
+            activeDownloadToastId = undefined;
+        }
     };
+
     channel.addEventListener('message', onMessage);
+    window.setTimeout(() => {
+        channel.removeEventListener('message', onMessage);
+        channel.close();
+    }, PREVIEW_CHANNEL_LIFETIME_MS);
 }
 
 function buildPdfPreviewShellDocument(channelName: string, filename: string): string {
     const channelJson = JSON.stringify(channelName);
     const filenameJson = JSON.stringify(filename);
     const script = String.raw`(() => {
+${PREVIEW_DOWNLOAD_STATUS_INLINE_HELPER}
   const channelName = ${channelJson};
   let filename = ${filenameJson};
   let pdfBytes = null;
+  let downloadBytes = null;
   const saveBtn = document.getElementById('doc-save-btn');
   const statusEl = document.getElementById('pdf-status');
   const pagesEl = document.getElementById('pdf-pages');
+  let channel = null;
+  let isSaving = false;
 
-  async function saveFile() {
-    if (!pdfBytes) return;
-    const blob = new Blob([pdfBytes], { type: 'application/pdf' });
-    if (typeof window.showSaveFilePicker === 'function') {
-      try {
-        const handle = await window.showSaveFilePicker({
-          suggestedName: filename,
-          types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }],
-        });
-        const writable = await handle.createWritable();
-        await writable.write(blob);
-        await writable.close();
-        return;
-      } catch (error) {
-        if (error && error.name === 'AbortError') return;
-      }
-    }
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = filename;
-    anchor.style.display = 'none';
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  function setSaveEnabled(enabled) {
+    if (!saveBtn) return;
+    saveBtn.disabled = !enabled || isSaving;
   }
 
+  function postDownloadStart() {
+    reportDownloadStart();
+    channel?.postMessage({ type: 'download-start' });
+  }
+
+  function postDownloadCancelled() {
+    clearDownloadStatus();
+    channel?.postMessage({ type: 'download-cancelled' });
+  }
+
+  function postDownloadSuccess(name, confirmed) {
+    reportDownloadSuccess(confirmed);
+    channel?.postMessage({ type: 'download-success', filename: name, confirmed: !!confirmed });
+  }
+
+  function postDownloadError() {
+    reportDownloadError();
+    channel?.postMessage({ type: 'download-error' });
+  }
+
+  async function saveFile() {
+    if (isSaving) return;
+    if (!downloadBytes || downloadBytes.byteLength === 0) {
+      postDownloadError();
+      return;
+    }
+    isSaving = true;
+    setSaveEnabled(false);
+    postDownloadStart();
+    const blob = new Blob([downloadBytes], { type: 'application/pdf' });
+    try {
+      if (typeof window.showSaveFilePicker === 'function') {
+        try {
+          const handle = await window.showSaveFilePicker({
+            suggestedName: filename,
+            types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }],
+          });
+          const writable = await handle.createWritable();
+          await writable.write(blob);
+          await writable.close();
+          postDownloadSuccess(filename, true);
+          return;
+        } catch (error) {
+          if (error && error.name === 'AbortError') {
+            postDownloadCancelled();
+            return;
+          }
+          postDownloadError();
+          return;
+        }
+      }
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = filename;
+      anchor.style.display = 'none';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      postDownloadSuccess(filename, false);
+    } catch (_error) {
+      postDownloadError();
+    } finally {
+      isSaving = false;
+      setSaveEnabled(true);
+    }
+  }
+
+  setSaveEnabled(false);
   saveBtn.addEventListener('click', () => { void saveFile(); });
   document.addEventListener('keydown', (event) => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
@@ -461,16 +652,18 @@ function buildPdfPreviewShellDocument(channelName: string, filename: string): st
     return;
   }
 
-  const channel = new BroadcastChannel(channelName);
+  channel = new BroadcastChannel(channelName);
   channel.postMessage({ type: 'ready' });
   channel.onmessage = async (event) => {
     if (event.data?.type !== 'payload') return;
     filename = event.data.filename || filename;
     pdfBytes = event.data.bytes;
+    downloadBytes = pdfBytes.slice(0);
     document.title = filename;
     const nameEl = document.querySelector('.doc-filename');
     if (nameEl) nameEl.textContent = filename;
     if (statusEl) statusEl.textContent = 'Loading preview…';
+    setSaveEnabled(true);
     try {
       const pdfjsLib = window.pdfjsLib;
       if (!pdfjsLib) throw new Error('PDF.js failed to load');
@@ -488,8 +681,6 @@ function buildPdfPreviewShellDocument(channelName: string, filename: string): st
       }
     } catch (_error) {
       if (statusEl) statusEl.textContent = 'Could not render preview. Use Download to save the file.';
-    } finally {
-      channel.close();
     }
   };
 })();`;
@@ -497,7 +688,7 @@ function buildPdfPreviewShellDocument(channelName: string, filename: string): st
     return buildHtmlDocument({
         title: filename,
         styles: PDF_PREVIEW_SHELL_STYLES,
-        bodyHtml: `<div class="doc-toolbar"><button type="button" class="doc-download" id="doc-save-btn">Download original file</button><span class="doc-filename">${escapeHtml(filename)}</span></div><div id="pdf-status">Loading preview…</div><div id="pdf-pages"></div><script src="${PDF_JS_SCRIPT}"><\/script><script>${script}<\/script>`,
+        bodyHtml: `<div class="doc-toolbar"><button type="button" class="doc-download" id="doc-save-btn" disabled>Download original file</button><span class="doc-filename">${escapeHtml(filename)}</span>${PREVIEW_DOWNLOAD_STATUS_MARKUP}</div><div id="pdf-status">Loading preview…</div><div id="pdf-pages"></div><script src="${PDF_JS_SCRIPT}"><\/script><script>${script}<\/script>`,
     });
 }
 
@@ -659,9 +850,17 @@ export function pushHtmlPreviewToNewTab(
     download?: DocumentDownloadAction,
     previewWindow?: DocumentPreviewWindow,
 ): void {
-    const blob = new Blob([wrapDocumentPreviewHtmlDocument(innerBody, download)], {
-        type: 'text/html;charset=utf-8',
-    });
+    const feedbackChannelName =
+        download?.preparedInPreviewTab ? createPdfPreviewChannelName() : undefined;
+    if (feedbackChannelName) {
+        attachPreviewChannelListener(feedbackChannelName);
+    }
+    const blob = new Blob(
+        [wrapDocumentPreviewHtmlDocument(innerBody, download, feedbackChannelName)],
+        {
+            type: 'text/html;charset=utf-8',
+        },
+    );
     const url = URL.createObjectURL(blob);
     if (openPreviewInExistingWindow(previewWindow, url)) {
         scheduleBlobRevoke(url);
@@ -684,7 +883,7 @@ function pushPdfPreviewToNewTab(
     previewWindow?: DocumentPreviewWindow,
 ): void {
     const channelName = createPdfPreviewChannelName();
-    attachPdfPreviewPayload(channelName, arrayBuffer, filename);
+    attachPreviewChannelListener(channelName, { arrayBuffer, filename });
     const blob = new Blob([buildPdfPreviewShellDocument(channelName, filename)], {
         type: 'text/html;charset=utf-8',
     });
