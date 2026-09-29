@@ -12,6 +12,13 @@ export const SHORTLIST_REPORT_OVERFLOW_THRESHOLD = 35;
 
 export const SHORTLIST_REPORT_TITLE = 'Short Listed Candidate Status Report';
 
+export const SHORTLIST_CANDIDATE_SUMMARY_UNAVAILABLE = 'Short summary not available.';
+
+export function formatShortlistCandidateSummaryDisplay(summary: string | null | undefined): string {
+    const trimmed = summary?.trim();
+    return trimmed ? trimmed : SHORTLIST_CANDIDATE_SUMMARY_UNAVAILABLE;
+}
+
 export type ShortlistReportSelectionMode = 'selected' | 'all';
 
 export type ShortlistStatusSummaryRow = {
@@ -33,12 +40,65 @@ export type ShortlistReportKpi = {
 export type ShortlistReportCandidateRow = {
     id: number;
     name: string;
+    email: string;
     status: string;
     coordinator: string;
     atsScore: string;
     phone: string;
     location: string;
+    expectedSalary: number | string | null;
+    coreSkills: string[];
+    shortSummary: string;
 };
+
+export type ShortlistReportColumnId =
+    | 'name'
+    | 'expectedSalary'
+    | 'coreSkills'
+    | 'email'
+    | 'status'
+    | 'coordinator'
+    | 'atsScore'
+    | 'phone'
+    | 'location';
+
+export type ShortlistReportColumnDefinition = {
+    id: ShortlistReportColumnId;
+    label: string;
+    defaultVisible: boolean;
+    className: string;
+};
+
+export const SHORTLIST_REPORT_COLUMNS: ShortlistReportColumnDefinition[] = [
+    { id: 'name', label: 'Name', defaultVisible: true, className: 'shortlist-report-col-name' },
+    {
+        id: 'expectedSalary',
+        label: 'Expected Salary',
+        defaultVisible: true,
+        className: 'shortlist-report-col-expected-salary',
+    },
+    {
+        id: 'coreSkills',
+        label: 'Core Skills',
+        defaultVisible: true,
+        className: 'shortlist-report-col-core-skills',
+    },
+    { id: 'email', label: 'Email', defaultVisible: false, className: 'shortlist-report-col-email' },
+    { id: 'status', label: 'Status', defaultVisible: false, className: 'shortlist-report-col-status' },
+    { id: 'coordinator', label: 'Coordinator', defaultVisible: true, className: 'shortlist-report-col-coordinator' },
+    { id: 'atsScore', label: 'ATS Score', defaultVisible: false, className: 'shortlist-report-col-ats' },
+    { id: 'phone', label: 'Phone Number', defaultVisible: false, className: 'shortlist-report-col-phone' },
+    { id: 'location', label: 'Location', defaultVisible: true, className: 'shortlist-report-col-location' },
+];
+
+export const SHORTLIST_REPORT_DEFAULT_VISIBLE_COLUMN_IDS: ShortlistReportColumnId[] = SHORTLIST_REPORT_COLUMNS
+    .filter((column) => column.defaultVisible)
+    .map((column) => column.id);
+
+export const SHORTLIST_REPORT_COLUMN_VISIBILITY_OPTIONS = SHORTLIST_REPORT_COLUMNS.map((column) => ({
+    value: column.id,
+    label: column.label,
+}));
 
 export type ShortlistStatusReportModel = {
     reportTitle: string;
@@ -77,6 +137,13 @@ const STATUS_DISPLAY_ORDER = [
 function normalizeStatusLabel(raw: string | null | undefined): string {
     const trimmed = (raw ?? '').trim();
     return trimmed || 'New';
+}
+
+function normalizeSkillList(skills: Candidate['skills']): string[] {
+    if (!Array.isArray(skills)) return [];
+    return skills
+        .map((skill) => String(skill ?? '').trim())
+        .filter(Boolean);
 }
 
 function statusSortIndex(label: string): number {
@@ -212,11 +279,15 @@ export function mapCandidateToReportRow(candidate: Candidate): ShortlistReportCa
     return {
         id: candidate.id,
         name: candidate.full_name?.trim() || `Candidate ${candidate.id}`,
+        email: candidate.primary_email?.trim() || '—',
         status: normalizeStatusLabel(candidate.status),
         coordinator: formatShortlistCoordinatorLabel(candidate),
         atsScore: formatShortlistAtsScore(candidate.job_ats_score),
         phone: candidate.phone?.trim() || '—',
         location: candidate.current_location?.trim() || '—',
+        expectedSalary: candidate.expected_salary ?? candidate.expected_ctc ?? null,
+        coreSkills: normalizeSkillList(candidate.skills),
+        shortSummary: candidate.short_summary?.trim() ?? '',
     };
 }
 

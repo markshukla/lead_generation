@@ -1,5 +1,5 @@
 import type { ShortlistReportCandidateRow } from '@/modules/jobs/utils/shortlistReport';
-import type { ShortlistStatusReportModel } from '@/modules/jobs/utils/shortlistReport';
+import type { ShortlistReportColumnId, ShortlistStatusReportModel } from '@/modules/jobs/utils/shortlistReport';
 import { ShortlistReportHeader } from '@/modules/jobs/components/shortlist-report/ShortlistReportHeader';
 import { ShortlistReportKpiGrid } from '@/modules/jobs/components/shortlist-report/ShortlistReportKpiGrid';
 import { ShortlistReportCoordinatorBreakdown } from '@/modules/jobs/components/shortlist-report/ShortlistReportCoordinatorBreakdown';
@@ -18,9 +18,10 @@ type Props = {
     model: ShortlistStatusReportModel;
     page: ShortlistPrintPageRenderOptions;
     titleId?: string;
+    visibleColumnIds: ShortlistReportColumnId[];
 };
 
-export function ShortlistReportPrintPage({ model, page, titleId }: Props) {
+export function ShortlistReportPrintPage({ model, page, titleId, visibleColumnIds }: Props) {
     return (
         <article
             className="shortlist-report-sheet shortlist-report-print-page"
@@ -42,7 +43,7 @@ export function ShortlistReportPrintPage({ model, page, titleId }: Props) {
                         <span className="shortlist-report-continuation-label"> (continued)</span>
                     ) : null}
                 </h2>
-                <ShortlistReportCandidateTable candidates={page.candidates} />
+                <ShortlistReportCandidateTable candidates={page.candidates} visibleColumnIds={visibleColumnIds} />
             </section>
 
             <ShortlistReportFooter model={model} pageNumber={page.pageNumber} totalPages={page.totalPages} />

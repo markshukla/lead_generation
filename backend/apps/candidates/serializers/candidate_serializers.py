@@ -89,6 +89,7 @@ class CandidateListSerializer(PrivateFileUrlSerializerMixin, serializers.ModelSe
             "job_ats_score",
             "job_ats_feedback",
             "candidate_coordinator",
+            "short_summary",
             "created_at",
             "updated_at",
         ]
@@ -154,19 +155,21 @@ class CandidateDetailSerializer(PrivateFileUrlSerializerMixin, serializers.Model
         return rep
 
     def get_linked_job_postings(self, obj):
-        rows = (
-            CandidateJobCorelation.objects.filter(
-                candidate_id=obj.pk,
-                is_active=True,
-                source__in=(
-                    CandidateJobLinkSource.MANUAL,
-                    CandidateJobLinkSource.IMPORT,
-                ),
+        rows = getattr(obj, "prefetched_linked_job_postings", None)
+        if rows is None:
+            rows = (
+                CandidateJobCorelation.objects.filter(
+                    candidate_id=obj.pk,
+                    is_active=True,
+                    source__in=(
+                        CandidateJobLinkSource.MANUAL,
+                        CandidateJobLinkSource.IMPORT,
+                    ),
+                )
+                .exclude(stage=CandidateJobStage.WITHDRAWN)
+                .select_related("job_description", "job_description__lead", "candidate_coordinator")
+                .order_by("job_description_id")
             )
-            .exclude(stage=CandidateJobStage.WITHDRAWN)
-            .select_related("job_description", "job_description__lead", "candidate_coordinator")
-            .order_by("job_description_id")
-        )
         from apps.jobs import selectors as job_selectors
 
         out = []
@@ -206,35 +209,16 @@ class CandidateJobLinkWriteSerializer(serializers.Serializer):
     candidate_coordinator_id = serializers.IntegerField(required=False, allow_null=True)
 
     def validate_job_description_id(self, value):
-        request = self.context.get("request")
-        if not request or not getattr(request, "user", None) or not request.user.is_authenticated:
-            raise serializers.ValidationError("Authentication required.")
         try:
-            parsed = int(value)
-        except (TypeError, ValueError) as exc:
-            raise serializers.ValidationError("Must be a valid integer job id.") from exc
-        from apps.jobs import selectors as job_selectors
-
-        company_id = request.headers.get("X-Company-Id")
-        if job_selectors.job_qs_linkable_for_user(
-            user=request.user,
-            company_id=company_id,
-        ).filter(pk=parsed).exists():
-            return parsed
-
-        if parsed in self.context.get("existing_recruiter_job_ids", set()):
-            visible = (
-                job_selectors.get_job_queryset_for_user(
-                    user=request.user,
-                    company_id=company_id,
-                )
-                .filter(pk=parsed)
-                .exists()
+            request = self.context.get("request")
+            return candidate_selectors.validate_accessible_job_description_id(
+                user=getattr(request, "user", None),
+                company_id=request.headers.get("X-Company-Id") if request else None,
+                value=value,
+                existing_recruiter_job_ids=self.context.get("existing_recruiter_job_ids", set()),
             )
-            if visible:
-                return parsed
-
-        raise serializers.ValidationError("Invalid or inaccessible job description.")
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
 
     def validate_candidate_coordinator_id(self, value):
         if value in (None, ""):
@@ -395,35 +379,16 @@ class CandidateCreateUpdateSerializer(CandidateProfileWriteValidationMixin, seri
         )
 
     def _validate_visible_job_id(self, jid) -> int:
-        try:
-            parsed = int(jid)
-        except (TypeError, ValueError) as exc:
-            raise serializers.ValidationError("Must be a valid integer job id.") from exc
         request = self.context.get("request")
-        if not request or not getattr(request, "user", None) or not request.user.is_authenticated:
-            raise serializers.ValidationError("Authentication required.")
-        from apps.jobs import selectors as job_selectors
-
-        company_id = request.headers.get("X-Company-Id")
-        if job_selectors.job_qs_linkable_for_user(
-            user=request.user,
-            company_id=company_id,
-        ).filter(pk=parsed).exists():
-            return parsed
-
-        if parsed in self._existing_recruiter_job_ids():
-            visible = (
-                job_selectors.get_job_queryset_for_user(
-                    user=request.user,
-                    company_id=company_id,
-                )
-                .filter(pk=parsed)
-                .exists()
+        try:
+            return candidate_selectors.validate_accessible_job_description_id(
+                user=getattr(request, "user", None),
+                company_id=request.headers.get("X-Company-Id") if request else None,
+                value=jid,
+                existing_recruiter_job_ids=self._existing_recruiter_job_ids(),
             )
-            if visible:
-                return parsed
-
-        raise serializers.ValidationError("Invalid or inaccessible job description.")
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
 
     def validate_job_description_id(self, value):
         if value in (None, ""):

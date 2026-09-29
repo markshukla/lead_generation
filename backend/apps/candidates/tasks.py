@@ -103,3 +103,34 @@ def compute_job_all_candidate_scores_task(self, job_id: int, trigger: str = "asy
     except Exception as exc:
         logger.exception("compute_job_all_candidate_scores_task_failed job_id=%s error=%s", job_id, exc)
         raise self.retry(exc=exc)
+
+
+@shared_task(bind=True, max_retries=3, default_retry_delay=5)
+def refresh_candidate_short_summary_task(self, candidate_id: int, trigger: str = "async_candidate_update"):
+    """Regenerate persisted short_summary for one candidate."""
+    from apps.candidates.models import Candidate
+    from apps.candidates.services.candidate_short_summary import refresh_candidate_short_summary
+
+    try:
+        candidate = Candidate.objects.filter(pk=candidate_id, is_active=True).first()
+        if not candidate:
+            logger.info(
+                "refresh_candidate_short_summary_task candidate_not_found candidate_id=%s",
+                candidate_id,
+            )
+            return None
+        updated = refresh_candidate_short_summary(candidate)
+        logger.info(
+            "refresh_candidate_short_summary_task_success candidate_id=%s updated=%s trigger=%s",
+            candidate_id,
+            updated,
+            trigger,
+        )
+        return {"candidate_id": candidate_id, "updated": updated}
+    except Exception as exc:
+        logger.exception(
+            "refresh_candidate_short_summary_task_failed candidate_id=%s error=%s",
+            candidate_id,
+            exc,
+        )
+        raise self.retry(exc=exc)

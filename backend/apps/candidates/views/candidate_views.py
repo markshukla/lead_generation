@@ -17,7 +17,6 @@ from django.db import transaction
 from django.http import FileResponse
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.permissions import AllowAny
 from rest_framework.filters import OrderingFilter
 from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError as DRFValidationError
@@ -131,6 +130,8 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
     ordering           = ["-created_at"]
 
     def get_queryset(self):
+        if self.action == "retrieve":
+            return selectors.get_candidate_detail_queryset(user=self.request.user)
         return selectors.get_candidate_list_queryset(user=self.request.user)
 
     def filter_queryset(self, queryset):
@@ -709,7 +710,7 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
         )
 
     @extend_schema(**CandidateAPIView_SCORE_JD)
-    @action(detail=False, methods=["post"], url_path="score-jd", permission_classes=[AllowAny])
+    @action(detail=False, methods=["post"], url_path="score-jd")
     def score_jd(self, request):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)

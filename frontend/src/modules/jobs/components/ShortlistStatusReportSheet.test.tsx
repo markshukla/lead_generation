@@ -32,11 +32,15 @@ function makeModel(overrides?: Partial<ShortlistStatusReportModel>): ShortlistSt
             {
                 id: 1,
                 name: 'Dheeraj',
+                email: 'dheeraj@example.com',
                 status: 'New',
                 coordinator: 'dp pandey',
                 atsScore: '52',
                 phone: '9999999999',
                 location: 'Pune',
+                expectedSalary: 1200000,
+                coreSkills: ['React', 'TypeScript'],
+                shortSummary: 'Backend developer with Django experience.',
             },
         ],
         showOverflowWarning: false,
@@ -51,7 +55,9 @@ describe('ShortlistStatusReportSheet', () => {
         const { container } = render(<ShortlistStatusReportSheet model={makeModel()} />);
         expect(screen.getByRole('heading', { name: SHORTLIST_REPORT_TITLE })).toBeInTheDocument();
         expect(screen.getByText('Acme Corp')).toBeInTheDocument();
-        expect(screen.getByText('Dheeraj')).toBeInTheDocument();
+        expect(screen.getAllByText('Dheeraj').length).toBeGreaterThanOrEqual(1);
+        expect(screen.getByRole('heading', { name: 'Candidate Short Summary' })).toBeInTheDocument();
+        expect(screen.getByText('Backend developer with Django experience.')).toBeInTheDocument();
         expect(screen.getByLabelText('Summary metrics')).toBeInTheDocument();
         expect(screen.getByLabelText('Coordinator workload')).toBeInTheDocument();
         expect(screen.getByText('Coordinator Summary')).toBeInTheDocument();
@@ -75,11 +81,15 @@ describe('ShortlistStatusReportSheet', () => {
                     candidates: Array.from({ length: 40 }, (_, index) => ({
                         id: index + 1,
                         name: `Candidate ${index + 1}`,
+                        email: `candidate${index + 1}@example.com`,
                         status: 'New',
                         coordinator: 'Unassigned',
                         atsScore: '—',
                         phone: '—',
                         location: '—',
+                        expectedSalary: null,
+                        coreSkills: [],
+                        shortSummary: '—',
                     })),
                 })}
             />,
@@ -124,11 +134,15 @@ describe('ShortlistStatusReportSheet', () => {
                         {
                             id: 1,
                             name: longName,
+                            email: 'long@example.com',
                             status: 'New',
                             coordinator: 'Coordinator '.repeat(10).trimEnd(),
                             atsScore: '99.9',
                             phone: '+91 99999 99999',
                             location: 'Location '.repeat(10).trimEnd(),
+                            expectedSalary: 2500000,
+                            coreSkills: ['React', 'Node.js', 'AWS'],
+                            shortSummary: 'Full-stack engineer.',
                         },
                     ],
                 }}

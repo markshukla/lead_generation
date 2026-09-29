@@ -64,11 +64,15 @@ describe('buildShortlistReportPrintHtml', () => {
             candidates: Array.from({ length: rowCount }, (_, index) => ({
                 id: index + 1,
                 name: `Person ${index + 1}`,
+                email: `person${index + 1}@example.com`,
                 status: 'new',
                 coordinator: 'Coord',
                 atsScore: '90',
                 phone: '+91',
                 location: 'Pune',
+                expectedSalary: 1200000,
+                coreSkills: ['React', 'TypeScript'],
+                shortSummary: 'Summary text.',
             })),
         });
 
@@ -76,6 +80,8 @@ describe('buildShortlistReportPrintHtml', () => {
         expect(html).toContain('Page 1 of 2');
         expect(html).toContain('Page 2 of 2');
         expect(html).toContain('Job ID: 13');
-        expect(html.match(/shortlist-report-print-page/g)?.length).toBe(2);
+        expect(html).toContain('Candidate Short Summary');
+        expect(html).toContain('Summary text.');
+        expect(html.match(/shortlist-report-print-page/g)?.length).toBe(3);
     });
 });

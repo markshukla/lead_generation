@@ -18,11 +18,13 @@ from typing import Any
 from django.conf import settings
 from django.contrib.postgres.search import TrigramSimilarity
 from django.db import connection
-from django.db.models import Count, OuterRef, Q, QuerySet, Subquery, Case, When, Value, IntegerField
+from django.db.models import Count, OuterRef, Q, QuerySet, Subquery, Case, When, Value, IntegerField, Prefetch
 from django.db.models.functions import Coalesce, Lower, Trim
 from django.utils.dateparse import parse_date
 
+from apps.candidates.choices import CandidateJobLinkSource, CandidateJobStage
 from apps.candidates.models import Candidate
+from apps.candidates.models.candidate_job_corelation_model import CandidateJobCorelation
 from apps.event_calendar.models import CalendarEvent
 
 # Re-export for views that import from apps.candidates.selectors
@@ -55,6 +57,30 @@ def get_candidate_list_queryset(*, user=None) -> QuerySet[Candidate]:
     )
     qs = apply_user_visibility(qs, user)
     return qs.order_by("-created_at")
+
+
+_DETAIL_LINK_PREFETCH = Prefetch(
+    "job_description_links",
+    queryset=(
+        CandidateJobCorelation.objects.filter(
+            is_active=True,
+            source__in=(
+                CandidateJobLinkSource.MANUAL,
+                CandidateJobLinkSource.IMPORT,
+            ),
+        )
+        .exclude(stage=CandidateJobStage.WITHDRAWN)
+        .select_related("job_description", "job_description__lead", "candidate_coordinator")
+        .order_by("job_description_id")
+    ),
+    to_attr="prefetched_linked_job_postings",
+)
+
+
+def get_candidate_detail_queryset(*, user=None) -> QuerySet[Candidate]:
+    """Retrieve queryset with linked-job prefetch to avoid detail-time extra queries."""
+    qs = Candidate.objects.select_related("user", "linkedin_raw_data").prefetch_related(_DETAIL_LINK_PREFETCH)
+    return apply_user_visibility(qs, user)
 
 
 def _decimal_or_none(value: Any) -> Decimal | None:
@@ -293,6 +319,46 @@ def apply_candidate_filters(
             ).distinct()
 
     return qs
+
+
+def validate_accessible_job_description_id(
+    *,
+    user,
+    company_id,
+    value,
+    existing_recruiter_job_ids: set[int] | None = None,
+) -> int:
+    """Validate that a recruiter may reference a job for candidate linking writes."""
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Must be a valid integer job id.") from exc
+
+    if not user or not getattr(user, "is_authenticated", False):
+        raise ValueError("Authentication required.")
+
+    from apps.jobs import selectors as job_selectors
+
+    if job_selectors.job_qs_linkable_for_user(
+        user=user,
+        company_id=company_id,
+    ).filter(pk=parsed).exists():
+        return parsed
+
+    existing_ids = existing_recruiter_job_ids or set()
+    if parsed in existing_ids:
+        visible = (
+            job_selectors.get_job_queryset_for_user(
+                user=user,
+                company_id=company_id,
+            )
+            .filter(pk=parsed)
+            .exists()
+        )
+        if visible:
+            return parsed
+
+    raise ValueError("Invalid or inaccessible job description.")
 
 
 def _apply_skill_substring_filter(qs: QuerySet[Candidate], term: str) -> QuerySet[Candidate]:

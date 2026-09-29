@@ -4,13 +4,17 @@ bulk-import attribution, and best-match list/count alignment.
 """
 
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
 from rest_framework import status
-from rest_framework.test import APITestCase
+from rest_framework.test import APIRequestFactory, APITestCase
 
 from apps.candidates.choices import BulkImportState, CandidateJobLinkSource, CandidateJobStage, CandidateStatus
 from apps.candidates.models import Candidate
 from apps.candidates.models.candidate_job_corelation_model import CandidateJobCorelation
+from apps.candidates import selectors as candidate_selectors
+from apps.candidates.serializers import CandidateDetailSerializer
 from apps.candidates.services import candidate_service
 from apps.jobs.models.job_model import JobDescription
 from apps.leads.models.lead_model import Lead
@@ -234,6 +238,30 @@ class CandidateJobLinkingTests(APITestCase):
             self.assertTrue(posting["is_linkable"])
             self.assertFalse(posting["is_archived"])
             self.assertEqual(posting["status"], "open")
+
+    def test_detail_serializer_uses_prefetched_job_links_without_extra_queries(self):
+        r = self.client.post(
+            "/candidates/candidates/",
+            {
+                "full_name": "Prefetch",
+                "primary_email": "prefetch@example.com",
+                "job_description_ids": [self.job_a.pk, self.job_b.pk],
+            },
+            format="json",
+        )
+        self.assertEqual(r.status_code, status.HTTP_201_CREATED, r.data)
+        cid = r.data["data"]["id"]
+
+        candidate = candidate_selectors.get_candidate_detail_queryset(user=self.user).get(pk=cid)
+        request = APIRequestFactory().get(f"/candidates/candidates/{cid}/")
+        request.user = self.user
+
+        with CaptureQueriesContext(connection) as ctx:
+            payload = CandidateDetailSerializer(candidate, context={"request": request}).data
+
+        self.assertEqual(len(ctx), 0, [query["sql"] for query in ctx.captured_queries])
+        postings = payload.get("linked_job_postings") or []
+        self.assertEqual(len(postings), 2)
 
     def test_switch_manual_job_soft_deletes_previous_recruiter_link(self):
         r = self.client.post(

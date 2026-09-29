@@ -109,3 +109,10 @@ frontend/yarn-debug.log*
 frontend/yarn-error.log*
 frontend/.pnpm-debug.log*
 backend/smtp_test.py
+
+# Local backup artifacts (scripts/backup/config is tracked)
+backups/
+scripts/backup/logs/*.log
+
+# Project docs (local policy / diagrams)
+docs/

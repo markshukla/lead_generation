@@ -190,6 +190,8 @@ export interface Candidate {
     job_ats_feedback?: CandidateJobAtsFeedback | null;
     /** Job-scoped coordinator when listing with `best_match_job`. */
     candidate_coordinator?: JobOwner | null;
+    /** Persisted report overview (generated server-side). */
+    short_summary?: string | null;
 }
 
 export type CandidateAtsProfile = {

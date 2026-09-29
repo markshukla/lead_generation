@@ -85,7 +85,6 @@ import {
     createLaunchConfig,
     recipientInputsFromCandidates,
 } from '@/modules/bulk-email/utils/recipients';
-import { resolveSelectedCandidatesForList } from '@/modules/candidates/utils/candidateListResolution';
 import { ShortlistStatusReportModal } from '@/modules/jobs/components/ShortlistStatusReportModal';
 import { SHORTLIST_EXCLUDED_CANDIDATE_STATUS_VALUES } from '@/modules/jobs/constants/shortlistCandidateStatuses';
 import {
@@ -2132,6 +2131,37 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         totalCount,
     ]);
 
+    const openBulkEmailForShortlist = useCallback(
+        async (includeAllWhenUnselected = false) => {
+            if (!job) return;
+            if (!includeAllWhenUnselected && selectedIds.size === 0) return;
+
+            setOpeningBulkEmail(true);
+            try {
+                const { candidates: emailCandidates } = await resolveShortlistReportCandidates({
+                    selectedIds,
+                    visibleCandidates: candidates,
+                    totalCount,
+                    listParams: bestMatchListParams,
+                    pageSize: PAGE_SIZE,
+                });
+                const jobContext = buildJobContextFromJob(jobDetailQuery.data ?? job);
+                const launch = createLaunchConfig(
+                    recipientInputsFromCandidates(emailCandidates, jobContext),
+                    'shortlisted',
+                    jobContext,
+                );
+                setBulkEmailLaunch(launch);
+                setShowBulkEmailModal(true);
+            } catch (err) {
+                toast.error(getApiError(err) || 'Could not prepare bulk email recipients.');
+            } finally {
+                setOpeningBulkEmail(false);
+            }
+        },
+        [bestMatchListParams, candidates, job, jobDetailQuery.data, selectedIds, totalCount],
+    );
+
     const openSendChannel = useCallback(
         async (channel: 'Email' | 'WhatsApp') => {
             if (!job || selectedIds.size === 0) return;
@@ -2145,32 +2175,9 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                 return;
             }
 
-            setOpeningBulkEmail(true);
-            try {
-                const selectedCandidates = await resolveSelectedCandidatesForList(
-                    selectedIds,
-                    candidates,
-                    totalCount,
-                    bestMatchListParams,
-                    {
-                        pageSize: PAGE_SIZE,
-                    },
-                );
-                const jobContext = buildJobContextFromJob(jobDetailQuery.data ?? job);
-                const launch = createLaunchConfig(
-                    recipientInputsFromCandidates(selectedCandidates, jobContext),
-                    'shortlisted',
-                    jobContext,
-                );
-                setBulkEmailLaunch(launch);
-                setShowBulkEmailModal(true);
-            } catch (err) {
-                toast.error(getApiError(err) || 'Could not prepare bulk email recipients.');
-            } finally {
-                setOpeningBulkEmail(false);
-            }
+            await openBulkEmailForShortlist(false);
         },
-        [bestMatchListParams, candidates, job, jobDetailQuery.data, jobIdNum, ordering, selectedIds, totalCount, whatsAppEnabled],
+        [job, openBulkEmailForShortlist, selectedIds.size, whatsAppEnabled],
     );
 
     if (!open || !job) return null;
@@ -3327,6 +3334,8 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
             <ShortlistStatusReportModal
                 open={showShortlistReport}
                 model={shortlistReportModel}
+                onSendEmail={() => void openBulkEmailForShortlist(true)}
+                sendEmailLoading={openingBulkEmail}
                 onClose={() => {
                     setShowShortlistReport(false);
                     window.setTimeout(() => setShortlistReportModel(null), 180);

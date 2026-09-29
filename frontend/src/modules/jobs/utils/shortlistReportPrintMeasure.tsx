@@ -11,7 +11,11 @@ import {
     SHORTLIST_PRINT_HEIGHT_SAFETY_MARGIN_PX,
     type ShortlistPrintPageSlice,
 } from '@/modules/jobs/utils/shortlistReportPrintLayout';
-import type { ShortlistReportCandidateRow, ShortlistStatusReportModel } from '@/modules/jobs/utils/shortlistReport';
+import type {
+    ShortlistReportCandidateRow,
+    ShortlistReportColumnId,
+    ShortlistStatusReportModel,
+} from '@/modules/jobs/utils/shortlistReport';
 
 function waitForLayout(): Promise<void> {
     return new Promise((resolve) => {
@@ -73,10 +77,12 @@ function renderMeasurePageHtml(
     candidates: ShortlistReportCandidateRow[],
     showFullHeader: boolean,
     showInsights: boolean,
+    visibleColumnIds: ShortlistReportColumnId[],
 ): string {
     return renderToStaticMarkup(
         <ShortlistReportPrintPage
             model={model}
+            visibleColumnIds={visibleColumnIds}
             page={{
                 candidates,
                 showFullHeader,
@@ -115,6 +121,7 @@ export function isShortlistPrintMeasureSupported(): boolean {
  */
 export async function measureShortlistPrintPages(
     model: ShortlistStatusReportModel,
+    visibleColumnIds: ShortlistReportColumnId[],
 ): Promise<ShortlistPrintPageSlice[]> {
     if (model.candidates.length === 0) {
         return [];
@@ -147,8 +154,8 @@ export async function measureShortlistPrintPages(
                 return cached;
             }
 
-            doc.body.innerHTML = renderMeasurePageHtml(model, candidates, showFullHeader, showInsights);
-            doc.body.offsetHeight;
+            doc.body.innerHTML = renderMeasurePageHtml(model, candidates, showFullHeader, showInsights, visibleColumnIds);
+            void doc.body.offsetHeight;
             const height = measureRenderedPageHeight(doc);
             measureCache.set(cacheKey, height);
             return height;
@@ -169,8 +176,9 @@ export async function measureShortlistPrintPages(
 /** @internal Used by tests to verify each page fits the printable area. */
 export async function measureShortlistPrintPageHeights(
     model: ShortlistStatusReportModel,
+    visibleColumnIds: ShortlistReportColumnId[],
 ): Promise<{ pages: ShortlistPrintPageSlice[]; printableHeightPx: number; pageHeightsPx: number[] }> {
-    const pages = await measureShortlistPrintPages(model);
+    const pages = await measureShortlistPrintPages(model, visibleColumnIds);
     const iframe = createMeasureIframe(getShortlistPrintContentWidthMm());
     const doc = iframe.contentDocument!;
 
@@ -183,6 +191,7 @@ export async function measureShortlistPrintPageHeights(
                 page.candidates,
                 page.showFullHeader,
                 page.showInsights,
+                visibleColumnIds,
             );
             return measureRenderedPageHeight(doc);
         });

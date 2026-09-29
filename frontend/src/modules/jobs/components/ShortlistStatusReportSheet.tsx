@@ -8,6 +8,11 @@ import { ShortlistReportCoordinatorBreakdown } from '@/modules/jobs/components/s
 import { ShortlistReportCandidateTable } from '@/modules/jobs/components/shortlist-report/ShortlistReportCandidateTable';
 import { ShortlistReportEmptyState } from '@/modules/jobs/components/shortlist-report/ShortlistReportEmptyState';
 import { ShortlistReportFooter } from '@/modules/jobs/components/shortlist-report/ShortlistReportFooter';
+import { ShortlistReportCandidateSummarySection } from '@/modules/jobs/components/shortlist-report/ShortlistReportCandidateSummarySection';
+import {
+    SHORTLIST_REPORT_DEFAULT_VISIBLE_COLUMN_IDS,
+    type ShortlistReportColumnId,
+} from '@/modules/jobs/utils/shortlistReport';
 import {
     SHORTLIST_REPORT_PAGE_CONFIG,
     SHORTLIST_REPORT_STYLES,
@@ -18,10 +23,11 @@ type Props = {
     model: ShortlistStatusReportModel;
     titleId?: string;
     previewMode?: boolean;
+    visibleColumnIds?: ShortlistReportColumnId[];
 };
 
-export const ShortlistStatusReportSheet = forwardRef<HTMLElement, Props>(function ShortlistStatusReportSheet(
-    { model, titleId, previewMode = false },
+export const ShortlistStatusReportSheet = forwardRef<HTMLDivElement, Props>(function ShortlistStatusReportSheet(
+    { model, titleId, previewMode = false, visibleColumnIds = SHORTLIST_REPORT_DEFAULT_VISIBLE_COLUMN_IDS },
     ref,
 ) {
     const previewStyles = useMemo(
@@ -38,35 +44,50 @@ export const ShortlistStatusReportSheet = forwardRef<HTMLElement, Props>(functio
     return (
         <>
             <style>{previewStyles}</style>
-            <article ref={ref} className={sheetClassName} aria-label="Shortlist status report">
-                <ShortlistReportHeader model={model} titleId={titleId} />
+            <div ref={ref} className="shortlist-report-view">
+                <article className={sheetClassName} aria-label="Shortlist status report">
+                    <ShortlistReportHeader model={model} titleId={titleId} />
 
-                {model.showOverflowWarning ? (
-                    <p className="shortlist-report-warning" role="status">
-                        Large shortlist detected. The printed report may span multiple pages.
-                    </p>
-                ) : null}
+                    {model.showOverflowWarning ? (
+                        <p className="shortlist-report-warning" role="status">
+                            Large shortlist detected. The printed report may span multiple pages.
+                        </p>
+                    ) : null}
+
+                    {hasCandidates ? (
+                        <>
+                            <div className="shortlist-report-insights">
+                                <ShortlistReportKpiGrid kpis={model.kpis} />
+                                <ShortlistReportCoordinatorBreakdown breakdown={model.coordinatorBreakdown} />
+                            </div>
+
+                            <section className="shortlist-report-candidates" aria-label="Candidate details">
+                                <h2 className="shortlist-report-section-title shortlist-report-section-title--table">
+                                    Candidates
+                                </h2>
+                                <ShortlistReportCandidateTable
+                                    candidates={model.candidates}
+                                    visibleColumnIds={visibleColumnIds}
+                                />
+                            </section>
+                        </>
+                    ) : (
+                        <ShortlistReportEmptyState scopeLabel={model.scopeLabel} />
+                    )}
+
+                    <ShortlistReportFooter model={model} />
+                </article>
 
                 {hasCandidates ? (
-                    <>
-                        <div className="shortlist-report-insights">
-                            <ShortlistReportKpiGrid kpis={model.kpis} />
-                            <ShortlistReportCoordinatorBreakdown breakdown={model.coordinatorBreakdown} />
-                        </div>
-
-                        <section className="shortlist-report-candidates" aria-label="Candidate details">
-                            <h2 className="shortlist-report-section-title shortlist-report-section-title--table">
-                                Candidates
-                            </h2>
-                            <ShortlistReportCandidateTable candidates={model.candidates} />
-                        </section>
-                    </>
-                ) : (
-                    <ShortlistReportEmptyState scopeLabel={model.scopeLabel} />
-                )}
-
-                <ShortlistReportFooter model={model} />
-            </article>
+                    <article
+                        className={`${sheetClassName} shortlist-report-summary-sheet`}
+                        aria-label="Candidate short summary"
+                    >
+                        <ShortlistReportCandidateSummarySection candidates={model.candidates} />
+                        <ShortlistReportFooter model={model} />
+                    </article>
+                ) : null}
+            </div>
         </>
     );
 });

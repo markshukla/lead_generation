@@ -435,12 +435,15 @@ export const SHORTLIST_REPORT_STYLES = `
     border-bottom: none;
 }
 
-.shortlist-report-table .shortlist-report-col-name { width: 22%; }
-.shortlist-report-table .shortlist-report-col-status { width: 14%; }
-.shortlist-report-table .shortlist-report-col-coordinator { width: 22%; }
-.shortlist-report-table .shortlist-report-col-ats { width: 8%; white-space: nowrap; }
-.shortlist-report-table .shortlist-report-col-phone { width: 14%; }
-.shortlist-report-table .shortlist-report-col-location { width: 20%; }
+.shortlist-report-table .shortlist-report-col-name { width: 13%; }
+.shortlist-report-table .shortlist-report-col-expected-salary { width: 10%; white-space: nowrap; }
+.shortlist-report-table .shortlist-report-col-core-skills { width: 15%; }
+.shortlist-report-table .shortlist-report-col-email { width: 14%; }
+.shortlist-report-table .shortlist-report-col-status { width: 10%; }
+.shortlist-report-table .shortlist-report-col-coordinator { width: 12%; }
+.shortlist-report-table .shortlist-report-col-ats { width: 7%; white-space: nowrap; }
+.shortlist-report-table .shortlist-report-col-phone { width: 10%; }
+.shortlist-report-table .shortlist-report-col-location { width: 9%; }
 
 .shortlist-report-sheet--preview .shortlist-report-table-wrap {
     max-height: 420px;
@@ -452,6 +455,71 @@ export const SHORTLIST_REPORT_STYLES = `
     top: 0;
     z-index: 1;
     box-shadow: 0 1px 0 #e2e8f0;
+}
+
+.shortlist-report-view {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+}
+
+.shortlist-report-summary-sheet {
+    margin-top: 28px;
+    padding-top: 28px;
+    border-top: 1px solid #e2e8f0;
+}
+
+.shortlist-report-summary-page-title {
+    margin: 0 0 16px;
+    font-size: 1.125rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: #0f172a;
+    line-height: 1.25;
+}
+
+.shortlist-report-summary-list {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.shortlist-report-summary-block {
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 14px 16px;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    break-inside: avoid;
+    page-break-inside: avoid;
+}
+
+.shortlist-report-summary-candidate-name {
+    margin: 0 0 10px;
+    font-size: 0.9375rem;
+    font-weight: 700;
+    color: #0f172a;
+    line-height: 1.3;
+}
+
+.shortlist-report-summary-label {
+    margin: 0 0 6px;
+    font-size: 0.625rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #64748b;
+    line-height: 1.2;
+}
+
+.shortlist-report-summary-text {
+    margin: 0;
+    font-size: 0.8125rem;
+    line-height: 1.55;
+    color: #1e293b;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    white-space: pre-wrap;
 }
 
 /* ── Empty state ── */
@@ -545,6 +613,21 @@ export const SHORTLIST_REPORT_STYLES = `
     .shortlist-report-print-page:last-child {
         break-after: auto;
         page-break-after: auto;
+    }
+
+    .shortlist-report-summary-print-page {
+        break-before: page;
+        page-break-before: always;
+    }
+
+    .shortlist-report-summary-print-page:last-child {
+        break-after: auto;
+        page-break-after: auto;
+    }
+
+    .shortlist-report-summary-block {
+        break-inside: avoid;
+        page-break-inside: avoid;
     }
 
     ${SHORTLIST_REPORT_PRINT_SHEET_RULES}

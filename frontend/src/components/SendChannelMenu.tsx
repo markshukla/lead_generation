@@ -10,6 +10,8 @@ type SendChannelMenuProps = {
     emailDisabled?: boolean;
     onEmail: () => void;
     onWhatsApp: () => void;
+    showWhatsApp?: boolean;
+    menuPlacement?: 'bottom-end' | 'top-end';
 };
 
 export function SendChannelMenu({
@@ -17,6 +19,8 @@ export function SendChannelMenu({
     emailDisabled = false,
     onEmail,
     onWhatsApp,
+    showWhatsApp = true,
+    menuPlacement = 'bottom-end',
 }: SendChannelMenuProps) {
     const [open, setOpen] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
@@ -73,7 +77,9 @@ export function SendChannelMenu({
                 <div
                     role="menu"
                     aria-label="Send options"
-                    className="absolute right-0 top-full z-50 mt-1 min-w-[11rem] rounded-lg border border-gray-200 bg-white p-1.5 shadow-lg"
+                    className={`absolute right-0 z-50 min-w-[11rem] rounded-lg border border-gray-200 bg-white p-1.5 shadow-lg ${
+                        menuPlacement === 'top-end' ? 'bottom-full mb-1' : 'top-full mt-1'
+                    }`}
                 >
                     <button
                         type="button"
@@ -85,15 +91,17 @@ export function SendChannelMenu({
                         <Mail className="h-4 w-4 text-slate-500" />
                         Email
                     </button>
-                    <button
-                        type="button"
-                        role="menuitem"
-                        onClick={handleWhatsApp}
-                        className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs font-medium text-gray-700 transition hover:bg-gray-50"
-                    >
-                        <WhatsAppBrandIcon className="h-4 w-4" />
-                        WhatsApp
-                    </button>
+                    {showWhatsApp ? (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            onClick={handleWhatsApp}
+                            className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs font-medium text-gray-700 transition hover:bg-gray-50"
+                        >
+                            <WhatsAppBrandIcon className="h-4 w-4" />
+                            WhatsApp
+                        </button>
+                    ) : null}
                 </div>
             ) : null}
         </div>

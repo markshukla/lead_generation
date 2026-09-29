@@ -1,13 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef } from 'react';
-import { Loader2, Printer, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Loader2, Printer, Send, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { ModalBackdrop } from '@/components/ui/ModalBackdrop';
 import { Button } from '@/components/ui/Button';
 import { ShortlistStatusReportSheet } from '@/modules/jobs/components/ShortlistStatusReportSheet';
 import {
+    SHORTLIST_REPORT_COLUMN_VISIBILITY_OPTIONS,
+    SHORTLIST_REPORT_DEFAULT_VISIBLE_COLUMN_IDS,
     SHORTLIST_REPORT_TITLE,
+    type ShortlistReportColumnId,
     type ShortlistStatusReportModel,
 } from '@/modules/jobs/utils/shortlistReport';
 import {
@@ -16,12 +19,18 @@ import {
 } from '@/modules/jobs/styles/shortlistReportStyles';
 import { usePrint } from '@/shared/print';
 import { buildShortlistReportPrintHtml } from '@/modules/jobs/utils/buildShortlistReportPrintHtml';
+import { ColumnFilterPopover } from '@/shared/table';
 
 type Props = {
     open: boolean;
     model: ShortlistStatusReportModel | null;
     onClose: () => void;
+    onSendEmail?: () => void;
+    sendEmailLoading?: boolean;
 };
+
+const SHORTLIST_REPORT_PRIMARY_ACTION_CLASS =
+    'border-0 bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-sm transition hover:from-violet-700 hover:to-purple-700 hover:text-white hover:shadow-md';
 
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
     return [...container.querySelectorAll<HTMLElement>(
@@ -29,17 +38,26 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
     )].filter((element) => !element.hasAttribute('disabled') && element.offsetParent !== null);
 }
 
-export function ShortlistStatusReportModal({ open, model, onClose }: Props) {
+export function ShortlistStatusReportModal({
+    open,
+    model,
+    onClose,
+    onSendEmail,
+    sendEmailLoading = false,
+}: Props) {
     const titleId = useId();
     const dialogRef = useRef<HTMLDivElement>(null);
     const closeButtonRef = useRef<HTMLButtonElement>(null);
-    const sheetRef = useRef<HTMLElement>(null);
+    const sheetRef = useRef<HTMLDivElement>(null);
     const previousFocusRef = useRef<HTMLElement | null>(null);
+    const [visibleColumnIds, setVisibleColumnIds] = useState<ShortlistReportColumnId[]>(
+        SHORTLIST_REPORT_DEFAULT_VISIBLE_COLUMN_IDS,
+    );
 
     const getBodyHtml = useCallback(async () => {
         if (!model) return null;
-        return buildShortlistReportPrintHtml(model);
-    }, [model]);
+        return buildShortlistReportPrintHtml(model, visibleColumnIds);
+    }, [model, visibleColumnIds]);
 
     const handlePrintError = useCallback((error: Error) => {
         toast.error(error.message || 'Unable to open print preview.');
@@ -120,7 +138,21 @@ export function ShortlistStatusReportModal({ open, model, onClose }: Props) {
                 aria-modal="true"
                 aria-labelledby={titleId}
             >
-                <div className="shortlist-report-modal-chrome flex shrink-0 items-center justify-end border-b border-slate-200 bg-white px-5 py-3">
+                <div className="shortlist-report-modal-chrome flex shrink-0 items-center justify-end gap-3 border-b border-slate-200 bg-white px-5 py-3">
+                    <div className="w-auto min-w-[140px]">
+                        <ColumnFilterPopover
+                            title="Columns"
+                            options={SHORTLIST_REPORT_COLUMN_VISIBILITY_OPTIONS}
+                            selectedValues={visibleColumnIds}
+                            onChange={(values) => setVisibleColumnIds(values as ShortlistReportColumnId[])}
+                            multiSelect
+                            align="left"
+                            panelId="shortlist-report-columns"
+                            clearLabel="Hide All Columns"
+                            searchPlaceholder="Search columns…"
+                            className={`h-10 w-auto gap-2 rounded-lg px-3 py-2 text-[13px] font-semibold ${SHORTLIST_REPORT_PRIMARY_ACTION_CLASS}`}
+                        />
+                    </div>
                     <button
                         ref={closeButtonRef}
                         type="button"
@@ -139,11 +171,32 @@ export function ShortlistStatusReportModal({ open, model, onClose }: Props) {
                             model={model}
                             titleId={titleId}
                             previewMode
+                            visibleColumnIds={visibleColumnIds}
                         />
                     </div>
                 </div>
 
                 <div className="shortlist-report-modal-chrome sticky bottom-0 z-10 flex shrink-0 items-center justify-end gap-3 border-t border-slate-200 bg-white px-6 py-4 shadow-[0_-4px_16px_rgba(15,23,42,0.08)]">
+                    {onSendEmail ? (
+                        <div className="min-w-0">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={onSendEmail}
+                                disabled={sendEmailLoading || model.totalCandidates === 0}
+                                className="h-7 gap-1 border-blue-200 text-xs text-blue-600 hover:bg-blue-50"
+                                aria-label="Send report candidates"
+                            >
+                                {sendEmailLoading ? (
+                                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-600" aria-hidden="true" />
+                                ) : (
+                                    <Send className="h-3.5 w-3.5 shrink-0 text-blue-600" aria-hidden="true" />
+                                )}
+                                Send
+                            </Button>
+                        </div>
+                    ) : null}
                     <Button type="button" variant="outline" onClick={onClose} className="min-w-[96px]">
                         Close
                     </Button>
@@ -151,7 +204,7 @@ export function ShortlistStatusReportModal({ open, model, onClose }: Props) {
                         type="button"
                         onClick={handlePrint}
                         disabled={printing || model.totalCandidates === 0}
-                        className="min-w-[160px] gap-2 border-0 bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-sm transition hover:from-violet-700 hover:to-purple-700 hover:shadow-md disabled:from-violet-400 disabled:to-purple-400"
+                        className={`min-w-[160px] gap-2 disabled:from-violet-400 disabled:to-purple-400 ${SHORTLIST_REPORT_PRIMARY_ACTION_CLASS}`}
                         aria-label="Print or save shortlist status report as PDF"
                     >
                         {printing ? (

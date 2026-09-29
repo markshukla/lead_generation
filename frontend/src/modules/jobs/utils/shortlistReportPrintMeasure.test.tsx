@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { SHORTLIST_REPORT_TITLE, type ShortlistStatusReportModel } from '@/modules/jobs/utils/shortlistReport';
+import {
+    SHORTLIST_REPORT_DEFAULT_VISIBLE_COLUMN_IDS,
+    SHORTLIST_REPORT_TITLE,
+    type ShortlistStatusReportModel,
+} from '@/modules/jobs/utils/shortlistReport';
 import {
     isShortlistPrintMeasureSupported,
     measureShortlistPrintPageHeights,
@@ -39,11 +43,15 @@ function makeCandidates(count: number, nameFactory?: (index: number) => string) 
     return Array.from({ length: count }, (_, index) => ({
         id: index + 1,
         name: nameFactory?.(index) ?? `Candidate ${index + 1}`,
+        email: `candidate${index + 1}@example.com`,
         status: index % 2 === 0 ? 'new' : 'contacted',
         coordinator: index % 3 === 0 ? 'Coordinator With A Long Display Name' : 'Coord',
         atsScore: `${80 + (index % 20)}`,
         phone: `+91 98765${String(index).padStart(5, '0')}`,
         location: index % 4 === 0 ? 'Bengaluru, Karnataka, India' : 'Pune',
+        expectedSalary: 1200000 + index,
+        coreSkills: index % 2 === 0 ? ['React', 'TypeScript', 'Node.js'] : ['Python', 'Django'],
+        shortSummary: 'Experienced engineer with full-stack skills.',
     }));
 }
 
@@ -78,7 +86,7 @@ describe.skipIf(!measureSupported)('measureShortlistPrintPages', () => {
                 ...baseModel,
                 totalCandidates: count,
                 candidates: makeCandidates(count),
-            });
+            }, SHORTLIST_REPORT_DEFAULT_VISIBLE_COLUMN_IDS);
 
             assertPaginationIntegrity(pages, count);
         },
@@ -90,7 +98,7 @@ describe.skipIf(!measureSupported)('measureShortlistPrintPages', () => {
             ...baseModel,
             totalCandidates: 25,
             candidates: makeCandidates(25),
-        });
+        }, SHORTLIST_REPORT_DEFAULT_VISIBLE_COLUMN_IDS);
 
         expect(pages.length).toBeGreaterThan(1);
         for (const pageHeightPx of pageHeightsPx) {
@@ -108,7 +116,7 @@ describe.skipIf(!measureSupported)('measureShortlistPrintPages', () => {
                     ? `Dr. ${'Very Long Candidate Name '.repeat(4)}${index}`
                     : `Candidate ${index + 1}`,
             ),
-        });
+        }, SHORTLIST_REPORT_DEFAULT_VISIBLE_COLUMN_IDS);
 
         assertPaginationIntegrity(pages, count);
         for (const pageHeightPx of pageHeightsPx) {
@@ -121,7 +129,7 @@ describe.skipIf(!measureSupported)('measureShortlistPrintPages', () => {
             ...baseModel,
             totalCandidates: 50,
             candidates: makeCandidates(50),
-        });
+        }, SHORTLIST_REPORT_DEFAULT_VISIBLE_COLUMN_IDS);
 
         expect(pages.length).toBeGreaterThan(1);
         expect(pages.slice(1).every((page) => !page.showFullHeader && !page.showInsights)).toBe(true);

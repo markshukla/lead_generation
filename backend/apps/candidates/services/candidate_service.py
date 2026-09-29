@@ -145,6 +145,13 @@ def create_candidate(validated_data: dict, owner=None) -> Candidate:
         from apps.candidates.ats.text_sources import extract_and_persist_resume_raw_text
 
         extract_and_persist_resume_raw_text(candidate)
+    from apps.candidates.services.candidate_short_summary import (
+        dispatch_refresh_candidate_short_summary,
+        has_short_summary_inputs,
+    )
+
+    if has_short_summary_inputs(candidate):
+        dispatch_refresh_candidate_short_summary(candidate.pk, trigger="create_candidate")
     return candidate
 
 
@@ -174,6 +181,16 @@ def update_candidate(
         from apps.candidates.ats.text_sources import extract_and_persist_resume_raw_text
 
         extract_and_persist_resume_raw_text(instance)
+    from apps.candidates.services.candidate_short_summary import (
+        dispatch_refresh_candidate_short_summary,
+        summary_inputs_changed_on_update,
+    )
+
+    if summary_inputs_changed_on_update(
+        validated_data,
+        resume_updated=resume_updated,
+    ):
+        dispatch_refresh_candidate_short_summary(instance.pk, trigger="update_candidate")
     dispatch_refresh_candidate_job_scores(instance.pk, trigger="update_candidate")
     if new_status is not _STATUS_NOT_IN_PAYLOAD:
         from apps.candidates.services.candidate_status_pipeline import sync_candidate_pipeline_status

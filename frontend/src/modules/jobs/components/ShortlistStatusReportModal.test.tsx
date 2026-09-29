@@ -40,11 +40,15 @@ const model: ShortlistStatusReportModel = {
         {
             id: 1,
             name: 'Dheeraj',
+            email: 'dheeraj@example.com',
             status: 'New',
             coordinator: 'dp pandey',
             atsScore: '52',
             phone: '9999999999',
             location: 'Pune',
+            expectedSalary: 1200000,
+            coreSkills: ['React', 'TypeScript'],
+            shortSummary: '—',
         },
     ],
     showOverflowWarning: false,
@@ -55,6 +59,19 @@ const model: ShortlistStatusReportModel = {
 describe('ShortlistStatusReportModal', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        Object.defineProperty(window, 'matchMedia', {
+            writable: true,
+            value: vi.fn().mockImplementation((query: string) => ({
+                matches: false,
+                media: query,
+                onchange: null,
+                addListener: vi.fn(),
+                removeListener: vi.fn(),
+                addEventListener: vi.fn(),
+                removeEventListener: vi.fn(),
+                dispatchEvent: vi.fn(),
+            })),
+        });
     });
 
     afterEach(() => {
@@ -111,5 +128,34 @@ describe('ShortlistStatusReportModal', () => {
         expect(dialog.querySelector('.shortlist-report-sheet--preview')).toBeInTheDocument();
         expect(screen.getByRole('heading', { name: SHORTLIST_REPORT_TITLE })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    });
+
+    it('renders a direct send action that triggers email immediately', () => {
+        const onSendEmail = vi.fn();
+        render(<ShortlistStatusReportModal open model={model} onClose={vi.fn()} onSendEmail={onSendEmail} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Send report candidates' }));
+        expect(onSendEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it('hides the requested columns by default and allows toggling them from Columns', async () => {
+        render(<ShortlistStatusReportModal open model={model} onClose={vi.fn()} />);
+
+        expect(screen.getByRole('columnheader', { name: 'Expected Salary' })).toBeInTheDocument();
+        expect(screen.getByRole('columnheader', { name: 'Core Skills' })).toBeInTheDocument();
+        expect(screen.queryByRole('columnheader', { name: 'Email' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('columnheader', { name: 'Phone Number' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('columnheader', { name: 'ATS Score' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('columnheader', { name: 'Status' })).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: /Columns/ }));
+
+        fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Email' }));
+        fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Phone Number' }));
+
+        await waitFor(() => {
+            expect(screen.getByRole('columnheader', { name: 'Email' })).toBeInTheDocument();
+            expect(screen.getByRole('columnheader', { name: 'Phone Number' })).toBeInTheDocument();
+        });
     });
 });

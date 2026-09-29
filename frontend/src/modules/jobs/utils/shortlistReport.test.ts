@@ -3,6 +3,7 @@ import type { Candidate } from '@/modules/candidates/services/candidateService';
 import type { Job } from '@/modules/jobs/services/jobsService';
 import { candidateService } from '@/modules/candidates/services/candidateService';
 import {
+    SHORTLIST_REPORT_DEFAULT_VISIBLE_COLUMN_IDS,
     SHORTLIST_REPORT_OVERFLOW_THRESHOLD,
     SHORTLIST_REPORT_TITLE,
     aggregateCoordinatorBreakdown,
@@ -11,8 +12,10 @@ import {
     buildReportKpis,
     buildShortlistStatusReportModel,
     formatShortlistAtsScore,
+    formatShortlistCandidateSummaryDisplay,
     mapCandidateToReportRow,
     resolveShortlistReportCandidates,
+    SHORTLIST_CANDIDATE_SUMMARY_UNAVAILABLE,
 } from '@/modules/jobs/utils/shortlistReport';
 
 vi.mock('@/modules/candidates/services/candidateService', () => ({
@@ -30,7 +33,10 @@ function makeCandidate(overrides: Partial<Candidate> & { id: number }): Candidat
         phone: overrides.phone ?? null,
         current_location: overrides.current_location ?? null,
         job_ats_score: overrides.job_ats_score ?? null,
+        expected_salary: overrides.expected_salary ?? overrides.expected_ctc ?? null,
+        skills: overrides.skills ?? [],
         candidate_coordinator: overrides.candidate_coordinator ?? null,
+        ...overrides,
     } as Candidate;
 }
 
@@ -160,8 +166,11 @@ describe('shortlist report utilities', () => {
                 id: 1,
                 full_name: 'Dheeraj',
                 status: 'New',
+                primary_email: 'dheeraj@example.com',
                 phone: '9999999999',
                 current_location: 'Pune',
+                expected_salary: 1200000,
+                skills: ['React', 'TypeScript'],
                 job_ats_score: 52,
                 candidate_coordinator: {
                     id: 10,
@@ -198,11 +207,15 @@ describe('shortlist report utilities', () => {
         expect(model.candidates[0]).toEqual({
             id: 1,
             name: 'Dheeraj',
+            email: 'dheeraj@example.com',
             status: 'New',
             coordinator: 'dp pandey',
             atsScore: '52',
             phone: '9999999999',
             location: 'Pune',
+            expectedSalary: 1200000,
+            coreSkills: ['React', 'TypeScript'],
+            shortSummary: '',
         });
         expect(model.showOverflowWarning).toBe(false);
     });
@@ -248,19 +261,49 @@ describe('shortlist report utilities', () => {
         expect(model.totalCandidates).toBe(SHORTLIST_REPORT_OVERFLOW_THRESHOLD + 1);
     });
 
+    it('maps persisted short_summary onto report rows', () => {
+        const row = mapCandidateToReportRow(
+            makeCandidate({
+                id: 9,
+                short_summary: ' Python engineer with 5 years at Acme. ',
+            } as Partial<Candidate> & { id: number }),
+        );
+        expect(row?.shortSummary).toBe('Python engineer with 5 years at Acme.');
+    });
+
     it('formats ATS score and fallback fields', () => {
         expect(formatShortlistAtsScore(52)).toBe('52');
         expect(formatShortlistAtsScore(52.4)).toBe('52.4');
         expect(formatShortlistAtsScore(null)).toBe('—');
-        expect(mapCandidateToReportRow(makeCandidate({ id: 5, full_name: '', phone: null, current_location: null }))).toEqual({
+        expect(mapCandidateToReportRow(makeCandidate({ id: 5, full_name: '', phone: undefined, current_location: undefined }))).toEqual({
             id: 5,
             name: 'Candidate 5',
+            email: 'c5@example.com',
             status: 'New',
             coordinator: 'Unassigned',
             atsScore: '—',
             phone: '—',
             location: '—',
+            expectedSalary: null,
+            coreSkills: [],
+            shortSummary: '',
         });
+    });
+
+    it('uses the required default report column visibility', () => {
+        expect(SHORTLIST_REPORT_DEFAULT_VISIBLE_COLUMN_IDS).toEqual([
+            'name',
+            'expectedSalary',
+            'coreSkills',
+            'coordinator',
+            'location',
+        ]);
+    });
+
+    it('formats missing short summary fallback text', () => {
+        expect(formatShortlistCandidateSummaryDisplay('')).toBe(SHORTLIST_CANDIDATE_SUMMARY_UNAVAILABLE);
+        expect(formatShortlistCandidateSummaryDisplay('  ')).toBe(SHORTLIST_CANDIDATE_SUMMARY_UNAVAILABLE);
+        expect(formatShortlistCandidateSummaryDisplay('Experienced engineer.')).toBe('Experienced engineer.');
     });
 
     it('preserves long text values in report rows', () => {
@@ -268,7 +311,7 @@ describe('shortlist report utilities', () => {
         const longLocation = 'B'.repeat(120);
         const model = buildShortlistStatusReportModel({
             job: makeJob({
-                lead: { company_name: 'C'.repeat(120) },
+                lead: { id: 1, company_name: 'C'.repeat(120) },
                 client_job_designation: 'D'.repeat(120),
             }),
             candidates: [

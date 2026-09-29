@@ -10,11 +10,15 @@ function makeRows(count: number, nameFactory?: (index: number) => string): Short
     return Array.from({ length: count }, (_, index) => ({
         id: index + 1,
         name: nameFactory?.(index) ?? `Candidate ${index + 1}`,
+        email: `candidate${index + 1}@example.com`,
         status: 'new',
         coordinator: 'Coordinator',
         atsScore: '80',
         phone: '+1',
         location: 'City',
+        expectedSalary: 1000000 + index,
+        coreSkills: ['React', 'TypeScript'],
+        shortSummary: 'Sample short summary.',
     }));
 }
 

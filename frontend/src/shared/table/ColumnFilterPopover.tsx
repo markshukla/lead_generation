@@ -37,6 +37,19 @@ function computePanelPosition(triggerRect: DOMRect) {
     return { top, left, width: PANEL_WIDTH, maxHeight };
 }
 
+function clampPanelPosition(top: number, left: number, width: number) {
+    const clampedLeft = Math.min(
+        Math.max(left, VIEWPORT_PADDING),
+        Math.max(VIEWPORT_PADDING, window.innerWidth - width - VIEWPORT_PADDING),
+    );
+    const clampedTop = Math.min(
+        Math.max(top, VIEWPORT_PADDING),
+        Math.max(VIEWPORT_PADDING, window.innerHeight - 180),
+    );
+    const maxHeight = Math.max(180, window.innerHeight - clampedTop - VIEWPORT_PADDING);
+    return { top: clampedTop, left: clampedLeft, width, maxHeight };
+}
+
 type OptionRowProps = {
     option: ColumnFilterOption;
     selected: boolean;
@@ -125,10 +138,24 @@ export function ColumnFilterPopover({
         width: number;
         maxHeight: number;
     } | null>(null);
+    const [dragPanelStyle, setDragPanelStyle] = useState<{
+        top: number;
+        left: number;
+        width: number;
+        maxHeight: number;
+    } | null>(null);
+    const dragStateRef = useRef<{
+        startX: number;
+        startY: number;
+        top: number;
+        left: number;
+        width: number;
+    } | null>(null);
 
     const isActive = selectedValues.length > 0;
     const triggerLabel = isActive ? `${title} (${selectedValues.length})` : title;
     const canPortal = typeof document !== 'undefined';
+    const effectivePanelStyle = dragPanelStyle ?? panelStyle;
 
     const filteredOptions = useMemo(() => {
         const normalized = query.trim().toLowerCase();
@@ -148,6 +175,8 @@ export function ColumnFilterPopover({
         setOpen(false);
         setQuery('');
         setActiveIndex(0);
+        setDragPanelStyle(null);
+        dragStateRef.current = null;
         triggerRef.current?.focus();
     }, []);
 
@@ -190,6 +219,31 @@ export function ColumnFilterPopover({
             window.removeEventListener('scroll', onReposition, true);
         };
     }, [open, updatePanelPosition]);
+
+    useEffect(() => {
+        if (!open || isMobileSheet) return;
+
+        const handlePointerMove = (event: PointerEvent) => {
+            const dragState = dragStateRef.current;
+            if (!dragState) return;
+            const nextTop = dragState.top + (event.clientY - dragState.startY);
+            const nextLeft = dragState.left + (event.clientX - dragState.startX);
+            setDragPanelStyle(clampPanelPosition(nextTop, nextLeft, dragState.width));
+        };
+
+        const handlePointerUp = () => {
+            dragStateRef.current = null;
+        };
+
+        window.addEventListener('pointermove', handlePointerMove);
+        window.addEventListener('pointerup', handlePointerUp);
+        window.addEventListener('pointercancel', handlePointerUp);
+        return () => {
+            window.removeEventListener('pointermove', handlePointerMove);
+            window.removeEventListener('pointerup', handlePointerUp);
+            window.removeEventListener('pointercancel', handlePointerUp);
+        };
+    }, [isMobileSheet, open]);
 
     useEffect(() => {
         if (!open) return;
@@ -289,7 +343,25 @@ export function ColumnFilterPopover({
 
     const panelContent = (
         <>
-            <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3">
+            <div
+                className={cn(
+                    'flex items-center justify-between border-b border-gray-100 px-4 py-3',
+                    !isMobileSheet && 'cursor-move',
+                )}
+                onPointerDown={(event) => {
+                    if (isMobileSheet || event.button !== 0) return;
+                    if ((event.target as HTMLElement).closest('button')) return;
+                    const currentStyle = effectivePanelStyle;
+                    if (!currentStyle) return;
+                    dragStateRef.current = {
+                        startX: event.clientX,
+                        startY: event.clientY,
+                        top: currentStyle.top,
+                        left: currentStyle.left,
+                        width: currentStyle.width,
+                    };
+                }}
+            >
                 <h3 className="text-[13px] font-semibold text-gray-900">{title}</h3>
                 <button
                     type="button"
@@ -391,10 +463,10 @@ export function ColumnFilterPopover({
                               aria-label={`${title} filter`}
                               className="fixed z-[90] flex flex-col overflow-hidden rounded-xl border border-gray-200/80 bg-white shadow-[0_16px_48px_rgba(15,23,42,0.16)]"
                               style={{
-                                  top: panelStyle.top,
-                                  left: panelStyle.left,
-                                  width: panelStyle.width,
-                                  maxHeight: panelStyle.maxHeight,
+                                  top: effectivePanelStyle?.top,
+                                  left: effectivePanelStyle?.left,
+                                  width: effectivePanelStyle?.width,
+                                  maxHeight: effectivePanelStyle?.maxHeight,
                               }}
                           >
                               {panelContent}
@@ -426,7 +498,7 @@ export function ColumnFilterPopover({
                 <span className="truncate">{triggerLabel}</span>
                 <ChevronDown
                     className={cn(
-                        'h-3 w-3 shrink-0 text-blue-600 transition-transform duration-150',
+                        'h-3 w-3 shrink-0 text-current transition-transform duration-150',
                         open && 'rotate-180',
                     )}
                     aria-hidden

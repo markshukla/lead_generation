@@ -127,6 +127,11 @@ class ATSScoringApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn("ats_profile", response.data["data"])
 
+    def test_score_jd_requires_auth(self):
+        self.client.force_authenticate(user=None)
+        response = self.client.post("/candidates/candidates/score-jd/", {}, format="multipart")
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
     @patch("apps.candidates.services.resume_service.parse_resume_upload")
     @patch("apps.jobs.services.jd_parser.parse_job_description_upload")
     @patch(LLM_SCORING_PATCH)

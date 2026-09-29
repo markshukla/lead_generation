@@ -1,17 +1,28 @@
-import type { ShortlistStatusReportModel } from '@/modules/jobs/utils/shortlistReport';
+import {
+    SHORTLIST_REPORT_DEFAULT_VISIBLE_COLUMN_IDS,
+    type ShortlistReportColumnId,
+    type ShortlistStatusReportModel,
+} from '@/modules/jobs/utils/shortlistReport';
 import type { ShortlistPrintPageSlice } from '@/modules/jobs/utils/shortlistReportPrintLayout';
 import { ShortlistReportPrintPage } from '@/modules/jobs/components/shortlist-report/ShortlistReportPrintPage';
 import { ShortlistReportHeader } from '@/modules/jobs/components/shortlist-report/ShortlistReportHeader';
 import { ShortlistReportEmptyState } from '@/modules/jobs/components/shortlist-report/ShortlistReportEmptyState';
 import { ShortlistReportFooter } from '@/modules/jobs/components/shortlist-report/ShortlistReportFooter';
+import { ShortlistReportCandidateSummarySection } from '@/modules/jobs/components/shortlist-report/ShortlistReportCandidateSummarySection';
 
 type Props = {
     model: ShortlistStatusReportModel;
     titleId?: string;
     pages?: ShortlistPrintPageSlice[];
+    visibleColumnIds?: ShortlistReportColumnId[];
 };
 
-export function ShortlistReportPrintDocument({ model, titleId, pages }: Props) {
+export function ShortlistReportPrintDocument({
+    model,
+    titleId,
+    pages,
+    visibleColumnIds = SHORTLIST_REPORT_DEFAULT_VISIBLE_COLUMN_IDS,
+}: Props) {
     const hasCandidates = model.candidates.length > 0;
 
     if (!hasCandidates) {
@@ -35,6 +46,7 @@ export function ShortlistReportPrintDocument({ model, titleId, pages }: Props) {
                     key={page.pageIndex}
                     model={model}
                     titleId={titleId}
+                    visibleColumnIds={visibleColumnIds}
                     page={{
                         candidates: page.candidates,
                         showFullHeader: page.showFullHeader,
@@ -44,6 +56,13 @@ export function ShortlistReportPrintDocument({ model, titleId, pages }: Props) {
                     }}
                 />
             ))}
+            <article
+                className="shortlist-report-sheet shortlist-report-print-page shortlist-report-summary-print-page"
+                aria-label="Candidate short summary"
+            >
+                <ShortlistReportCandidateSummarySection candidates={model.candidates} />
+                <ShortlistReportFooter model={model} />
+            </article>
         </div>
     );
 }

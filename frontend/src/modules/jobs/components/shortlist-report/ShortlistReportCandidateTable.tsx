@@ -1,8 +1,16 @@
-import type { ShortlistReportCandidateRow } from '@/modules/jobs/utils/shortlistReport';
+import { formatCtc } from '@/modules/benchpool/utils/formatters';
+import { cn } from '@/lib/utils';
+import {
+    SHORTLIST_REPORT_COLUMNS,
+    type ShortlistReportCandidateRow,
+    type ShortlistReportColumnDefinition,
+    type ShortlistReportColumnId,
+} from '@/modules/jobs/utils/shortlistReport';
 import { getStatusChipDisplay } from '@/modules/jobs/utils/shortlistReportStatus';
 
 type Props = {
     candidates: ShortlistReportCandidateRow[];
+    visibleColumnIds: ShortlistReportColumnId[];
 };
 
 function StatusChip({ status }: { status: string }) {
@@ -15,47 +23,69 @@ function StatusChip({ status }: { status: string }) {
     );
 }
 
-export function ShortlistReportCandidateTable({ candidates }: Props) {
+export function ShortlistReportCandidateTable({ candidates, visibleColumnIds }: Props) {
+    const visibleColumnSet = new Set(visibleColumnIds);
+    const visibleColumns = SHORTLIST_REPORT_COLUMNS.filter((column) => visibleColumnSet.has(column.id));
+
+    const renderCell = (row: ShortlistReportCandidateRow, column: ShortlistReportColumnDefinition) => {
+        switch (column.id) {
+            case 'name':
+                return row.name;
+            case 'expectedSalary':
+                return formatCtc(row.expectedSalary);
+            case 'coreSkills':
+                return row.coreSkills.length > 0 ? row.coreSkills.join(', ') : '—';
+            case 'email':
+                return row.email;
+            case 'status':
+                return <StatusChip status={row.status} />;
+            case 'coordinator':
+                return row.coordinator;
+            case 'atsScore':
+                return row.atsScore;
+            case 'phone':
+                return row.phone;
+            case 'location':
+                return row.location;
+            default:
+                return '—';
+        }
+    };
+
+    const getCellClassName = (column: ShortlistReportColumnDefinition) =>
+        cn(
+            column.className,
+            column.id === 'status' ? null : 'shortlist-report-text-wrap',
+        );
+
+    if (visibleColumns.length === 0) {
+        return (
+            <div className="shortlist-report-table-wrap">
+                <p className="shortlist-report-inline-empty">No columns selected.</p>
+            </div>
+        );
+    }
+
     return (
         <div className="shortlist-report-table-wrap">
             <table className="shortlist-report-table">
                 <thead>
                     <tr>
-                        <th scope="col" className="shortlist-report-col-name">
-                            Name
-                        </th>
-                        <th scope="col" className="shortlist-report-col-status">
-                            Status
-                        </th>
-                        <th scope="col" className="shortlist-report-col-coordinator">
-                            Coordinator
-                        </th>
-                        <th scope="col" className="shortlist-report-col-ats">
-                            ATS Score
-                        </th>
-                        <th scope="col" className="shortlist-report-col-phone">
-                            Phone
-                        </th>
-                        <th scope="col" className="shortlist-report-col-location">
-                            Location
-                        </th>
+                        {visibleColumns.map((column) => (
+                            <th key={column.id} scope="col" className={column.className}>
+                                {column.label}
+                            </th>
+                        ))}
                     </tr>
                 </thead>
                 <tbody>
                     {candidates.map((row) => (
                         <tr key={row.id}>
-                            <td className="shortlist-report-col-name shortlist-report-text-wrap">{row.name}</td>
-                            <td className="shortlist-report-col-status">
-                                <StatusChip status={row.status} />
-                            </td>
-                            <td className="shortlist-report-col-coordinator shortlist-report-text-wrap">
-                                {row.coordinator}
-                            </td>
-                            <td className="shortlist-report-col-ats">{row.atsScore}</td>
-                            <td className="shortlist-report-col-phone shortlist-report-text-wrap">{row.phone}</td>
-                            <td className="shortlist-report-col-location shortlist-report-text-wrap">
-                                {row.location}
-                            </td>
+                            {visibleColumns.map((column) => (
+                                <td key={column.id} className={getCellClassName(column)}>
+                                    {renderCell(row, column)}
+                                </td>
+                            ))}
                         </tr>
                     ))}
                 </tbody>
