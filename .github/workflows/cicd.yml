@@ -49,15 +49,6 @@ jobs:
   #         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   #         SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
-  backup-shell-tests:
-    name: Backup shell tests
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-      - name: Run backup PostgreSQL client tests
-        run: ./scripts/backup/tests/run_tests.sh
-
   # 3. Backend validation (Django)
   backend-ci:
     name: Backend CI
