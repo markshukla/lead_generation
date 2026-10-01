@@ -19,6 +19,9 @@ function makeRows(count: number, nameFactory?: (index: number) => string): Short
         expectedSalary: 1000000 + index,
         coreSkills: ['React', 'TypeScript'],
         shortSummary: 'Sample short summary.',
+        currentTitle: '',
+        currentCompany: '',
+        yearsOfExperience: null,
     }));
 }
 

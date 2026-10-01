@@ -438,6 +438,7 @@ export const SHORTLIST_REPORT_STYLES = `
 .shortlist-report-table .shortlist-report-col-name { width: 13%; }
 .shortlist-report-table .shortlist-report-col-expected-salary { width: 10%; white-space: nowrap; }
 .shortlist-report-table .shortlist-report-col-core-skills { width: 15%; }
+.shortlist-report-table .shortlist-report-col-years-of-experience { width: 7%; white-space: nowrap; }
 .shortlist-report-table .shortlist-report-col-email { width: 14%; }
 .shortlist-report-table .shortlist-report-col-status { width: 10%; }
 .shortlist-report-table .shortlist-report-col-coordinator { width: 12%; }
@@ -520,6 +521,103 @@ export const SHORTLIST_REPORT_STYLES = `
     overflow-wrap: anywhere;
     word-break: break-word;
     white-space: pre-wrap;
+}
+
+.shortlist-report-summary-outline {
+    margin: 0;
+    padding: 0 0 0 1.15rem;
+    list-style-type: disc;
+    list-style-position: outside;
+}
+
+.shortlist-report-summary-outline-item {
+    margin: 0 0 0.5rem;
+    font-size: 0.8125rem;
+    line-height: 1.55;
+    color: #1e293b;
+}
+
+.shortlist-report-summary-outline-item:last-child {
+    margin-bottom: 0;
+}
+
+.shortlist-report-summary-outline-section {
+    margin-top: 0.15rem;
+}
+
+.shortlist-report-summary-skills-item {
+    line-height: 1.6;
+}
+
+.shortlist-report-summary-kv-label {
+    font-weight: 600;
+    color: #334155;
+}
+
+.shortlist-report-summary-kv-value {
+    font-weight: 400;
+    color: #1e293b;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.shortlist-report-summary-section-label {
+    display: block;
+    margin: 0 0 0.35rem;
+    font-weight: 600;
+    color: #334155;
+}
+
+.shortlist-report-summary-nested {
+    margin: 0.15rem 0 0;
+    padding: 0 0 0 1.1rem;
+    list-style-type: disc;
+    list-style-position: outside;
+}
+
+.shortlist-report-summary-nested-item {
+    margin: 0 0 0.3rem;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    color: #1e293b;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.shortlist-report-summary-nested-item:last-child {
+    margin-bottom: 0;
+}
+
+.shortlist-report-summary-project-list .shortlist-report-summary-project {
+    margin-bottom: 0.55rem;
+}
+
+.shortlist-report-summary-project-list .shortlist-report-summary-project:last-child {
+    margin-bottom: 0;
+}
+
+.shortlist-report-summary-project-line {
+    margin: 0 0 0.2rem;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+}
+
+.shortlist-report-summary-project-line:last-child {
+    margin-bottom: 0;
+}
+
+.shortlist-report-summary-project-details {
+    margin: 0.15rem 0 0 0.65rem;
+    padding-left: 0.35rem;
+    border-left: 2px solid #e2e8f0;
+}
+
+.shortlist-report-summary-project-details .shortlist-report-summary-project-line {
+    line-height: 1.55;
+}
+
+.shortlist-report-summary-project-title {
+    margin-bottom: 0.1rem;
 }
 
 /* ── Empty state ── */
@@ -628,6 +726,16 @@ export const SHORTLIST_REPORT_STYLES = `
     .shortlist-report-summary-block {
         break-inside: avoid;
         page-break-inside: avoid;
+    }
+
+    .shortlist-report-summary-outline,
+    .shortlist-report-summary-nested {
+        list-style-type: disc;
+        list-style-position: outside;
+    }
+
+    .shortlist-report-summary-project-details {
+        border-left-color: #cbd5e1;
     }
 
     ${SHORTLIST_REPORT_PRINT_SHEET_RULES}

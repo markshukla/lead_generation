@@ -130,7 +130,19 @@ class Candidate(BaseModel):
 
     # ----- Documents ------------------------------------------------------
     resume       = models.FileField(upload_to=candidate_resume_upload_path, blank=True, null=True, help_text="Candidate's CV/Resume document.")
-    resume_raw_text = models.TextField(blank=True, null=True, help_text="Raw extracted text from the resume for LLM scoring.")
+    resume_raw_text = models.TextField(
+        blank=True,
+        null=True,
+        help_text="Plain text extracted deterministically from the uploaded resume document.",
+    )
+    resume_ai_recovery_text = models.TextField(
+        blank=True,
+        null=True,
+        help_text=(
+            "AI-derived structured recovery when document extraction failed or was unusable. "
+            "Not original resume document text."
+        ),
+    )
     short_summary = models.TextField(
         blank=True,
         null=True,

@@ -72,7 +72,10 @@ describe('buildShortlistReportPrintHtml', () => {
                 location: 'Pune',
                 expectedSalary: 1200000,
                 coreSkills: ['React', 'TypeScript'],
-                shortSummary: 'Summary text.',
+                shortSummary: 'Notable projects include CRM Platform — Django, PostgreSQL.',
+                currentTitle: 'Backend Engineer',
+                currentCompany: '',
+                yearsOfExperience: 3,
             })),
         });
 
@@ -81,7 +84,10 @@ describe('buildShortlistReportPrintHtml', () => {
         expect(html).toContain('Page 2 of 2');
         expect(html).toContain('Job ID: 13');
         expect(html).toContain('Candidate Short Summary');
-        expect(html).toContain('Summary text.');
+        expect(html).toContain('Core Skills:');
+        expect(html).toContain('Projects:');
+        expect(html).toContain('CRM Platform');
+        expect(html).toContain('shortlist-report-summary-outline');
         expect(html.match(/shortlist-report-print-page/g)?.length).toBe(3);
     });
 });

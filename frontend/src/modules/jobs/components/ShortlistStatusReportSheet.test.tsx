@@ -41,6 +41,9 @@ function makeModel(overrides?: Partial<ShortlistStatusReportModel>): ShortlistSt
                 expectedSalary: 1200000,
                 coreSkills: ['React', 'TypeScript'],
                 shortSummary: 'Backend developer with Django experience.',
+                currentTitle: 'Backend Developer',
+                currentCompany: '',
+                yearsOfExperience: 4,
             },
         ],
         showOverflowWarning: false,
@@ -57,7 +60,11 @@ describe('ShortlistStatusReportSheet', () => {
         expect(screen.getByText('Acme Corp')).toBeInTheDocument();
         expect(screen.getAllByText('Dheeraj').length).toBeGreaterThanOrEqual(1);
         expect(screen.getByRole('heading', { name: 'Candidate Short Summary' })).toBeInTheDocument();
-        expect(screen.getByText('Backend developer with Django experience.')).toBeInTheDocument();
+        expect(screen.getByText(/Backend Developer/)).toBeInTheDocument();
+        expect(screen.getByText('4 years')).toBeInTheDocument();
+        const summarySection = container.querySelector('.shortlist-report-summary-section');
+        expect(summarySection).toHaveTextContent('Core Skills:');
+        expect(summarySection).toHaveTextContent('React, TypeScript');
         expect(screen.getByLabelText('Summary metrics')).toBeInTheDocument();
         expect(screen.getByLabelText('Coordinator workload')).toBeInTheDocument();
         expect(screen.getByText('Coordinator Summary')).toBeInTheDocument();
@@ -90,6 +97,9 @@ describe('ShortlistStatusReportSheet', () => {
                         expectedSalary: null,
                         coreSkills: [],
                         shortSummary: '—',
+                        currentTitle: '',
+                        currentCompany: '',
+                        yearsOfExperience: null,
                     })),
                 })}
             />,
@@ -143,6 +153,9 @@ describe('ShortlistStatusReportSheet', () => {
                             expectedSalary: 2500000,
                             coreSkills: ['React', 'Node.js', 'AWS'],
                             shortSummary: 'Full-stack engineer.',
+                            currentTitle: '',
+                            currentCompany: '',
+                            yearsOfExperience: null,
                         },
                     ],
                 }}

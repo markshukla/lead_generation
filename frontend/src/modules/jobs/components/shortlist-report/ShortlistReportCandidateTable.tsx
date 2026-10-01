@@ -1,6 +1,7 @@
 import { formatCtc } from '@/modules/benchpool/utils/formatters';
 import { cn } from '@/lib/utils';
 import {
+    formatShortlistYearsOfExperience,
     SHORTLIST_REPORT_COLUMNS,
     type ShortlistReportCandidateRow,
     type ShortlistReportColumnDefinition,
@@ -35,6 +36,8 @@ export function ShortlistReportCandidateTable({ candidates, visibleColumnIds }: 
                 return formatCtc(row.expectedSalary);
             case 'coreSkills':
                 return row.coreSkills.length > 0 ? row.coreSkills.join(', ') : '—';
+            case 'yearsOfExperience':
+                return formatShortlistYearsOfExperience(row.yearsOfExperience);
             case 'email':
                 return row.email;
             case 'status':

@@ -28,9 +28,282 @@ DOCX_EXTENSION = ".docx"
 RESUME_EXTENSIONS = frozenset({".pdf", DOCX_EXTENSION, ".txt"})
 JD_EXTENSIONS = frozenset({".pdf", DOCX_EXTENSION, ".txt"})
 
+MIN_USABLE_DOCUMENT_TEXT_CHARS = 80
+AI_RECOVERY_MARKER = "[AI-derived resume recovery — not original document text]"
+
 
 def _text_length(value: str | None) -> int:
     return len((value or "").strip())
+
+
+def is_document_text_usable(text: str | None) -> bool:
+    stripped = (text or "").strip()
+    if len(stripped) < MIN_USABLE_DOCUMENT_TEXT_CHARS:
+        return False
+    return any(ch.isalnum() for ch in stripped)
+
+
+def has_persistable_document_text(text: str | None) -> bool:
+    """True when deterministic extraction produced any storable plain text."""
+    stripped = (text or "").strip()
+    return bool(stripped) and any(ch.isalnum() for ch in stripped)
+
+
+def _normalize_for_grounding(value: str) -> str:
+    return " ".join(value.lower().split())
+
+
+def _value_supported_by_resume_text(value: str, resume_raw_text: str) -> bool:
+    needle = _normalize_for_grounding(value)
+    if len(needle) < 2:
+        return False
+    haystack = _normalize_for_grounding(resume_raw_text)
+    if needle in haystack:
+        return True
+    tokens = [token for token in needle.split() if len(token) >= 2]
+    if len(tokens) >= 2:
+        return all(token in haystack for token in tokens)
+    return False
+
+
+def ground_fields_in_resume_text(fields: dict[str, Any], resume_raw_text: str) -> dict[str, Any]:
+    """Drop LLM/rule fields that do not appear in the persisted document text."""
+    if not fields or not resume_raw_text.strip():
+        return {}
+    grounded: dict[str, Any] = {}
+    for key, value in fields.items():
+        if value in (None, "", []):
+            continue
+        if isinstance(value, list):
+            kept = [
+                item
+                for item in value
+                if str(item).strip() and _value_supported_by_resume_text(str(item), resume_raw_text)
+            ]
+            if kept:
+                grounded[key] = kept
+            continue
+        if isinstance(value, (int, float)):
+            if str(value) in resume_raw_text:
+                grounded[key] = value
+            continue
+        text = str(value).strip()
+        if text and _value_supported_by_resume_text(text, resume_raw_text):
+            grounded[key] = value
+    return grounded
+
+
+def rules_extraction_is_sufficient(resume_raw_text: str) -> tuple[bool, str]:
+    from apps.candidates.services.resume_parser import parse_candidate_fields_from_text
+    from apps.candidates.services.resume_pipeline import evaluate_parse_strength
+
+    fields = parse_candidate_fields_from_text(resume_raw_text)
+    is_weak, reason = evaluate_parse_strength(fields)
+    return (not is_weak), reason
+
+
+def get_resume_text_for_parsing(candidate: "Candidate") -> str:
+    """Document text first; AI recovery only when deterministic document text is absent."""
+    document = (getattr(candidate, "resume_raw_text", None) or "").strip()
+    if document:
+        return document
+    return (getattr(candidate, "resume_ai_recovery_text", None) or "").strip()
+
+
+def _extract_document_text_from_file_field(
+    file_field,
+    *,
+    resource_label: str = "resume",
+) -> tuple[str | None, dict[str, Any]]:
+    text, _parser, details = _extract_text_from_file_field(
+        file_field,
+        supported_extensions=RESUME_EXTENSIONS,
+        resource_label=resource_label,
+    )
+    stripped = (text or "").strip()
+    return stripped or None, details
+
+
+def _format_ai_recovery_narrative(fields: dict[str, Any]) -> str:
+    lines: list[str] = [AI_RECOVERY_MARKER, ""]
+    scalar_labels = (
+        ("full_name", "Name"),
+        ("current_title", "Title"),
+        ("current_designation", "Designation"),
+        ("current_company", "Company"),
+        ("current_location", "Location"),
+        ("years_of_experience", "Experience (years)"),
+        ("industry", "Industry"),
+    )
+    for key, label in scalar_labels:
+        value = fields.get(key)
+        if value is not None and str(value).strip():
+            lines.append(f"{label}: {value}")
+    for key, label in (("skills", "Skills"), ("education_highlights", "Education"), ("key_achievements", "Achievements")):
+        value = fields.get(key)
+        if isinstance(value, list) and value:
+            lines.append(f"{label}: {', '.join(str(v) for v in value if str(v).strip())}")
+        elif isinstance(value, str) and value.strip():
+            lines.append(f"{label}: {value.strip()}")
+    body = "\n".join(lines).strip()
+    return body if len(body) > len(AI_RECOVERY_MARKER) + 5 else ""
+
+
+def _attempt_grounded_ai_recovery_from_resume_raw_text(resume_raw_text: str) -> tuple[str | None, dict[str, Any]]:
+    """
+    AI fallback: reads only ``resume_raw_text`` (same deterministic document text).
+    Output is filtered so fields must appear in that text.
+    """
+    details: dict[str, Any] = {"ai_recovery_attempted": True}
+    document = (resume_raw_text or "").strip()
+    if not document:
+        details["ai_recovery_error"] = "empty_resume_raw_text"
+        return None, details
+
+    try:
+        from core.ai import is_provider_configured, parse_resume_with_llm
+    except ImportError:
+        details["ai_recovery_error"] = "llm_unavailable"
+        return None, details
+
+    if not is_provider_configured():
+        details["ai_recovery_error"] = "llm_not_configured"
+        logger.info("resume_ai_recovery_skipped reason=llm_not_configured")
+        return None, details
+
+    llm_fields = parse_resume_with_llm(document)
+    grounded = ground_fields_in_resume_text(llm_fields or {}, document)
+    details["ai_recovery_fields"] = bool(llm_fields)
+    details["ai_recovery_grounded_fields"] = bool(grounded)
+    narrative = _format_ai_recovery_narrative(grounded)
+    if narrative:
+        details["ai_recovery_source"] = "grounded_llm_on_resume_raw_text"
+        return narrative, details
+
+    details["ai_recovery_error"] = "llm_empty_or_ungrounded"
+    return None, details
+
+
+def persist_resume_ai_recovery_text(candidate: "Candidate", text: str) -> None:
+    stripped = (text or "").strip()
+    if not stripped:
+        return
+    if not stripped.startswith(AI_RECOVERY_MARKER):
+        stripped = f"{AI_RECOVERY_MARKER}\n{stripped}"
+    if (candidate.resume_ai_recovery_text or "").strip() == stripped:
+        return
+    candidate.resume_ai_recovery_text = stripped
+    if not candidate.pk:
+        return
+    candidate.save(update_fields=["resume_ai_recovery_text", "updated_at"])
+
+
+def clear_resume_derived_text(candidate: "Candidate") -> None:
+    """Remove resume-derived stored text; does not touch profile fields or short_summary."""
+    updates: list[str] = []
+    if candidate.resume_raw_text:
+        candidate.resume_raw_text = None
+        updates.append("resume_raw_text")
+    if candidate.resume_ai_recovery_text:
+        candidate.resume_ai_recovery_text = None
+        updates.append("resume_ai_recovery_text")
+    if not updates:
+        return
+    if candidate.pk:
+        updates.append("updated_at")
+        candidate.save(update_fields=updates)
+
+
+def sync_candidate_resume_text(candidate: "Candidate", *, force_from_file: bool = False) -> dict[str, Any]:
+    """
+    Extract document text from the stored resume file and persist layers appropriately.
+
+    Layer 1: ``resume_raw_text`` — deterministic document extraction only.
+    Layer 2: ``resume_ai_recovery_text`` — grounded AI on the same ``resume_raw_text`` when rules fail.
+    """
+    outcome: dict[str, Any] = {
+        "candidate_id": getattr(candidate, "pk", None),
+        "force_from_file": force_from_file,
+        "document_persisted": False,
+        "ai_recovery_persisted": False,
+    }
+    if not candidate.resume:
+        outcome["status"] = "no_resume_file"
+        return outcome
+
+    document_text, extract_details = _extract_document_text_from_file_field(candidate.resume)
+    outcome.update({f"extract_{k}": v for k, v in extract_details.items() if k != "extraction_error"})
+    if extract_details.get("extraction_error"):
+        outcome["extraction_error"] = extract_details.get("extraction_error")
+        logger.warning(
+            "resume_document_extraction_failed candidate_id=%s file=%s error=%s",
+            outcome["candidate_id"],
+            extract_details.get("file_name"),
+            extract_details.get("extraction_error"),
+        )
+
+    if not has_persistable_document_text(document_text):
+        if force_from_file:
+            candidate.resume_raw_text = None
+            candidate.resume_ai_recovery_text = None
+            if candidate.pk:
+                candidate.save(update_fields=["resume_raw_text", "resume_ai_recovery_text", "updated_at"])
+        outcome["status"] = "extraction_failed_no_text"
+        logger.warning(
+            "resume_document_text_empty candidate_id=%s len=%s force=%s",
+            outcome["candidate_id"],
+            len((document_text or "").strip()),
+            force_from_file,
+        )
+        return outcome
+
+    persist_resume_raw_text(candidate, document_text or "")
+    stored_raw = (candidate.resume_raw_text or document_text or "").strip()
+    outcome["document_persisted"] = True
+    outcome["document_text_length"] = len(stored_raw)
+
+    rules_ok, rules_reason = rules_extraction_is_sufficient(stored_raw)
+    outcome["rules_sufficient"] = rules_ok
+    outcome["rules_reason"] = rules_reason
+
+    if rules_ok:
+        candidate.resume_ai_recovery_text = None
+        if candidate.pk:
+            candidate.save(update_fields=["resume_ai_recovery_text", "updated_at"])
+        outcome["status"] = "document_ok"
+        logger.info(
+            "resume_rules_extraction_sufficient candidate_id=%s len=%s reason=%s",
+            outcome["candidate_id"],
+            outcome["document_text_length"],
+            rules_reason,
+        )
+        return outcome
+
+    narrative, ai_details = _attempt_grounded_ai_recovery_from_resume_raw_text(stored_raw)
+    outcome.update(ai_details)
+
+    if narrative:
+        persist_resume_ai_recovery_text(candidate, narrative)
+        outcome["status"] = "ai_recovery_ok"
+        outcome["ai_recovery_persisted"] = True
+        logger.info(
+            "resume_ai_recovery_persisted candidate_id=%s source=%s",
+            outcome["candidate_id"],
+            ai_details.get("ai_recovery_source"),
+        )
+        return outcome
+
+    candidate.resume_ai_recovery_text = None
+    if candidate.pk:
+        candidate.save(update_fields=["resume_ai_recovery_text", "updated_at"])
+    outcome["status"] = "document_only_rules_weak"
+    logger.warning(
+        "resume_text_sync_no_ai_recovery candidate_id=%s rules_reason=%s ai_error=%s",
+        outcome["candidate_id"],
+        rules_reason,
+        outcome.get("ai_recovery_error"),
+    )
+    return outcome
 
 
 def _extract_text_from_file_field(
@@ -199,9 +472,11 @@ def resolve_resume_text(candidate: Candidate) -> tuple[str | None, str | None, d
     details: dict[str, Any] = {
         "resume_exists": bool(getattr(candidate, "resume", None)),
         "resume_raw_text_length": _text_length(getattr(candidate, "resume_raw_text", None)),
+        "resume_ai_recovery_length": _text_length(getattr(candidate, "resume_ai_recovery_text", None)),
     }
 
     raw = (getattr(candidate, "resume_raw_text", None) or "").strip()
+    ai_recovery = (getattr(candidate, "resume_ai_recovery_text", None) or "").strip()
     profile_summary = synthesize_candidate_text_from_fields(candidate)
 
     if raw:
@@ -209,6 +484,12 @@ def resolve_resume_text(candidate: Candidate) -> tuple[str | None, str | None, d
         if profile_summary:
             return f"Candidate Profile Overview:\n{profile_summary}\n\nResume Details:\n{raw}", None, details
         return raw, None, details
+
+    if ai_recovery:
+        details["source"] = "resume_ai_recovery"
+        if profile_summary:
+            return f"Candidate Profile Overview:\n{profile_summary}\n\nResume Details:\n{ai_recovery}", None, details
+        return ai_recovery, None, details
 
     if candidate.resume:
         text, _, extract_details = _extract_text_from_file_field(
@@ -303,12 +584,31 @@ def persist_jd_raw_text(job: JobDescription, text: str) -> None:
     job.save(update_fields=["jd_raw_text", "updated_at"])
 
 
-def extract_and_persist_resume_raw_text(candidate: Candidate) -> tuple[str | None, str | None, dict[str, Any]]:
-    """Resolve resume text and persist when extracted from file."""
-    text, error_code, details = resolve_resume_text(candidate)
-    if text and details.get("source") == "resume_file_extraction":
-        persist_resume_raw_text(candidate, text)
-    return text, error_code, details
+def extract_and_persist_resume_raw_text(
+    candidate: Candidate,
+    *,
+    force_from_file: bool = False,
+) -> tuple[str | None, str | None, dict[str, Any]]:
+    """
+    Resolve resume text for ATS. Persists document text when missing unless ``force_from_file``.
+
+    Candidate create/update should call ``sync_candidate_resume_text(..., force_from_file=True)`` instead.
+    """
+    if force_from_file:
+        sync_candidate_resume_text(candidate, force_from_file=True)
+        return resolve_resume_text(candidate)
+
+    raw = (getattr(candidate, "resume_raw_text", None) or "").strip()
+    if raw or (getattr(candidate, "resume_ai_recovery_text", None) or "").strip():
+        return resolve_resume_text(candidate)
+
+    if candidate.resume:
+        document_text, extract_details = _extract_document_text_from_file_field(candidate.resume)
+        if has_persistable_document_text(document_text):
+            persist_resume_raw_text(candidate, document_text or "")
+        return resolve_resume_text(candidate)
+
+    return resolve_resume_text(candidate)
 
 
 def extract_and_persist_jd_raw_text(job: JobDescription) -> tuple[str | None, str | None, dict[str, Any]]:

@@ -142,9 +142,9 @@ def create_candidate(validated_data: dict, owner=None) -> Candidate:
             raise StorageConfigurationError() from exc
         raise
     if candidate.resume:
-        from apps.candidates.ats.text_sources import extract_and_persist_resume_raw_text
+        from apps.candidates.ats.text_sources import sync_candidate_resume_text
 
-        extract_and_persist_resume_raw_text(candidate)
+        sync_candidate_resume_text(candidate, force_from_file=True)
     from apps.candidates.services.candidate_short_summary import (
         dispatch_refresh_candidate_short_summary,
         has_short_summary_inputs,
@@ -167,7 +167,8 @@ def update_candidate(
     validated_data = dict(validated_data)
     shortlist_job_id = validated_data.pop("shortlist_job_id", None)
     new_status = validated_data.pop("status", _STATUS_NOT_IN_PAYLOAD)
-    resume_updated = "resume" in validated_data and validated_data.get("resume") is not None
+    resume_updated = "resume" in validated_data
+    resume_cleared = resume_updated and validated_data.get("resume") is None
     file_fields_updated = resume_updated or (
         "offer_letter" in validated_data and validated_data.get("offer_letter") is not None
     )
@@ -177,10 +178,13 @@ def update_candidate(
         if file_fields_updated and is_storage_configuration_error(exc):
             raise StorageConfigurationError() from exc
         raise
-    if resume_updated and instance.resume:
-        from apps.candidates.ats.text_sources import extract_and_persist_resume_raw_text
+    if resume_updated:
+        from apps.candidates.ats.text_sources import clear_resume_derived_text, sync_candidate_resume_text
 
-        extract_and_persist_resume_raw_text(instance)
+        if resume_cleared or not instance.resume:
+            clear_resume_derived_text(instance)
+        else:
+            sync_candidate_resume_text(instance, force_from_file=True)
     from apps.candidates.services.candidate_short_summary import (
         dispatch_refresh_candidate_short_summary,
         summary_inputs_changed_on_update,

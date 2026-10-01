@@ -19,6 +19,91 @@ export function formatShortlistCandidateSummaryDisplay(summary: string | null | 
     return trimmed ? trimmed : SHORTLIST_CANDIDATE_SUMMARY_UNAVAILABLE;
 }
 
+const SUMMARY_BULLET_PREFIX = /^[\s•·\-*–—]+/;
+
+function normalizeSummaryBulletItem(item: string): string {
+    return item.trim().replace(/\s+/g, ' ').replace(/[.!?]+$/g, '').trim();
+}
+
+function tryParseSummaryJsonBulletArray(text: string): string[] | null {
+    if (!text.startsWith('[')) {
+        return null;
+    }
+    try {
+        const parsed: unknown = JSON.parse(text);
+        if (!Array.isArray(parsed)) {
+            return null;
+        }
+        const items = parsed
+            .map((entry) => (typeof entry === 'string' ? entry : String(entry)))
+            .map((entry) => normalizeSummaryBulletItem(entry))
+            .filter(Boolean);
+        return items.length > 0 ? items : null;
+    } catch {
+        return null;
+    }
+}
+
+function splitSummaryByExplicitLines(text: string): string[] | null {
+    if (!text.includes('\n')) {
+        return null;
+    }
+    const lines = text
+        .split(/\n+/)
+        .map((line) => line.replace(SUMMARY_BULLET_PREFIX, '').trim())
+        .filter(Boolean);
+    if (lines.length === 0) {
+        return null;
+    }
+    return lines.map(normalizeSummaryBulletItem).filter(Boolean);
+}
+
+function splitSummaryBySentences(text: string): string[] {
+    const parts = text
+        .split(/(?<!\d)[.!?]\s+(?=[A-Z\d"'(]|Core skills|Currently at)/i)
+        .map((part) => part.trim())
+        .filter(Boolean);
+
+    if (parts.length === 0) {
+        const single = normalizeSummaryBulletItem(text);
+        return single ? [single] : [];
+    }
+
+    return parts.map(normalizeSummaryBulletItem).filter(Boolean);
+}
+
+/**
+ * Converts persisted plain-text short_summary into bullet items for report display.
+ * Returns null when the summary is empty (caller should show fallback text).
+ */
+export function parseShortSummaryToBullets(summary: string | null | undefined): string[] | null {
+    const trimmed = summary?.trim();
+    if (!trimmed) {
+        return null;
+    }
+
+    const jsonBullets = tryParseSummaryJsonBulletArray(trimmed);
+    if (jsonBullets?.length) {
+        return jsonBullets;
+    }
+
+    const normalized = trimmed.replace(/\r\n/g, '\n');
+    const lineBullets = splitSummaryByExplicitLines(normalized);
+    if (lineBullets && lineBullets.length > 1) {
+        return lineBullets;
+    }
+
+    const sentenceBullets = splitSummaryBySentences(normalized.replace(/\n+/g, ' ').trim());
+    return sentenceBullets.length > 0 ? sentenceBullets : null;
+}
+
+export function formatShortlistYearsOfExperience(value: number | null | undefined): string {
+    if (value === null || value === undefined) return '—';
+    const numeric = typeof value === 'number' ? value : Number(String(value));
+    if (!Number.isFinite(numeric)) return '—';
+    return Number.isInteger(numeric) ? String(numeric) : numeric.toFixed(1);
+}
+
 export type ShortlistReportSelectionMode = 'selected' | 'all';
 
 export type ShortlistStatusSummaryRow = {
@@ -49,12 +134,151 @@ export type ShortlistReportCandidateRow = {
     expectedSalary: number | string | null;
     coreSkills: string[];
     shortSummary: string;
+    currentTitle: string;
+    currentCompany: string;
+    yearsOfExperience: number | null;
 };
+
+const NOTABLE_PROJECTS_IN_SUMMARY = /notable projects include\s+(.+)$/i;
+const PROJECT_NAME_TECHNOLOGIES = /^(.+?)\s+[—–-]\s+(.+)$/;
+const PROJECT_FIELD_SPLIT = /\s*\|\s*/;
+
+export type ShortlistReportSummaryProjectItem = {
+    name: string;
+    description?: string;
+    technologies?: string;
+};
+
+export type ShortlistReportCandidateSummaryContent = {
+    roleLabel: 'Role' | 'Current Role';
+    currentRole: string | null;
+    yearsOfExperience: string | null;
+    skills: string[];
+    projects: ShortlistReportSummaryProjectItem[];
+};
+
+export function resolveShortlistSummaryCurrentRole(title: string, company: string): string | null {
+    const roleTitle = title.trim();
+    const employer = company.trim();
+    if (roleTitle) return roleTitle;
+    if (employer) return `Currently at ${employer}`;
+    return null;
+}
+
+export function formatShortlistYearsOfExperienceDuration(years: number | null | undefined): string | null {
+    if (years === null || years === undefined || !Number.isFinite(Number(years))) {
+        return null;
+    }
+    const numeric = Number(years);
+    const value = formatShortlistYearsOfExperience(numeric);
+    if (value === '—') return null;
+    const unit = numeric === 1 ? 'year' : 'years';
+    return `${value} ${unit}`;
+}
+
+export function extractNotableProjectsFromShortSummary(summary: string): string | null {
+    const trimmed = summary.trim();
+    if (!trimmed) return null;
+    const match = trimmed.match(NOTABLE_PROJECTS_IN_SUMMARY);
+    return match?.[1]?.trim().replace(/[.\s]+$/g, '') || null;
+}
+
+function parseStructuredProjectSegment(segment: string): ShortlistReportSummaryProjectItem | null {
+    const parts = segment
+        .split(PROJECT_FIELD_SPLIT)
+        .map((part) => part.trim())
+        .filter(Boolean);
+
+    if (parts.length === 0) return null;
+
+    let name = '';
+    let description = '';
+    let technologies = '';
+
+    for (const part of parts) {
+        const lower = part.toLowerCase();
+        if (lower.startsWith('project:')) {
+            name = part.slice('project:'.length).trim();
+            continue;
+        }
+        if (lower.startsWith('description:')) {
+            description = part.slice('description:'.length).trim();
+            continue;
+        }
+        if (lower.startsWith('technologies:')) {
+            technologies = part.slice('technologies:'.length).trim();
+            continue;
+        }
+    }
+
+    if (!name) {
+        return null;
+    }
+
+    const parsed: ShortlistReportSummaryProjectItem = { name };
+    if (description) {
+        parsed.description = description;
+    }
+    if (technologies) {
+        parsed.technologies = technologies;
+    }
+    return parsed;
+}
+
+function parseSimpleProjectSegment(segment: string): ShortlistReportSummaryProjectItem {
+    const techMatch = segment.match(PROJECT_NAME_TECHNOLOGIES);
+    if (techMatch) {
+        return {
+            name: techMatch[1].trim(),
+            technologies: techMatch[2].trim(),
+        };
+    }
+
+    return { name: segment };
+}
+
+/** Parses persisted short_summary project text (semicolon-separated resume lines). */
+export function parseProjectsFromShortSummary(summary: string): ShortlistReportSummaryProjectItem[] {
+    const raw = extractNotableProjectsFromShortSummary(summary);
+    if (!raw) return [];
+
+    return raw
+        .split(/\s*;\s*/)
+        .map((segment) => segment.trim())
+        .filter(Boolean)
+        .map((segment) => parseStructuredProjectSegment(segment) ?? parseSimpleProjectSegment(segment));
+}
+
+export function buildShortlistReportCandidateSummaryContent(
+    row: ShortlistReportCandidateRow,
+): ShortlistReportCandidateSummaryContent | null {
+    const currentRole = resolveShortlistSummaryCurrentRole(row.currentTitle, row.currentCompany);
+    const yearsOfExperience = formatShortlistYearsOfExperienceDuration(row.yearsOfExperience);
+    const skills = row.coreSkills;
+    const projects = parseProjectsFromShortSummary(row.shortSummary);
+
+    if (!currentRole && !yearsOfExperience && skills.length === 0 && projects.length === 0) {
+        return null;
+    }
+
+    const yoeNumeric = row.yearsOfExperience;
+    const roleLabel: 'Role' | 'Current Role' =
+        yoeNumeric != null && Number.isFinite(yoeNumeric) && yoeNumeric > 0 ? 'Current Role' : 'Role';
+
+    return {
+        roleLabel,
+        currentRole,
+        yearsOfExperience,
+        skills,
+        projects,
+    };
+}
 
 export type ShortlistReportColumnId =
     | 'name'
     | 'expectedSalary'
     | 'coreSkills'
+    | 'yearsOfExperience'
     | 'email'
     | 'status'
     | 'coordinator'
@@ -82,6 +306,12 @@ export const SHORTLIST_REPORT_COLUMNS: ShortlistReportColumnDefinition[] = [
         label: 'Core Skills',
         defaultVisible: true,
         className: 'shortlist-report-col-core-skills',
+    },
+    {
+        id: 'yearsOfExperience',
+        label: 'Years of ex.',
+        defaultVisible: false,
+        className: 'shortlist-report-col-years-of-experience',
     },
     { id: 'email', label: 'Email', defaultVisible: false, className: 'shortlist-report-col-email' },
     { id: 'status', label: 'Status', defaultVisible: false, className: 'shortlist-report-col-status' },
@@ -288,6 +518,14 @@ export function mapCandidateToReportRow(candidate: Candidate): ShortlistReportCa
         expectedSalary: candidate.expected_salary ?? candidate.expected_ctc ?? null,
         coreSkills: normalizeSkillList(candidate.skills),
         shortSummary: candidate.short_summary?.trim() ?? '',
+        currentTitle: candidate.current_title?.trim() ?? '',
+        currentCompany: candidate.current_company?.trim() ?? '',
+        yearsOfExperience: (() => {
+            const raw = candidate.years_of_experience;
+            if (raw == null) return null;
+            const numeric = Number(raw);
+            return Number.isFinite(numeric) ? numeric : null;
+        })(),
     };
 }
 

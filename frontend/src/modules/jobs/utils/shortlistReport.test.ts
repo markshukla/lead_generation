@@ -3,6 +3,7 @@ import type { Candidate } from '@/modules/candidates/services/candidateService';
 import type { Job } from '@/modules/jobs/services/jobsService';
 import { candidateService } from '@/modules/candidates/services/candidateService';
 import {
+    SHORTLIST_REPORT_COLUMNS,
     SHORTLIST_REPORT_DEFAULT_VISIBLE_COLUMN_IDS,
     SHORTLIST_REPORT_OVERFLOW_THRESHOLD,
     SHORTLIST_REPORT_TITLE,
@@ -10,10 +11,15 @@ import {
     aggregateCoordinatorCounts,
     aggregateStatusSummary,
     buildReportKpis,
+    buildShortlistReportCandidateSummaryContent,
+    formatShortlistYearsOfExperienceDuration,
+    parseProjectsFromShortSummary,
+    resolveShortlistSummaryCurrentRole,
     buildShortlistStatusReportModel,
     formatShortlistAtsScore,
     formatShortlistCandidateSummaryDisplay,
     mapCandidateToReportRow,
+    parseShortSummaryToBullets,
     resolveShortlistReportCandidates,
     SHORTLIST_CANDIDATE_SUMMARY_UNAVAILABLE,
 } from '@/modules/jobs/utils/shortlistReport';
@@ -26,6 +32,7 @@ vi.mock('@/modules/candidates/services/candidateService', () => ({
 
 function makeCandidate(overrides: Partial<Candidate> & { id: number }): Candidate {
     return {
+        ...overrides,
         id: overrides.id,
         full_name: overrides.full_name ?? `Candidate ${overrides.id}`,
         primary_email: overrides.primary_email ?? `c${overrides.id}@example.com`,
@@ -36,7 +43,6 @@ function makeCandidate(overrides: Partial<Candidate> & { id: number }): Candidat
         expected_salary: overrides.expected_salary ?? overrides.expected_ctc ?? null,
         skills: overrides.skills ?? [],
         candidate_coordinator: overrides.candidate_coordinator ?? null,
-        ...overrides,
     } as Candidate;
 }
 
@@ -216,6 +222,9 @@ describe('shortlist report utilities', () => {
             expectedSalary: 1200000,
             coreSkills: ['React', 'TypeScript'],
             shortSummary: '',
+            currentTitle: '',
+            currentCompany: '',
+            yearsOfExperience: null,
         });
         expect(model.showOverflowWarning).toBe(false);
     });
@@ -271,6 +280,18 @@ describe('shortlist report utilities', () => {
         expect(row?.shortSummary).toBe('Python engineer with 5 years at Acme.');
     });
 
+    it('maps years of experience onto report rows', () => {
+        const row = mapCandidateToReportRow(
+            makeCandidate({
+                id: 10,
+                years_of_experience: 4.5,
+                short_summary: 'Engineer. Notable projects include CRM rollout.',
+            } as Partial<Candidate> & { id: number }),
+        );
+        expect(row?.yearsOfExperience).toBe(4.5);
+        expect(row?.shortSummary).toContain('CRM rollout');
+    });
+
     it('formats ATS score and fallback fields', () => {
         expect(formatShortlistAtsScore(52)).toBe('52');
         expect(formatShortlistAtsScore(52.4)).toBe('52.4');
@@ -287,7 +308,139 @@ describe('shortlist report utilities', () => {
             expectedSalary: null,
             coreSkills: [],
             shortSummary: '',
+            currentTitle: '',
+            currentCompany: '',
+            yearsOfExperience: null,
         });
+    });
+
+    it('includes Years of ex. in report column options', () => {
+        expect(SHORTLIST_REPORT_COLUMNS.some((column) => column.id === 'yearsOfExperience')).toBe(true);
+        expect(SHORTLIST_REPORT_COLUMNS.find((column) => column.id === 'yearsOfExperience')?.label).toBe(
+            'Years of ex.',
+        );
+    });
+
+    it('buildShortlistReportCandidateSummaryContent structures role, years, skills, and projects', () => {
+        expect(
+            buildShortlistReportCandidateSummaryContent({
+                id: 1,
+                name: 'A',
+                email: 'a@example.com',
+                status: 'New',
+                coordinator: 'Unassigned',
+                atsScore: '—',
+                phone: '—',
+                location: '—',
+                expectedSalary: null,
+                coreSkills: ['Python', 'Django'],
+                shortSummary:
+                    'Legacy text. Notable projects include Payments API — Python; Admin portal — Django.',
+                currentTitle: 'Backend Engineer',
+                currentCompany: 'TechCo',
+                yearsOfExperience: 5,
+            }),
+        ).toEqual({
+            roleLabel: 'Current Role',
+            currentRole: 'Backend Engineer',
+            yearsOfExperience: '5 years',
+            skills: ['Python', 'Django'],
+            projects: [
+                { name: 'Payments API', technologies: 'Python' },
+                { name: 'Admin portal', technologies: 'Django' },
+            ],
+        });
+    });
+
+    it('formatShortlistYearsOfExperienceDuration supports zero years', () => {
+        expect(formatShortlistYearsOfExperienceDuration(0)).toBe('0 years');
+        expect(formatShortlistYearsOfExperienceDuration(null)).toBeNull();
+    });
+
+    it('buildShortlistReportCandidateSummaryContent returns null when no display fields exist', () => {
+        expect(
+            buildShortlistReportCandidateSummaryContent({
+                id: 1,
+                name: 'A',
+                email: 'a@example.com',
+                status: 'New',
+                coordinator: 'Unassigned',
+                atsScore: '—',
+                phone: '—',
+                location: '—',
+                expectedSalary: null,
+                coreSkills: [],
+                shortSummary: 'Legacy prose only with no notable projects segment.',
+                currentTitle: '',
+                currentCompany: '',
+                yearsOfExperience: null,
+            }),
+        ).toBeNull();
+    });
+
+    it('buildShortlistReportCandidateSummaryContent keeps long skill lists from structured fields', () => {
+        const skills = ['Python', 'JavaScript', 'React', 'MySQL', 'MongoDB', 'HTML', 'CSS', 'Tailwind'];
+        const content = buildShortlistReportCandidateSummaryContent({
+            id: 2,
+            name: 'B',
+            email: 'b@example.com',
+            status: 'New',
+            coordinator: 'Unassigned',
+            atsScore: '—',
+            phone: '—',
+            location: '—',
+            expectedSalary: null,
+            coreSkills: skills,
+            shortSummary: '',
+            currentTitle: 'Engineer',
+            currentCompany: '',
+            yearsOfExperience: 0,
+        });
+        expect(content?.skills).toEqual(skills);
+        expect(content?.yearsOfExperience).toBe('0 years');
+        expect(content?.roleLabel).toBe('Role');
+    });
+
+    it('parseProjectsFromShortSummary returns empty when no project section exists', () => {
+        expect(parseProjectsFromShortSummary('Engineer with Python skills.')).toEqual([]);
+    });
+
+    it('parseProjectsFromShortSummary supports explicit project fields', () => {
+        expect(
+            parseProjectsFromShortSummary(
+                'Notable projects include Project: ATS Platform | Description: Resume matching workflow | Technologies: Python, Django.',
+            ),
+        ).toEqual([
+            {
+                name: 'ATS Platform',
+                description: 'Resume matching workflow',
+                technologies: 'Python, Django',
+            },
+        ]);
+    });
+
+    it('parseProjectsFromShortSummary supports multiple structured projects with descriptions', () => {
+        expect(
+            parseProjectsFromShortSummary(
+                'Notable projects include Project: Lead Generation CRM | Description: Developed backend APIs for lead and candidate management. | Technologies: Python, Django, PostgreSQL; Project: Email Integration | Description: Implemented Gmail and Outlook synchronization.',
+            ),
+        ).toEqual([
+            {
+                name: 'Lead Generation CRM',
+                description: 'Developed backend APIs for lead and candidate management.',
+                technologies: 'Python, Django, PostgreSQL',
+            },
+            {
+                name: 'Email Integration',
+                description: 'Implemented Gmail and Outlook synchronization',
+            },
+        ]);
+    });
+
+    it('resolveShortlistSummaryCurrentRole uses title only to avoid duplicate company text', () => {
+        expect(resolveShortlistSummaryCurrentRole('Senior Backend Engineer', 'Acme Corp')).toBe(
+            'Senior Backend Engineer',
+        );
     });
 
     it('uses the required default report column visibility', () => {
@@ -304,6 +457,44 @@ describe('shortlist report utilities', () => {
         expect(formatShortlistCandidateSummaryDisplay('')).toBe(SHORTLIST_CANDIDATE_SUMMARY_UNAVAILABLE);
         expect(formatShortlistCandidateSummaryDisplay('  ')).toBe(SHORTLIST_CANDIDATE_SUMMARY_UNAVAILABLE);
         expect(formatShortlistCandidateSummaryDisplay('Experienced engineer.')).toBe('Experienced engineer.');
+    });
+
+    it('parses paragraph short summary into sentence bullets', () => {
+        expect(
+            parseShortSummaryToBullets(
+                'Senior Backend Engineer at ABC Company. 7 years of experience. Core skills include Python, Django, PostgreSQL, AWS. Experienced in building scalable backend APIs and data pipelines.',
+            ),
+        ).toEqual([
+            'Senior Backend Engineer at ABC Company',
+            '7 years of experience',
+            'Core skills include Python, Django, PostgreSQL, AWS',
+            'Experienced in building scalable backend APIs and data pipelines',
+        ]);
+    });
+
+    it('returns null bullets for empty short summary', () => {
+        expect(parseShortSummaryToBullets('')).toBeNull();
+        expect(parseShortSummaryToBullets('   ')).toBeNull();
+        expect(parseShortSummaryToBullets(null)).toBeNull();
+    });
+
+    it('parses line-separated and prefixed bullet summaries', () => {
+        expect(
+            parseShortSummaryToBullets('• Aviation operations\n- Strategic leadership\n* Project management'),
+        ).toEqual(['Aviation operations', 'Strategic leadership', 'Project management']);
+    });
+
+    it('normalizes whitespace in bullet parsing', () => {
+        expect(parseShortSummaryToBullets('  Role summary.   Core skills include Python.  ')).toEqual([
+            'Role summary',
+            'Core skills include Python',
+        ]);
+    });
+
+    it('does not split decimal values when parsing sentence bullets', () => {
+        expect(parseShortSummaryToBullets('Candidate has 3.5 years of experience with Node.js.')).toEqual([
+            'Candidate has 3.5 years of experience with Node.js',
+        ]);
     });
 
     it('preserves long text values in report rows', () => {

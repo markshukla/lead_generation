@@ -52,6 +52,9 @@ function makeCandidates(count: number, nameFactory?: (index: number) => string) 
         expectedSalary: 1200000 + index,
         coreSkills: index % 2 === 0 ? ['React', 'TypeScript', 'Node.js'] : ['Python', 'Django'],
         shortSummary: 'Experienced engineer with full-stack skills.',
+        currentTitle: '',
+        currentCompany: '',
+        yearsOfExperience: null,
     }));
 }
 

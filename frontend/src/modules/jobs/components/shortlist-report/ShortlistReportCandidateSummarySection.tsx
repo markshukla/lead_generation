@@ -1,6 +1,8 @@
 import { cn } from '@/lib/utils';
+import { ShortlistReportCandidateSummaryBody } from '@/modules/jobs/components/shortlist-report/ShortlistReportCandidateSummaryBody';
 import {
-    formatShortlistCandidateSummaryDisplay,
+    buildShortlistReportCandidateSummaryContent,
+    SHORTLIST_CANDIDATE_SUMMARY_UNAVAILABLE,
     type ShortlistReportCandidateRow,
 } from '@/modules/jobs/utils/shortlistReport';
 
@@ -17,14 +19,21 @@ export function ShortlistReportCandidateSummarySection({ candidates, className }
         >
             <h2 className="shortlist-report-summary-page-title">Candidate Short Summary</h2>
             <div className="shortlist-report-summary-list">
-                {candidates.map((row) => (
-                    <article key={row.id} className="shortlist-report-summary-block">
-                        <h3 className="shortlist-report-summary-candidate-name">{row.name}</h3>
-                        <p className="shortlist-report-summary-text">
-                            {formatShortlistCandidateSummaryDisplay(row.shortSummary)}
-                        </p>
-                    </article>
-                ))}
+                {candidates.map((row) => {
+                    const content = buildShortlistReportCandidateSummaryContent(row);
+                    return (
+                        <article key={row.id} className="shortlist-report-summary-block">
+                            <h3 className="shortlist-report-summary-candidate-name">{row.name}</h3>
+                            {content ? (
+                                <ShortlistReportCandidateSummaryBody content={content} />
+                            ) : (
+                                <p className="shortlist-report-summary-text">
+                                    {SHORTLIST_CANDIDATE_SUMMARY_UNAVAILABLE}
+                                </p>
+                            )}
+                        </article>
+                    );
+                })}
             </div>
         </section>
     );
