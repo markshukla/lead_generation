@@ -45,6 +45,15 @@ import { DocumentOpenButton } from '@/modules/candidates/components/DocumentOpen
 import { API_ROUTES } from '@/services/apiRoutes';
 import { RelatedJobOpeningsModal } from '@/modules/jobs/components/RelatedJobOpeningsModal';
 import { getRelatedJobOpenings } from '@/modules/jobs/jobOpeningsUtils';
+import {
+    compareJobsByCreatedAtDesc,
+    compareJobsByUpdatedAt,
+    compareJobsByUpdatedAtDesc,
+    newestJobByCreatedAt,
+    newestJobByUpdatedAt,
+    sortJobGroupEntries,
+    sortJobGroupEntriesByCreatedAtDesc,
+} from '@/modules/jobs/utils/jobsListSort';
 import { companiesService } from '@/modules/companies/services/companiesService';
 import { syncActiveCompanyId } from '@/lib/companyContext';
 import { leadsService } from '@/modules/leads/services/leadsService';
@@ -57,7 +66,10 @@ import {
     TABLE_HEAD_CELL_CLASS,
     TABLE_HEADER_BORDER_CLASS,
     TABLE_HEADER_CLASS,
-} from '@/shared/table/tableStyles';
+    TableSortHeader,
+    cycleTableSort,
+    type TableSortState,
+} from '@/shared/table';
 import { toast } from 'sonner';
 import { useBulkNotesPreview } from '@/modules/notes/hooks/useBulkNotesPreview';
 import { useUploadLimits } from '@/hooks/useResumeUploadLimits';
@@ -172,6 +184,21 @@ const formatDate = (dateStr?: string) => {
     const d = new Date(dateStr);
     return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 };
+
+const formatJobUpdatedAt = (dateStr?: string) => {
+    if (!dateStr) return '—';
+    const d = new Date(dateStr);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+    });
+};
+
+const JOBS_LIST_UPDATED_SORT_KEY = 'updated_at';
 
 const formatJobType = (type?: string) => {
     if (!type) return '—';
@@ -1481,6 +1508,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
         links: string[];
     } | null>(null);
     const [tableGroupBy, setTableGroupBy] = useState<JobsTableGroupBy>('company');
+    const [columnSort, setColumnSort] = useState<TableSortState>(null);
     const [showArchived, setShowArchived] = useState(false);
     const [showDeleted, setShowDeleted] = useState(false);
     const [archiveConfirm, setArchiveConfirm] = useState<JobsArchiveConfirmState | null>(null);
@@ -1540,6 +1568,18 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
         setCompanyContextReady(true);
     }, [profileLoading, profile?.companies]);
 
+    const jobsListOrdering = useMemo(() => {
+        if (columnSort?.key === JOBS_LIST_UPDATED_SORT_KEY) {
+            return `${columnSort.direction === 'desc' ? '-' : ''}${JOBS_LIST_UPDATED_SORT_KEY}`;
+        }
+        return tableGroupBy === 'company' ? '-created_at' : '-updated_at';
+    }, [columnSort, tableGroupBy]);
+
+    const toggleColumnSort = useCallback((key: string) => {
+        setPage(1);
+        setColumnSort((prev) => cycleTableSort(prev, key));
+    }, []);
+
     const fetchJobs = useCallback(async () => {
         setIsLoading(true);
         setError('');
@@ -1553,6 +1593,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                 status: statusFilter && statusFilter !== 'all' ? statusFilter : undefined,
                 archived_only: showArchived && !showDeleted ? true : undefined,
                 deleted_only: showDeleted || undefined,
+                ordering: jobsListOrdering,
             });
             const list = res?.results ?? [];
             const count = res?.count ?? 0;
@@ -1565,7 +1606,17 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
         } finally {
             setIsLoading(false);
         }
-    }, [searchDebounced, page, typeFilter, deptFilter, statusFilter, showArchived, showDeleted, JOBS_PAGE_SIZE]);
+    }, [
+        searchDebounced,
+        page,
+        typeFilter,
+        deptFilter,
+        statusFilter,
+        showArchived,
+        showDeleted,
+        JOBS_PAGE_SIZE,
+        jobsListOrdering,
+    ]);
 
     const fetchStats = useCallback(async () => {
         setStatsLoading(true);
@@ -1774,9 +1825,29 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
     );
 
     const tableGroupEntries = useMemo(() => {
-        const src = tableGroupBy === 'company' ? groupedByCompany : groupedByJobTitle;
-        return Object.entries(src).sort(([a], [b]) => a.localeCompare(b));
-    }, [tableGroupBy, groupedByCompany, groupedByJobTitle]);
+        if (columnSort?.key === JOBS_LIST_UPDATED_SORT_KEY) {
+            const entries =
+                tableGroupBy === 'company'
+                    ? Object.entries(groupedByCompany)
+                    : Object.entries(groupedByJobTitle);
+            return sortJobGroupEntries(entries, columnSort.direction);
+        }
+        if (tableGroupBy === 'company') {
+            return sortJobGroupEntriesByCreatedAtDesc(Object.entries(groupedByCompany));
+        }
+        return sortJobGroupEntries(Object.entries(groupedByJobTitle));
+    }, [tableGroupBy, groupedByCompany, groupedByJobTitle, columnSort]);
+
+    const compareExpandedJobs = useMemo(() => {
+        if (columnSort?.key === JOBS_LIST_UPDATED_SORT_KEY) {
+            const direction = columnSort.direction;
+            return (a: Job, b: Job) => compareJobsByUpdatedAt(a, b, direction);
+        }
+        if (tableGroupBy === 'company') {
+            return compareJobsByCreatedAtDesc;
+        }
+        return compareJobsByUpdatedAtDesc;
+    }, [columnSort, tableGroupBy]);
 
     useEffect(() => {
         setExpandedRows(new Set());
@@ -2336,7 +2407,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
         </td>
     );
 
-    const tableColSpan = config.showShortlisted ? 16 : 15;
+    const tableColSpan = config.showShortlisted ? 17 : 16;
 
     const renderJobDataRow = (job: Job, titleCellClassName: string, showCompanyNameInTitleColumn: boolean) => (
         <tr key={job.id} className="group border-b border-gray-100 bg-gray-50/30 hover:bg-gray-50/50">
@@ -2500,6 +2571,12 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                 )}
             </td>
             <td className="px-4 py-2 text-sm text-gray-500">{formatDate(job.created_at)}</td>
+            <td
+                className="px-4 py-2 text-sm text-gray-500 whitespace-nowrap"
+                title={formatJobUpdatedAt(job.updated_at)}
+            >
+                {formatJobUpdatedAt(job.updated_at)}
+            </td>
             <td className="px-4 py-2 text-sm text-gray-500">{formatJobOwner(job)}</td>
             <td className="px-4 py-2">
                 <Button variant="secondary" size="sm" onClick={() => router.push(`/jobs/${job.id}`)}>
@@ -2731,6 +2808,15 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                 <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Type</th>
                                 <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Status</th>
                                 <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Date Posted</th>
+                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>
+                                    <TableSortHeader
+                                        label="Updated"
+                                        sortKey={JOBS_LIST_UPDATED_SORT_KEY}
+                                        sort={columnSort}
+                                        onSort={toggleColumnSort}
+                                        align="left"
+                                    />
+                                </th>
                                 <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Job Owner</th>
                                 <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Applicants</th>
                                 <th className={cn(TABLE_ACTIONS_HEAD_CLASS, TABLE_HEAD_CELL_CLASS, 'min-w-[148px] pr-4')}>
@@ -2757,7 +2843,8 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                 </tr>
                             ) : tableGroupBy === 'company' ? (
                                 tableGroupEntries.map(([companyName, companyJobs]) => {
-                                    const firstJob = companyJobs[0];
+                                    const firstJob = newestJobByCreatedAt(companyJobs);
+                                    const latestUpdatedJob = newestJobByUpdatedAt(companyJobs);
                                     const isCompanyExpanded = expandedCompanies.has(companyName);
                                     const openingsCount = companyJobs.length;
 
@@ -2809,6 +2896,12 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                                 <td className="px-4 py-3 text-sm text-gray-500">{formatJobType(firstJob.job_type)}</td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">{formatJobStatus(firstJob.status)}</td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">{formatDate(firstJob.created_at)}</td>
+                                                <td
+                                                    className="px-4 py-3 text-sm text-gray-500 whitespace-nowrap"
+                                                    title={formatJobUpdatedAt(latestUpdatedJob.updated_at)}
+                                                >
+                                                    {formatJobUpdatedAt(latestUpdatedJob.updated_at)}
+                                                </td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">{formatJobOwner(firstJob)}</td>
                                                 <td className="px-4 py-3">
                                                     <Button
@@ -2827,17 +2920,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                             </tr>
                                             {isCompanyExpanded &&
                                                 [...companyJobs]
-                                                    .sort((a, b) =>
-                                                        (
-                                                            a.client_job_designation ??
-                                                            a.industry_designation ??
-                                                            ''
-                                                        ).localeCompare(
-                                                            b.client_job_designation ??
-                                                                b.industry_designation ??
-                                                                '',
-                                                        ),
-                                                    )
+                                                    .sort(compareExpandedJobs)
                                                     .map((job) =>
                                                         renderJobDataRow(job, 'px-4 py-2 pl-8', false),
                                                     )}
@@ -2847,6 +2930,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                             ) : (
                                 tableGroupEntries.map(([groupKey, groupJobs]) => {
                                     const firstJob = groupJobs[0];
+                                    const latestUpdatedJob = newestJobByUpdatedAt(groupJobs);
                                     const jobId = firstJob.id;
                                     const isExpanded = expandedRows.has(jobId);
                                     const openingsCount = groupJobs.length;
@@ -2899,6 +2983,12 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                                 <td className="px-4 py-3 text-sm text-gray-500">{formatJobType(firstJob.job_type)}</td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">{formatJobStatus(firstJob.status)}</td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">{formatDate(firstJob.created_at)}</td>
+                                                <td
+                                                    className="px-4 py-3 text-sm text-gray-500 whitespace-nowrap"
+                                                    title={formatJobUpdatedAt(latestUpdatedJob.updated_at)}
+                                                >
+                                                    {formatJobUpdatedAt(latestUpdatedJob.updated_at)}
+                                                </td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">{formatJobOwner(firstJob)}</td>
                                                 <td className="px-4 py-3">
                                                     <Button
@@ -2916,9 +3006,11 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                                 )}
                                             </tr>
                                             {isExpanded &&
-                                                groupJobs.map((job) =>
-                                                    renderJobDataRow(job, 'px-4 py-2 pl-12', true),
-                                                )}
+                                                [...groupJobs]
+                                                    .sort(compareExpandedJobs)
+                                                    .map((job) =>
+                                                        renderJobDataRow(job, 'px-4 py-2 pl-12', true),
+                                                    )}
                                         </React.Fragment>
                                     );
                                 })

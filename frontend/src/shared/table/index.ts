@@ -1,4 +1,6 @@
 export { ColumnFilterPopover } from '@/shared/table/ColumnFilterPopover';
+export { TableSortHeader, cycleTableSort } from '@/shared/table/TableSortHeader';
+export type { TableSortState } from '@/shared/table/TableSortHeader';
 export type { ColumnFilterOption, ColumnFilterPopoverProps } from '@/shared/table/types';
 export {
     TABLE_HEADER_BG_CLASS,
