@@ -16,6 +16,8 @@ from apps.candidates.models.candidate_job_corelation_model import CandidateJobCo
 from apps.candidates import selectors as candidate_selectors
 from apps.candidates.serializers import CandidateDetailSerializer
 from apps.candidates.services import candidate_service
+from apps.companies.choices import PermissionCodename
+from apps.companies.models import Company, CompanyMember, Permission, Role
 from apps.jobs.models.job_model import JobDescription
 from apps.leads.models.lead_model import Lead
 
@@ -491,6 +493,17 @@ class RemoveFromShortlistApiTests(APITestCase):
         User = get_user_model()
         self.user = User.objects.create_user(email="shortlist-remove@example.com", password="x")
         self.client.force_authenticate(user=self.user)
+        self.company = Company.objects.create(name="Shortlist Co", created_by=self.user)
+        self.role = Role.objects.create(name="Recruiter", company=self.company, is_editable=False)
+        for code, name in (
+            (PermissionCodename.CANDIDATE_READ, "View Candidates"),
+            (PermissionCodename.JOB_READ, "View Jobs"),
+            (PermissionCodename.JOB_UPDATE, "Update Jobs"),
+        ):
+            permission = Permission.objects.create(code=code, name=name)
+            self.role.permissions.add(permission)
+        CompanyMember.objects.create(company=self.company, user=self.user, role=self.role, is_active=True)
+        self.client.credentials(HTTP_X_COMPANY_ID=str(self.company.pk))
         self.lead = Lead.objects.create(
             owner=self.user,
             first_name="Short",
@@ -566,6 +579,7 @@ class RemoveFromShortlistApiTests(APITestCase):
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(Candidate.objects.filter(pk=hidden.pk, is_active=True).exists())
 
     def test_remove_does_not_delete_candidate_or_notes(self):
         from apps.notes.models import Note
@@ -785,6 +799,306 @@ class ShortlistRestoreApiTests(APITestCase):
         self.assertTrue(InterviewQnA.objects.filter(pk=qna.pk).exists())
         self.link_a.refresh_from_db()
         self.assertEqual(self.link_a.stage, CandidateJobStage.SHORTLISTED)
+
+
+class JobUpdatedAtShortlistActivityTests(APITestCase):
+    """Shortlist mutations bump job_descriptions.updated_at for the affected job only."""
+
+    def setUp(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        User = get_user_model()
+        self.user = User.objects.create_user(email="job-touch@example.com", password="x")
+        self.client.force_authenticate(user=self.user)
+        self.company = Company.objects.create(name="Touch Co", created_by=self.user)
+        self.role = Role.objects.create(name="Recruiter", company=self.company, is_editable=False)
+        for code, name in (
+            (PermissionCodename.CANDIDATE_READ, "View Candidates"),
+            (PermissionCodename.CANDIDATE_UPDATE, "Update Candidates"),
+            (PermissionCodename.JOB_READ, "View Jobs"),
+            (PermissionCodename.JOB_UPDATE, "Update Jobs"),
+        ):
+            permission = Permission.objects.create(code=code, name=name)
+            self.role.permissions.add(permission)
+        CompanyMember.objects.create(company=self.company, user=self.user, role=self.role, is_active=True)
+        self.client.credentials(HTTP_X_COMPANY_ID=str(self.company.pk))
+
+        self.lead = Lead.objects.create(
+            owner=self.user,
+            first_name="Touch",
+            last_name="Client",
+            email="touch@example.com",
+            company_name="Touch Co",
+        )
+        self.job_a = JobDescription.objects.create(
+            lead=self.lead,
+            industry_designation="Role A",
+            experience_min=1,
+            experience_max=5,
+        )
+        self.job_b = JobDescription.objects.create(
+            lead=self.lead,
+            industry_designation="Role B",
+            experience_min=1,
+            experience_max=5,
+        )
+        stale = timezone.now() - timedelta(days=30)
+        JobDescription.objects.filter(pk__in=[self.job_a.pk, self.job_b.pk]).update(updated_at=stale)
+        self.job_a.refresh_from_db()
+        self.job_b.refresh_from_db()
+        self.stale_updated_at = self.job_a.updated_at
+
+        self.candidate = Candidate.objects.create(
+            user=self.user,
+            full_name="Dual Job Candidate",
+            primary_email="dual@example.com",
+            status=CandidateStatus.SHORTLISTED,
+            years_of_experience=3,
+            industry_designation="Role A",
+        )
+        CandidateJobCorelation.objects.create(
+            candidate=self.candidate,
+            job_description=self.job_a,
+            lead=self.lead,
+            stage=CandidateJobStage.SHORTLISTED,
+            source=CandidateJobLinkSource.MANUAL,
+        )
+        CandidateJobCorelation.objects.create(
+            candidate=self.candidate,
+            job_description=self.job_b,
+            lead=self.lead,
+            stage=CandidateJobStage.SHORTLISTED,
+            source=CandidateJobLinkSource.MANUAL,
+        )
+
+    def test_remove_from_shortlist_bumps_only_target_job(self):
+        response = self.client.post(
+            f"/jobs/job-descriptions/{self.job_a.pk}/remove-from-shortlist/",
+            {"candidate_id": self.candidate.pk},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.job_a.refresh_from_db()
+        self.job_b.refresh_from_db()
+        self.assertGreater(self.job_a.updated_at, self.stale_updated_at)
+        self.assertEqual(self.job_b.updated_at, self.stale_updated_at)
+
+    def test_restore_shortlist_via_status_bumps_target_job(self):
+        self.client.post(
+            f"/jobs/job-descriptions/{self.job_a.pk}/remove-from-shortlist/",
+            {"candidate_id": self.candidate.pk},
+            format="json",
+        )
+        JobDescription.objects.filter(pk=self.job_a.pk).update(updated_at=self.stale_updated_at)
+        self.job_a.refresh_from_db()
+
+        response = self.client.patch(
+            f"/candidates/candidates/{self.candidate.pk}/",
+            {"status": CandidateStatus.SHORTLISTED, "shortlist_job_id": self.job_a.pk},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.job_a.refresh_from_db()
+        self.job_b.refresh_from_db()
+        self.assertGreater(self.job_a.updated_at, self.stale_updated_at)
+        self.assertEqual(self.job_b.updated_at, self.stale_updated_at)
+
+    def test_pipeline_job_id_patch_bumps_on_change_not_noop(self):
+        response = self.client.patch(
+            f"/candidates/candidates/{self.candidate.pk}/",
+            {
+                "full_name": "Dual Job Candidate Updated",
+                "pipeline_job_id": self.job_a.pk,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.job_a.refresh_from_db()
+        self.assertGreater(self.job_a.updated_at, self.stale_updated_at)
+
+        JobDescription.objects.filter(pk=self.job_a.pk).update(updated_at=self.stale_updated_at)
+        self.job_a.refresh_from_db()
+
+        noop = self.client.patch(
+            f"/candidates/candidates/{self.candidate.pk}/",
+            {
+                "full_name": "Dual Job Candidate Updated",
+                "pipeline_job_id": self.job_a.pk,
+            },
+            format="json",
+        )
+        self.assertEqual(noop.status_code, status.HTTP_200_OK)
+        self.job_a.refresh_from_db()
+        self.assertEqual(self.job_a.updated_at, self.stale_updated_at)
+
+    def test_reassign_coordinator_bumps_job(self):
+        coordinator = get_user_model().objects.create_user(
+            email="coord-touch@example.com",
+            password="x",
+            first_name="Coord",
+            last_name="Touch",
+        )
+        CompanyMember.objects.create(company=self.company, user=coordinator, role=self.role, is_active=True)
+        JobDescription.objects.filter(pk=self.job_a.pk).update(updated_at=self.stale_updated_at)
+        self.job_a.refresh_from_db()
+
+        response = self.client.post(
+            f"/candidates/candidates/{self.candidate.pk}/reassign-coordinator/",
+            {
+                "job_description_id": self.job_a.pk,
+                "candidate_coordinator_id": coordinator.pk,
+            },
+            format="json",
+            HTTP_X_COMPANY_ID=str(self.company.pk),
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.job_a.refresh_from_db()
+        self.assertGreater(self.job_a.updated_at, self.stale_updated_at)
+
+    def test_failed_remove_does_not_bump_job(self):
+        other = get_user_model().objects.create_user(email="hidden-touch@example.com", password="x")
+        hidden = Candidate.objects.create(user=other, full_name="Hidden", primary_email="hidden-touch@example.com")
+        response = self.client.post(
+            f"/jobs/job-descriptions/{self.job_a.pk}/remove-from-shortlist/",
+            {"candidate_id": hidden.pk},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.job_a.refresh_from_db()
+        self.assertEqual(self.job_a.updated_at, self.stale_updated_at)
+
+    def test_status_change_with_pipeline_job_id_bumps_job(self):
+        self.candidate.status = CandidateStatus.SUBMITTED
+        self.candidate.save(update_fields=["status"])
+        JobDescription.objects.filter(pk=self.job_a.pk).update(updated_at=self.stale_updated_at)
+        self.job_a.refresh_from_db()
+
+        response = self.client.patch(
+            f"/candidates/candidates/{self.candidate.pk}/",
+            {
+                "status": CandidateStatus.INTERVIEW_L1,
+                "pipeline_job_id": self.job_a.pk,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.job_a.refresh_from_db()
+        self.job_b.refresh_from_db()
+        self.assertGreater(self.job_a.updated_at, self.stale_updated_at)
+        self.assertEqual(self.job_b.updated_at, self.stale_updated_at)
+
+    def test_add_first_shortlist_link_bumps_job(self):
+        lone = Candidate.objects.create(
+            user=self.user,
+            full_name="New Shortlist",
+            primary_email="new-shortlist@example.com",
+            status=CandidateStatus.NEW,
+            years_of_experience=2,
+            industry_designation="Role A",
+        )
+        JobDescription.objects.filter(pk=self.job_a.pk).update(updated_at=self.stale_updated_at)
+        self.job_a.refresh_from_db()
+
+        response = self.client.patch(
+            f"/candidates/candidates/{lone.pk}/",
+            {
+                "status": CandidateStatus.SHORTLISTED,
+                "shortlist_job_id": self.job_a.pk,
+                "pipeline_job_id": self.job_a.pk,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.job_a.refresh_from_db()
+        self.assertGreater(self.job_a.updated_at, self.stale_updated_at)
+        self.assertTrue(
+            CandidateJobCorelation.objects.filter(
+                candidate=lone,
+                job_description=self.job_a,
+                is_active=True,
+            ).exists()
+        )
+
+    def test_sequential_job_updates_bump_independently(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        mid = timezone.now() - timedelta(days=10)
+        JobDescription.objects.filter(pk=self.job_a.pk).update(updated_at=self.stale_updated_at)
+        JobDescription.objects.filter(pk=self.job_b.pk).update(updated_at=mid)
+        self.job_a.refresh_from_db()
+        self.job_b.refresh_from_db()
+
+        r1 = self.client.post(
+            f"/jobs/job-descriptions/{self.job_a.pk}/remove-from-shortlist/",
+            {"candidate_id": self.candidate.pk},
+            format="json",
+        )
+        self.assertEqual(r1.status_code, status.HTTP_200_OK)
+        self.job_a.refresh_from_db()
+        self.job_b.refresh_from_db()
+        ts_a_after_first = self.job_a.updated_at
+        self.assertGreater(ts_a_after_first, self.stale_updated_at)
+
+        r2 = self.client.post(
+            f"/jobs/job-descriptions/{self.job_b.pk}/remove-from-shortlist/",
+            {"candidate_id": self.candidate.pk},
+            format="json",
+        )
+        self.assertEqual(r2.status_code, status.HTTP_200_OK)
+        self.job_a.refresh_from_db()
+        self.job_b.refresh_from_db()
+        self.assertEqual(self.job_a.updated_at, ts_a_after_first)
+        self.assertGreater(self.job_b.updated_at, mid)
+
+    def test_reassign_same_coordinator_does_not_bump_job(self):
+        coordinator = get_user_model().objects.create_user(
+            email="coord-same@example.com",
+            password="x",
+        )
+        CompanyMember.objects.create(company=self.company, user=coordinator, role=self.role, is_active=True)
+        link = CandidateJobCorelation.objects.get(candidate=self.candidate, job_description=self.job_a)
+        link.candidate_coordinator = coordinator
+        link.save(update_fields=["candidate_coordinator"])
+        JobDescription.objects.filter(pk=self.job_a.pk).update(updated_at=self.stale_updated_at)
+        self.job_a.refresh_from_db()
+
+        response = self.client.post(
+            f"/candidates/candidates/{self.candidate.pk}/reassign-coordinator/",
+            {
+                "job_description_id": self.job_a.pk,
+                "candidate_coordinator_id": coordinator.pk,
+            },
+            format="json",
+            HTTP_X_COMPANY_ID=str(self.company.pk),
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.job_a.refresh_from_db()
+        self.assertEqual(self.job_a.updated_at, self.stale_updated_at)
+
+    def test_jobs_list_api_orders_by_updated_at_when_requested(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        older = timezone.now() - timedelta(days=5)
+        newer = timezone.now() - timedelta(hours=1)
+        JobDescription.objects.filter(pk=self.job_a.pk).update(updated_at=older)
+        JobDescription.objects.filter(pk=self.job_b.pk).update(updated_at=newer)
+
+        response = self.client.get(
+            "/jobs/job-descriptions/",
+            {"ordering": "-updated_at", "page_size": 50},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        ids = [row["id"] for row in response.data["data"]["results"]]
+        self.assertIn(self.job_a.pk, ids)
+        self.assertIn(self.job_b.pk, ids)
+        self.assertLess(ids.index(self.job_b.pk), ids.index(self.job_a.pk))
 
 
 class CandidateCoordinatorTests(APITestCase):

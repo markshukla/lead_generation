@@ -14,6 +14,9 @@ export type CandidateStatusSelectProps = {
     disabled?: boolean;
     /** When set, shortlisted status restores membership for this job (clears withdrawn). */
     shortlistJobId?: number;
+    /** When set, any status change from a job-scoped surface bumps that job's updated_at. */
+    pipelineJobId?: number;
+    onPipelineChanged?: () => void;
     /** API status values to hide from the dropdown (current status still displays correctly). */
     excludeStatusValues?: readonly string[];
 };
@@ -35,7 +38,9 @@ export function CandidateStatusSelect({
     className,
     disabled = false,
     shortlistJobId,
+    pipelineJobId,
     excludeStatusValues,
+    onPipelineChanged,
 }: CandidateStatusSelectProps) {
     const { mutate, isPending } = usePatchCandidate();
     const [optimistic, setOptimistic] = useState<string | null>(null);
@@ -82,10 +87,16 @@ export function CandidateStatusSelect({
                 if (shortlistJobId && next === 'shortlisted') {
                     patchData.shortlist_job_id = shortlistJobId;
                 }
+                if (pipelineJobId) {
+                    patchData.pipeline_job_id = pipelineJobId;
+                }
                 mutate(
                     { id: candidateId, data: patchData },
                     {
-                        onSuccess: () => setOptimistic(null),
+                        onSuccess: () => {
+                            setOptimistic(null);
+                            onPipelineChanged?.();
+                        },
                         onError: () => setOptimistic(null),
                     },
                 );

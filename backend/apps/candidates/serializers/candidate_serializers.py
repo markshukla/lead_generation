@@ -289,6 +289,15 @@ class CandidateCreateUpdateSerializer(CandidateProfileWriteValidationMixin, seri
             "(clears a prior withdrawn exclusion)."
         ),
     )
+    pipeline_job_id = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        write_only=True,
+        help_text=(
+            "Job-scoped UI context (e.g. shortlist modal). On successful candidate update, "
+            "bumps that job's updated_at when fields or status change."
+        ),
+    )
 
     class Meta:
         model  = Candidate
@@ -312,6 +321,7 @@ class CandidateCreateUpdateSerializer(CandidateProfileWriteValidationMixin, seri
             "job_description_ids",
             "candidate_job_links",
             "shortlist_job_id",
+            "pipeline_job_id",
         ]
         extra_kwargs = {
             "id": {"read_only": True},

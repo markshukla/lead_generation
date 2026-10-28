@@ -1310,8 +1310,9 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                 };
             });
             void invalidateCandidatePipelineCaches(queryClient, { jobId: jobIdNum });
+            onPipelineChanged?.();
         },
-        [bestMatchQueryKey, jobIdNum, queryClient],
+        [bestMatchQueryKey, jobIdNum, onPipelineChanged, queryClient],
     );
 
     const stageChoicesQuery = useQuery({
@@ -1517,15 +1518,19 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                         payload.notice_period = inlineDraft.notice_period.trim();
                         break;
                 }
-                await patchCandidate.mutateAsync({ id: candidate.id, data: payload });
+                await patchCandidate.mutateAsync({
+                    id: candidate.id,
+                    data: { ...payload, pipeline_job_id: jobIdNum },
+                });
                 cancelInlineEdit();
+                onPipelineChanged?.();
             } catch {
                 // usePatchCandidate shows toast on error
             } finally {
                 setInlineSavingCellKey(null);
             }
         },
-        [cancelInlineEdit, inlineDraft, inlineEditingCell, patchCandidate],
+        [cancelInlineEdit, inlineDraft, inlineEditingCell, jobIdNum, onPipelineChanged, patchCandidate],
     );
 
     const handleInlineKeyDown = useCallback(
@@ -2887,6 +2892,8 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                     candidateId={c.id}
                                                     status={c.status || 'new'}
                                                     shortlistJobId={jobIdNum}
+                                                    pipelineJobId={jobIdNum}
+                                                    onPipelineChanged={onPipelineChanged}
                                                     excludeStatusValues={SHORTLIST_EXCLUDED_CANDIDATE_STATUS_VALUES}
                                                     className="w-full min-w-0 [&>button]:h-10 [&>button]:px-2 [&>button]:text-[13px] [&_span]:text-[13px]"
                                                 />

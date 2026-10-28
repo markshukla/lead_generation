@@ -1,12 +1,16 @@
-from django.contrib.auth import get_user_model
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.utils import timezone
 
 from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.candidates.choices import CandidateJobLinkSource, CandidateJobStage, CandidateStatus
 from apps.candidates.models import Candidate
+from apps.companies.choices import PermissionCodename
+from apps.companies.models import Company, CompanyMember, Permission, Role
 from apps.candidates.models.candidate_job_corelation_model import CandidateJobCorelation
 from apps.interviews.models import InterviewQnA
 from apps.jobs.models import JobDescription
@@ -23,7 +27,38 @@ class InterviewsApiTests(APITestCase):
             email="other-interviewer@example.com",
             password="testpass123",
         )
+        self.outsider = get_user_model().objects.create_user(
+            email="outsider-interviewer@example.com",
+            password="testpass123",
+        )
         self.client.force_authenticate(user=self.user)
+        self.company = Company.objects.create(name="Interview Scope Co", created_by=self.user)
+        self.role = Role.objects.create(name="Interview Recruiter", company=self.company, is_editable=False)
+        for code, name in (
+            (PermissionCodename.CANDIDATE_READ, "View Candidates"),
+            (PermissionCodename.JOB_READ, "View Jobs"),
+            (PermissionCodename.INTERVIEW_CREATE, "Create Interview Records"),
+            (PermissionCodename.INTERVIEW_READ, "View Interview Records"),
+            (PermissionCodename.INTERVIEW_UPDATE, "Update Interview Records"),
+            (PermissionCodename.INTERVIEW_DELETE, "Delete Interview Records"),
+        ):
+            Permission.objects.get_or_create(code=code, defaults={"name": name})
+        self.role.permissions.add(
+            *Permission.objects.filter(
+                code__in=[
+                    PermissionCodename.CANDIDATE_READ,
+                    PermissionCodename.JOB_READ,
+                    PermissionCodename.INTERVIEW_CREATE,
+                    PermissionCodename.INTERVIEW_READ,
+                    PermissionCodename.INTERVIEW_UPDATE,
+                    PermissionCodename.INTERVIEW_DELETE,
+                ]
+            )
+        )
+        CompanyMember.objects.create(company=self.company, user=self.user, role=self.role, is_active=True)
+        CompanyMember.objects.create(company=self.company, user=self.other_user, role=self.role, is_active=True)
+        self.company_header = {"HTTP_X_COMPANY_ID": str(self.company.pk)}
+        self.client.credentials(HTTP_X_COMPANY_ID=str(self.company.pk))
 
         self.lead = Lead.objects.create(
             owner=self.user,
@@ -33,7 +68,7 @@ class InterviewsApiTests(APITestCase):
             company_name="Acme",
         )
         self.other_lead = Lead.objects.create(
-            owner=self.other_user,
+            owner=self.outsider,
             first_name="Other",
             last_name="Manager",
             email="other-hiring@example.com",
@@ -195,6 +230,28 @@ class InterviewsApiTests(APITestCase):
         self.candidate.refresh_from_db()
         self.assertEqual(self.candidate.status, CandidateStatus.SHORTLISTED)
 
+    def test_interview_qna_create_bumps_job_updated_at(self):
+        stale = timezone.now() - timedelta(days=30)
+        JobDescription.objects.filter(pk=self.job.pk).update(updated_at=stale)
+        self.job.refresh_from_db()
+
+        create = self.client.post(
+            "/interviews/qna/",
+            {
+                "candidate": self.candidate.pk,
+                "job": self.job.pk,
+                "interview_round": "HR",
+                "interview_status": "scheduled",
+                "candidate_answer": [
+                    {"question": "Intro?", "answer": "Hi", "rating": 4},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(create.status_code, status.HTTP_201_CREATED)
+        self.job.refresh_from_db()
+        self.assertGreater(self.job.updated_at, stale)
+
     def test_interview_qna_offer_stage_syncs_candidate_status(self):
         create = self.client.post(
             "/interviews/qna/",
@@ -295,6 +352,7 @@ class InterviewsApiTests(APITestCase):
             "/candidates/candidates/",
             {"best_match_job": str(self.job.pk)},
             format="json",
+            **self.company_header,
         )
         self.assertEqual(listing.status_code, status.HTTP_200_OK)
         results = listing.data["data"]["results"]

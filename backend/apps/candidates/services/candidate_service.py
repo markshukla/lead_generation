@@ -41,6 +41,22 @@ logger = logging.getLogger(__name__)
 _STATUS_NOT_IN_PAYLOAD = object()
 _COORDINATOR_NOT_PROVIDED = object()
 
+# Candidate values that can change job-match scoring when stored resume text is
+# unavailable and ATS falls back to the structured profile.
+_JOB_SCORE_INPUT_FIELDS = frozenset({
+    "resume",
+    "full_name",
+    "current_title",
+    "current_designation",
+    "skills",
+    "years_of_experience",
+    "current_location",
+    "preferred_location",
+    "current_ctc",
+    "expected_ctc",
+    "notice_period",
+})
+
 # Per-job stages that imply the candidate is still in an active hiring pipeline elsewhere.
 _ACTIVE_PIPELINE_STAGES_ELSEWHERE = frozenset({
     CandidateJobStage.SHORTLISTED,
@@ -49,6 +65,30 @@ _ACTIVE_PIPELINE_STAGES_ELSEWHERE = frozenset({
     CandidateJobStage.OFFER,
     CandidateJobStage.HIRED,
 })
+
+
+def changed_candidate_fields(instance: Candidate, validated_data: dict) -> frozenset[str]:
+    """Return persisted candidate fields whose submitted values really changed."""
+    changed: set[str] = set()
+    for field, value in validated_data.items():
+        if not hasattr(instance, field):
+            continue
+        if field in {"resume", "offer_letter"}:
+            current_name = getattr(getattr(instance, field), "name", "") or None
+            next_name = getattr(value, "name", "") or None
+            if value is not None and not isinstance(value, str):
+                changed.add(field)
+            elif current_name != next_name:
+                changed.add(field)
+            continue
+        if getattr(instance, field) != value:
+            changed.add(field)
+    return frozenset(changed)
+
+
+def candidate_job_score_inputs_changed(instance: Candidate, validated_data: dict) -> bool:
+    """Whether this candidate PATCH changes any job-match ATS input."""
+    return bool(changed_candidate_fields(instance, validated_data) & _JOB_SCORE_INPUT_FIELDS)
 
 
 def candidate_has_active_pipeline_on_other_jobs(*, candidate_id: int, exclude_job_id: int) -> bool:
@@ -72,17 +112,23 @@ def restore_job_shortlist_membership(
 
     Clears a prior ``withdrawn`` stage or creates a new active link when none exists.
     """
+    from apps.jobs.services.job_activity import touch_job_updated_at
+
+    membership_changed = False
     link = CandidateJobCorelation.objects.filter(
         candidate_id=candidate.pk,
         job_description_id=job.pk,
         is_active=True,
     ).first()
     if link:
+        prior_stage = link.stage
         update_fields = ["stage", "updated_at"]
         link.stage = stage
         if link_source is not None:
             link.source = link_source
             update_fields.append("source")
+        if prior_stage != stage:
+            membership_changed = True
         link.save(update_fields=update_fields)
         persist_job_link_ats_score(
             link,
@@ -90,11 +136,14 @@ def restore_job_shortlist_membership(
             job=job,
             trigger="restore_shortlist_existing",
         )
+        if membership_changed:
+            touch_job_updated_at(job.pk)
         return link
 
     source = link_source or CandidateJobLinkSource.MANUAL
+    membership_changed = True
     try:
-        return score_and_persist_new_job_link(
+        created = score_and_persist_new_job_link(
             candidate=candidate,
             job=job,
             stage=stage,
@@ -108,6 +157,7 @@ def restore_job_shortlist_membership(
         ).first()
         if link is None:
             raise
+        prior_stage = link.stage
         link.stage = stage
         if link_source is not None:
             link.source = link_source
@@ -118,7 +168,11 @@ def restore_job_shortlist_membership(
             job=job,
             trigger="restore_shortlist_integrity_recovery",
         )
-        return link
+        membership_changed = prior_stage != stage
+        created = link
+    if membership_changed:
+        touch_job_updated_at(job.pk)
+    return created
 
 
 # ---------------------------------------------------------------------------
@@ -162,16 +216,18 @@ def update_candidate(
     *,
     user=None,
     company_id: Optional[str] = None,
+    dispatch_job_scores: bool = True,
 ) -> Candidate:
     """Full or partial update of a Candidate record."""
     validated_data = dict(validated_data)
     shortlist_job_id = validated_data.pop("shortlist_job_id", None)
+    pipeline_job_id = validated_data.pop("pipeline_job_id", None)
     new_status = validated_data.pop("status", _STATUS_NOT_IN_PAYLOAD)
-    resume_updated = "resume" in validated_data
+    prior_status = instance.status
+    changed_fields = changed_candidate_fields(instance, validated_data)
+    resume_updated = "resume" in changed_fields
     resume_cleared = resume_updated and validated_data.get("resume") is None
-    file_fields_updated = resume_updated or (
-        "offer_letter" in validated_data and validated_data.get("offer_letter") is not None
-    )
+    file_fields_updated = bool(changed_fields & {"resume", "offer_letter"})
     try:
         instance = update_instance(instance, validated_data)
     except Exception as exc:
@@ -191,11 +247,12 @@ def update_candidate(
     )
 
     if summary_inputs_changed_on_update(
-        validated_data,
+        {field: validated_data[field] for field in changed_fields},
         resume_updated=resume_updated,
     ):
         dispatch_refresh_candidate_short_summary(instance.pk, trigger="update_candidate")
-    dispatch_refresh_candidate_job_scores(instance.pk, trigger="update_candidate")
+    if dispatch_job_scores and changed_fields & _JOB_SCORE_INPUT_FIELDS:
+        dispatch_refresh_candidate_job_scores(instance.pk, trigger="update_candidate")
     if new_status is not _STATUS_NOT_IN_PAYLOAD:
         from apps.candidates.services.candidate_status_pipeline import sync_candidate_pipeline_status
 
@@ -218,6 +275,21 @@ def update_candidate(
             )
             if job:
                 restore_job_shortlist_membership(candidate=instance, job=job)
+    status_changed = (
+        new_status is not _STATUS_NOT_IN_PAYLOAD and new_status != prior_status
+    )
+    if (
+        pipeline_job_id is not None
+        and user is not None
+        and (changed_fields or status_changed)
+    ):
+        from apps.jobs.services.job_activity import touch_job_updated_at_for_user
+
+        touch_job_updated_at_for_user(
+            int(pipeline_job_id),
+            user=user,
+            company_id=company_id,
+        )
     return instance
 
 
@@ -243,6 +315,7 @@ def link_candidate_to_job_description(
     link_source: CandidateJobLinkSource = CandidateJobLinkSource.MANUAL,
     replace_other_recruiter_links: bool = True,
     candidate_coordinator_id: Any = _COORDINATOR_NOT_PROVIDED,
+    dispatch_ats: bool = True,
 ) -> CandidateJobCorelation | None:
     """
     Create an active CandidateJobCorelation row when the user may see the job.
@@ -278,6 +351,7 @@ def link_candidate_to_job_description(
     ).first()
     if existing:
         update_fields = ["updated_at"]
+        score_refresh_needed = existing.stage == CandidateJobStage.WITHDRAWN or existing.ats_score is None
         if existing.stage == CandidateJobStage.WITHDRAWN:
             existing.stage = CandidateJobStage.MATCHED
             update_fields.append("stage")
@@ -286,10 +360,11 @@ def link_candidate_to_job_description(
             update_fields.append("candidate_coordinator")
         if len(update_fields) > 1:
             existing.save(update_fields=update_fields)
-        dispatch_compute_job_link_ats_score(
-            existing.pk,
-            trigger="link_existing",
-        )
+        if dispatch_ats and score_refresh_needed:
+            dispatch_compute_job_link_ats_score(
+                existing.pk,
+                trigger="link_existing",
+            )
         return existing
 
     try:
@@ -301,6 +376,7 @@ def link_candidate_to_job_description(
         }
         if candidate_coordinator_id is not _COORDINATOR_NOT_PROVIDED:
             create_kwargs["candidate_coordinator_id"] = candidate_coordinator_id
+        create_kwargs["queue_score"] = dispatch_ats
         return create_and_queue_new_job_link(**create_kwargs)
     except IntegrityError:
         logger.debug(
@@ -313,7 +389,7 @@ def link_candidate_to_job_description(
             job_description_id=job.pk,
             is_active=True,
         ).first()
-        if link:
+        if link and dispatch_ats and link.ats_score is None:
             dispatch_compute_job_link_ats_score(
                 link.pk,
                 trigger="link_integrity_recovery",
@@ -329,6 +405,7 @@ def sync_recruiter_job_links(
     job_links: list[dict] | None = None,
     company_id: Optional[str] = None,
     link_source: CandidateJobLinkSource = CandidateJobLinkSource.MANUAL,
+    dispatch_ats: bool = True,
 ) -> None:
     """
     Set recruiter-selected job links to exactly the provided jobs.
@@ -384,6 +461,7 @@ def sync_recruiter_job_links(
                 link_source=link_source,
                 replace_other_recruiter_links=False,
                 candidate_coordinator_id=coordinator_id,
+                dispatch_ats=dispatch_ats,
             )
             if not link:
                 failed.append(jid)
@@ -438,6 +516,7 @@ def reassign_candidate_job_coordinator(
     if link is None:
         raise ValueError("Candidate is not linked to this job.")
 
+    prior_coordinator_id = link.candidate_coordinator_id
     if candidate_coordinator_id is not None:
         assignee = get_user_model().objects.filter(pk=candidate_coordinator_id).first()
         if assignee is None:
@@ -458,7 +537,12 @@ def reassign_candidate_job_coordinator(
     else:
         link.candidate_coordinator_id = None
 
-    link.save(update_fields=["candidate_coordinator", "updated_at"])
+    new_coordinator_id = link.candidate_coordinator_id
+    if prior_coordinator_id != new_coordinator_id:
+        link.save(update_fields=["candidate_coordinator", "updated_at"])
+        from apps.jobs.services.job_activity import touch_job_updated_at
+
+        touch_job_updated_at(job.pk)
     return link
 
 
@@ -480,6 +564,7 @@ def remove_candidate_from_job_shortlist(
     from apps.candidates import selectors
     from apps.candidates.services.candidate_status_pipeline import sync_candidate_pipeline_status
     from apps.jobs import selectors as job_selectors
+    from apps.jobs.services.job_activity import touch_job_updated_at
 
     visible_job = (
         job_selectors.get_job_queryset_for_user(user=user, company_id=company_id)
@@ -505,10 +590,12 @@ def remove_candidate_from_job_shortlist(
         is_active=True,
     ).first()
 
+    shortlist_changed = False
     if link:
         if link.stage != CandidateJobStage.WITHDRAWN:
             link.stage = CandidateJobStage.WITHDRAWN
             link.save(update_fields=["stage", "updated_at"])
+            shortlist_changed = True
     else:
         try:
             CandidateJobCorelation.objects.create(
@@ -518,6 +605,7 @@ def remove_candidate_from_job_shortlist(
                 stage=CandidateJobStage.WITHDRAWN,
                 source=CandidateJobLinkSource.BEST_MATCH,
             )
+            shortlist_changed = True
         except IntegrityError:
             link = CandidateJobCorelation.objects.filter(
                 candidate_id=candidate.pk,
@@ -527,6 +615,10 @@ def remove_candidate_from_job_shortlist(
             if link and link.stage != CandidateJobStage.WITHDRAWN:
                 link.stage = CandidateJobStage.WITHDRAWN
                 link.save(update_fields=["stage", "updated_at"])
+                shortlist_changed = True
+
+    if shortlist_changed:
+        touch_job_updated_at(visible_job.pk)
 
     if candidate.status == CandidateStatus.SHORTLISTED:
         if not candidate_has_active_pipeline_on_other_jobs(

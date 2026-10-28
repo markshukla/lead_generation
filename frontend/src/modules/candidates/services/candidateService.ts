@@ -33,6 +33,7 @@ const CANDIDATE_WRITABLE_KEYS: (keyof CreateCandidatePayload)[] = [
     'job_description_ids',
     'candidate_job_links',
     'shortlist_job_id',
+    'pipeline_job_id',
 ];
 
 function pickCandidatePayload(data: Partial<CreateCandidatePayload>): Partial<CreateCandidatePayload> {
@@ -359,6 +360,8 @@ export interface CreateCandidatePayload {
     candidate_job_links?: CandidateJobLinkWrite[];
     /** When setting status to shortlisted, restore shortlist for this job (write-only). */
     shortlist_job_id?: number;
+    /** Job-scoped UI context; bumps that job's updated_at on successful field/status change (write-only). */
+    pipeline_job_id?: number;
 }
 
 export type CandidateDocumentFiles = {

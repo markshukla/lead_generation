@@ -38,11 +38,11 @@ def _validate_qna_scope(*, user, company_id: Optional[str], data: dict, instance
     if visible_job.pk != job.pk:
         raise ValidationError({"job": "Job is not accessible."})
 
-    if not selectors.get_visible_candidate_queryset(user=user).filter(pk=candidate.pk).exists():
+    if not selectors.get_visible_candidate_queryset(user=user, company_id=company_id).filter(pk=candidate.pk).exists():
         raise ValidationError({"candidate": "Candidate is not accessible."})
 
     if lead is not None and lead.pk != visible_job.lead_id:
-        raise ValidationError({"lead": "Lead must match the selected job."})
+        raise ValidationError({"lead": "Client must match the selected job."})
 
     data["lead"] = visible_job.lead
     return data
@@ -62,6 +62,10 @@ def create_interview_qna(*, validated_data: dict, user, company_id: Optional[str
             }
         ) from exc
     apply_candidate_status_from_interview_qna(instance)
+    if instance.job_id:
+        from apps.jobs.services.job_activity import touch_job_updated_at
+
+        touch_job_updated_at(instance.job_id)
     return instance
 
 
@@ -79,6 +83,11 @@ def update_interview_qna(
         data=dict(validated_data),
         instance=instance,
     )
+    qna_changed = any(
+        getattr(instance, field, None) != value
+        for field, value in payload.items()
+        if hasattr(instance, field)
+    )
     try:
         updated = update_instance(instance, payload)
     except IntegrityError as exc:
@@ -90,6 +99,10 @@ def update_interview_qna(
             }
         ) from exc
     apply_candidate_status_from_interview_qna(updated)
+    if qna_changed and updated.job_id:
+        from apps.jobs.services.job_activity import touch_job_updated_at
+
+        touch_job_updated_at(updated.job_id)
     return updated
 
 
@@ -105,7 +118,13 @@ def build_screening_overview(*, user, company_id: Optional[str], job_id: int) ->
     This powers the Jobs QnA modal while keeping the interview domain in this app.
     """
     job = selectors.get_visible_job_or_404(user=user, job_id=job_id, company_id=company_id)
-    candidates = list(selectors.get_best_match_candidates_for_job(user=user, job=job))
+    candidates = list(
+        selectors.get_best_match_candidates_for_job(
+            user=user,
+            job=job,
+            company_id=company_id,
+        )
+    )
     candidate_ids = [c.pk for c in candidates]
 
     qna_by_candidate: dict[int, InterviewQnA] = {}

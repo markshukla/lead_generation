@@ -52,7 +52,6 @@ import {
     newestJobByCreatedAt,
     newestJobByUpdatedAt,
     sortJobGroupEntries,
-    sortJobGroupEntriesByCreatedAtDesc,
 } from '@/modules/jobs/utils/jobsListSort';
 import { companiesService } from '@/modules/companies/services/companiesService';
 import { syncActiveCompanyId } from '@/lib/companyContext';
@@ -178,12 +177,6 @@ function jobTitleGroupKey(job: Job): string {
 function jobTitleCompositeKey(company: string, title: string): string {
     return `${company}\u001f${title}`;
 }
-
-const formatDate = (dateStr?: string) => {
-    if (!dateStr) return '—';
-    const d = new Date(dateStr);
-    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-};
 
 const formatJobUpdatedAt = (dateStr?: string) => {
     if (!dateStr) return '—';
@@ -1068,7 +1061,7 @@ function PostNewJobModal({
                                 type="button"
                                 onClick={() => {
                                     onClose();
-                                    router.push('/leads?add=1&returnTo=jobs');
+                                    router.push('/clients?add=1&returnTo=jobs');
                                 }}
                                 className="shrink-0 px-3 py-2 text-xs font-semibold text-purple-700 border border-purple-200 rounded-lg bg-white hover:bg-purple-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap"
                             >
@@ -1545,14 +1538,14 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
         visibleJobIds,
     );
 
-    /** Reopen Post New Job when returning from Clients with ?postJob=1&leadId= */
+    /** Reopen Post New Job when returning from Clients with ?postJob=1&clientId= (leadId still accepted). */
     useEffect(() => {
         if (searchParams.get('postJob') !== '1') return;
         setShowAddModal(true);
         setEditingJob(null);
-        const leadId = searchParams.get('leadId');
-        if (leadId) {
-            const parsed = Number(leadId);
+        const clientId = searchParams.get('clientId') ?? searchParams.get('leadId');
+        if (clientId) {
+            const parsed = Number(clientId);
             if (Number.isFinite(parsed) && parsed > 0) {
                 setPreselectedLeadId(parsed);
             }
@@ -1572,8 +1565,8 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
         if (columnSort?.key === JOBS_LIST_UPDATED_SORT_KEY) {
             return `${columnSort.direction === 'desc' ? '-' : ''}${JOBS_LIST_UPDATED_SORT_KEY}`;
         }
-        return tableGroupBy === 'company' ? '-created_at' : '-updated_at';
-    }, [columnSort, tableGroupBy]);
+        return '-updated_at';
+    }, [columnSort]);
 
     const toggleColumnSort = useCallback((key: string) => {
         setPage(1);
@@ -1706,8 +1699,9 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
         };
     }, [config.showShortlisted, visibleJobs, isLoading]);
 
-    /** QnA save may change canonical `candidate.status` / best-match membership; refresh badge counts (not backed by React Query). */
+    /** QnA / shortlist changes may change counts, job order, and Updated timestamps. */
     const handleScreeningPipelineChanged = useCallback(() => {
+        void fetchJobs();
         if (!jobs.length) return;
         const ids = [...new Set(jobs.map((j) => j.id))];
         setBestMatchCountsLoading(true);
@@ -1722,7 +1716,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
             })
             .catch(() => setBestMatchCounts({}))
             .finally(() => setBestMatchCountsLoading(false));
-    }, [jobs]);
+    }, [fetchJobs, jobs]);
 
     const handleShortListCountClick = useCallback(
         (job: Job) => {
@@ -1833,7 +1827,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
             return sortJobGroupEntries(entries, columnSort.direction);
         }
         if (tableGroupBy === 'company') {
-            return sortJobGroupEntriesByCreatedAtDesc(Object.entries(groupedByCompany));
+            return sortJobGroupEntries(Object.entries(groupedByCompany));
         }
         return sortJobGroupEntries(Object.entries(groupedByJobTitle));
     }, [tableGroupBy, groupedByCompany, groupedByJobTitle, columnSort]);
@@ -2407,7 +2401,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
         </td>
     );
 
-    const tableColSpan = config.showShortlisted ? 17 : 16;
+    const tableColSpan = config.showShortlisted ? 16 : 15;
 
     const renderJobDataRow = (job: Job, titleCellClassName: string, showCompanyNameInTitleColumn: boolean) => (
         <tr key={job.id} className="group border-b border-gray-100 bg-gray-50/30 hover:bg-gray-50/50">
@@ -2444,6 +2438,12 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                         {job.client_job_designation ?? job.industry_designation ?? '—'}
                     </span>
                 )}
+            </td>
+            <td
+                className="px-4 py-2 text-sm text-gray-500 whitespace-nowrap"
+                title={formatJobUpdatedAt(job.updated_at)}
+            >
+                {formatJobUpdatedAt(job.updated_at)}
             </td>
             <td className="px-4 py-2 text-sm text-gray-500">
                 <JobNotesCell
@@ -2569,13 +2569,6 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                 ) : (
                     formatJobStatus(job.status)
                 )}
-            </td>
-            <td className="px-4 py-2 text-sm text-gray-500">{formatDate(job.created_at)}</td>
-            <td
-                className="px-4 py-2 text-sm text-gray-500 whitespace-nowrap"
-                title={formatJobUpdatedAt(job.updated_at)}
-            >
-                {formatJobUpdatedAt(job.updated_at)}
             </td>
             <td className="px-4 py-2 text-sm text-gray-500">{formatJobOwner(job)}</td>
             <td className="px-4 py-2">
@@ -2798,16 +2791,6 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                     <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Short Listed</th>
                                 ) : null}
                                 <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Company / Job Title</th>
-                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Notes</th>
-                                <th className={cn('text-center', TABLE_HEAD_CELL_CLASS)}>JD</th>
-                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Job Refer Links</th>
-                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Location</th>
-                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Salary min</th>
-                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Salary max</th>
-                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Years exp.</th>
-                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Type</th>
-                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Status</th>
-                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Date Posted</th>
                                 <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>
                                     <TableSortHeader
                                         label="Updated"
@@ -2817,6 +2800,15 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                         align="left"
                                     />
                                 </th>
+                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Notes</th>
+                                <th className={cn('text-center', TABLE_HEAD_CELL_CLASS)}>JD</th>
+                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Job Refer Links</th>
+                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Location</th>
+                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Salary min</th>
+                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Salary max</th>
+                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Years exp.</th>
+                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Type</th>
+                                <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Status</th>
                                 <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Job Owner</th>
                                 <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Applicants</th>
                                 <th className={cn(TABLE_ACTIONS_HEAD_CLASS, TABLE_HEAD_CELL_CLASS, 'min-w-[148px] pr-4')}>
@@ -2886,6 +2878,12 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                                         </div>
                                                     </button>
                                                 </td>
+                                                <td
+                                                    className="px-4 py-3 text-sm text-gray-500 whitespace-nowrap"
+                                                    title={formatJobUpdatedAt(latestUpdatedJob.updated_at)}
+                                                >
+                                                    {formatJobUpdatedAt(latestUpdatedJob.updated_at)}
+                                                </td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">—</td>
                                                 <td className="px-4 py-3 text-center text-sm text-gray-400">—</td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">—</td>
@@ -2895,13 +2893,6 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                                 <td className="px-4 py-3 text-sm text-gray-400">—</td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">{formatJobType(firstJob.job_type)}</td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">{formatJobStatus(firstJob.status)}</td>
-                                                <td className="px-4 py-3 text-sm text-gray-500">{formatDate(firstJob.created_at)}</td>
-                                                <td
-                                                    className="px-4 py-3 text-sm text-gray-500 whitespace-nowrap"
-                                                    title={formatJobUpdatedAt(latestUpdatedJob.updated_at)}
-                                                >
-                                                    {formatJobUpdatedAt(latestUpdatedJob.updated_at)}
-                                                </td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">{formatJobOwner(firstJob)}</td>
                                                 <td className="px-4 py-3">
                                                     <Button
@@ -2973,6 +2964,12 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                                         </div>
                                                     </button>
                                                 </td>
+                                                <td
+                                                    className="px-4 py-3 text-sm text-gray-500 whitespace-nowrap"
+                                                    title={formatJobUpdatedAt(latestUpdatedJob.updated_at)}
+                                                >
+                                                    {formatJobUpdatedAt(latestUpdatedJob.updated_at)}
+                                                </td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">—</td>
                                                 <td className="px-4 py-3 text-center text-sm text-gray-400">—</td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">—</td>
@@ -2982,13 +2979,6 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                                 <td className="px-4 py-3 text-sm text-gray-400">—</td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">{formatJobType(firstJob.job_type)}</td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">{formatJobStatus(firstJob.status)}</td>
-                                                <td className="px-4 py-3 text-sm text-gray-500">{formatDate(firstJob.created_at)}</td>
-                                                <td
-                                                    className="px-4 py-3 text-sm text-gray-500 whitespace-nowrap"
-                                                    title={formatJobUpdatedAt(latestUpdatedJob.updated_at)}
-                                                >
-                                                    {formatJobUpdatedAt(latestUpdatedJob.updated_at)}
-                                                </td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">{formatJobOwner(firstJob)}</td>
                                                 <td className="px-4 py-3">
                                                     <Button
