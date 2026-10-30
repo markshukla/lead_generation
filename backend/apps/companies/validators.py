@@ -19,7 +19,8 @@ def validate_assignable_company_member(
     """
     Ensure ``assignee`` is an active member of the current company (or self when solo).
 
-    Staff/superusers may assign any active user. Mirrors job-owner validation rules.
+    Superusers may assign any active user. Django admin ``is_staff`` alone does
+    not bypass company membership checks for business data.
     """
     if assignee is None:
         return None
@@ -28,7 +29,7 @@ def validate_assignable_company_member(
             f"Authentication required to assign a {field_label.lower()}."
         )
     user = request.user
-    if user.is_superuser or user.is_staff:
+    if user.is_superuser:
         return assignee
     company_id = company_selectors.resolve_company_id_for_user(
         user=user,

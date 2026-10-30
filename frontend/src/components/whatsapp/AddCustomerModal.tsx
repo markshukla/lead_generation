@@ -5,7 +5,7 @@ import { Search, Loader2 } from 'lucide-react';
 type AddCustomerModalProps = {
     isOpen: boolean;
     onClose: () => void;
-    onSave: (contactData: any) => Promise<void>;
+    onSave: (contactData: Record<string, unknown>) => Promise<void>;
 };
 
 export function AddCustomerModal({ isOpen, onClose, onSave }: AddCustomerModalProps) {

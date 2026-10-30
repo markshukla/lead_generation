@@ -7,5 +7,5 @@ class RecipientType(models.TextChoices):
 
 
 class EventEntityType(models.TextChoices):
-    LEAD = "lead", "Lead"
+    LEAD = "lead", "Client"
     CANDIDATE = "candidate", "Candidate"

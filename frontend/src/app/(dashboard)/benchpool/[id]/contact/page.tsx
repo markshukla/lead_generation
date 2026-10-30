@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { Suspense, useEffect, useState } from 'react';
+import { useParams } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import { ContactBenchPoolPanel } from '@/modules/benchpool/components/ContactBenchPoolPanel';
 import {
@@ -9,10 +9,12 @@ import {
     type BenchPoolCandidate,
 } from '@/modules/benchpool/services/benchpoolService';
 import { getApiError } from '@/lib/apiUtils';
+import { DetailPageBackRow } from '@/components/navigation/DetailPageBackRow';
+import { useNavigateBack } from '@/hooks/useNavigateBack';
 
-export default function BenchPoolContactPage() {
+function BenchPoolContactPageInner() {
     const params = useParams();
-    const router = useRouter();
+    const { navigateBack } = useNavigateBack();
     const id = params?.id as string | undefined;
     const [candidate, setCandidate] = useState<BenchPoolCandidate | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -46,39 +48,55 @@ export default function BenchPoolContactPage() {
         };
     }, [id]);
 
+    const shellClass =
+        'mx-auto flex h-full min-h-0 w-full max-w-[1240px] flex-1 flex-col overflow-hidden px-4 pt-2 sm:px-6';
+
     if (loading) {
         return (
-            <div className="flex h-full min-h-[320px] flex-1 items-center justify-center gap-2 text-gray-500">
-                <Loader2 className="h-6 w-6 animate-spin text-purple-600" />
-                <span className="text-sm font-medium">Loading…</span>
+            <div className={shellClass}>
+                <DetailPageBackRow className="mb-2" />
+                <div className="flex h-full min-h-[320px] flex-1 items-center justify-center gap-2 text-gray-500">
+                    <Loader2 className="h-6 w-6 animate-spin text-purple-600" />
+                    <span className="text-sm font-medium">Loading…</span>
+                </div>
             </div>
         );
     }
 
     if (error || !candidate) {
         return (
-            <div className="flex h-full min-h-[320px] flex-1 flex-col items-center justify-center gap-3 px-4 text-center">
+            <div className={`${shellClass} items-center justify-center text-center`}>
+                <DetailPageBackRow className="mb-2 self-start" />
                 <p className="text-sm font-medium text-gray-700">{error || 'Candidate not found'}</p>
-                <button
-                    type="button"
-                    onClick={() => router.push('/benchpool')}
-                    className="rounded-lg bg-[#7C3AED] px-4 py-2 text-sm font-semibold text-white hover:bg-purple-700"
-                >
-                    Back to Bench Pool
-                </button>
             </div>
         );
     }
 
     return (
-        <div className="mx-auto flex h-full min-h-0 w-full max-w-[1240px] flex-1 flex-col overflow-hidden">
+        <div className={shellClass}>
+            <DetailPageBackRow className="mb-2" />
             <ContactBenchPoolPanel
                 fullPage
                 candidate={candidate}
                 initialTab="email"
-                onClose={() => router.push('/benchpool')}
-                onViewCandidate={() => router.push('/benchpool')}
+                onClose={navigateBack}
+                onViewCandidate={navigateBack}
             />
         </div>
+    );
+}
+
+export default function BenchPoolContactPage() {
+    return (
+        <Suspense
+            fallback={
+                <div className="flex h-full min-h-[320px] flex-1 items-center justify-center gap-2 text-gray-500">
+                    <Loader2 className="h-6 w-6 animate-spin text-purple-600" />
+                    <span className="text-sm font-medium">Loading…</span>
+                </div>
+            }
+        >
+            <BenchPoolContactPageInner />
+        </Suspense>
     );
 }

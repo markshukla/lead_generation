@@ -9,7 +9,7 @@ JOBS_TAG = ["Job Descriptions"]
 LINKEDIN_JOB_EXAMPLE = "https://linkedin.com/jobs/view/123"
 
 # ViewSet filter config
-SEARCH_FIELDS = ["client_job_designation", "industry_designation", "job_location", "lead__company_name"]
+SEARCH_FIELDS = ["client_job_designation", "industry_designation", "job_location", "client__company_name"]
 ORDERING_FIELDS = ["created_at", "updated_at", "salary_min", "salary_max", "experience_min"]
 
 JOB_TYPE_ENUM = [value for value, _label in enums.JobTypeChoice.choices]
@@ -32,12 +32,12 @@ JobDescriptionViewSet_GET = {
 # Create Job Description (POST) - multipart/form-data
 JobDescriptionViewSet_POST = {
     "description": (
-        "Create a job description for a lead. "
-        "`lead` is required. `jd_description` supports file upload."
+        "Create a job description for a client. "
+        "`lead` is the client ID (required). `jd_description` supports file upload."
     ),
     "request": openapi_multipart_request(
         properties={
-                "lead": {"type": "integer", "description": "Lead ID (required)."},
+                "lead": {"type": "integer", "description": "Client ID (required)."},
                 "client_job_id": {
                     "type": "integer",
                     "nullable": True,

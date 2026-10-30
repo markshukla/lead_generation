@@ -12,6 +12,16 @@ import {
   type WhatsAppTemplate,
   type WhatsAppTemplateButton
 } from "@/hooks/useWhatsAppTemplates";
+import { getErrorMessage } from "@/modules/whatsapp/types";
+
+type EditableHeaderType = "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT" | "LOCATION";
+
+function toEditableHeaderType(value: WhatsAppTemplate["header_type"]): EditableHeaderType {
+  if (value === "TEXT" || value === "IMAGE" || value === "VIDEO" || value === "DOCUMENT" || value === "LOCATION") {
+    return value;
+  }
+  return "TEXT";
+}
 
 // Supported Meta Languages mapping
 const LANGUAGES = [
@@ -105,8 +115,8 @@ export function TemplatesManager() {
       const res = await syncMutation.mutateAsync();
       toast.success(`Successfully synced ${res.syncedCount} templates from Meta!`);
       refetch();
-    } catch (err: any) {
-      toast.error(err.message || "Failed to sync templates from Meta.");
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err) || "Failed to sync templates from Meta.");
     }
   };
 
@@ -175,7 +185,7 @@ export function TemplatesManager() {
 
     if (tpl.header_type !== "NONE") {
       setHasHeader(true);
-      setHeaderType(tpl.header_type as any);
+      setHeaderType(toEditableHeaderType(tpl.header_type));
       setHeaderContent(tpl.header_content || "");
       setHeaderFile(null);
     } else {
@@ -191,8 +201,9 @@ export function TemplatesManager() {
 
     // Button states
     if (tpl.buttons && tpl.buttons.length > 0) {
-      setButtons(tpl.buttons.map((b: any) => {
-        let fullPhone = b.phoneNumber || b.phone_number || "";
+      setButtons(tpl.buttons.map((b) => {
+        const raw = b as WhatsAppTemplateButton & { phone_number?: string; url?: string };
+        const fullPhone = raw.phoneNumber || raw.phone_number || "";
         let cCode = "+1";
         let pNum = fullPhone;
         if (fullPhone.startsWith("+91")) { cCode = "+91"; pNum = fullPhone.slice(3); }
@@ -207,13 +218,15 @@ export function TemplatesManager() {
           }
         }
         return {
-          type: b.type === 'PHONE' ? 'PHONE_NUMBER' : b.type,
-          text: b.text || "",
-          urlType: b.urlType || "STATIC",
-          urlValue: b.urlValue || b.url || "",
+          type: (raw.type === 'PHONE' ? 'PHONE_NUMBER' : raw.type) as TemplateButton["type"],
+          text: raw.text || "",
+          urlType: (raw.urlType || "STATIC") as TemplateButton["urlType"],
+          urlValue: raw.urlValue || raw.url || "",
           phoneNumber: pNum,
           countryCode: cCode,
-          offerCode: b.offerCode || b.offer_code || ""
+          offerCode: (raw as { offerCode?: string; offer_code?: string }).offerCode
+            || (raw as { offer_code?: string }).offer_code
+            || ""
         };
       }));
     } else {
@@ -354,7 +367,9 @@ export function TemplatesManager() {
     hasHeader,
     headerType,
     headerContent,
+    headerFile,
     bodyText,
+    bodyVariables,
     footerText,
     buttons
   ]);
@@ -374,7 +389,7 @@ export function TemplatesManager() {
       urlValue: b.urlValue?.trim(),
       phoneNumber: (b.type === "PHONE_NUMBER" || b.type === "VOICE_CALL") ? `${b.countryCode || "+1"}${b.phoneNumber || ""}`.trim() : b.phoneNumber?.trim(),
       offerCode: b.offerCode?.trim()
-    } as any));
+    }));
 
     const payload = {
       name: formName.trim(),
@@ -389,7 +404,7 @@ export function TemplatesManager() {
       body_variables: bodyVariables.length > 0 ? bodyVariables.map(v => v.trim()) : undefined
     };
 
-    let submitData: any = payload;
+    let submitData: FormData | typeof payload = payload;
     if (headerFile) {
       const formData = new FormData();
       formData.append("file", headerFile);
@@ -407,22 +422,25 @@ export function TemplatesManager() {
       }
       setIsFormOpen(false);
       refetch();
-    } catch (err: any) {
-      let apiMsg = err.message || "Failed to save template.";
-      if (err.response?.data) {
-        const d = err.response.data;
-        if (d.error && d.error.message) {
-          apiMsg = d.error.message;
-          if (d.error.fields) {
-            apiMsg += "\\n" + Object.entries(d.error.fields).map(([k, v]) => `${k}: ${v}`).join("\\n");
+    } catch (err: unknown) {
+      let apiMsg = getErrorMessage(err) || "Failed to save template.";
+      if (typeof err === "object" && err !== null && "response" in err) {
+        const d = (err as { response?: { data?: unknown } }).response?.data;
+        if (d && typeof d === "object" && "error" in d) {
+          const envelope = d as { error?: { message?: string; fields?: Record<string, unknown> } };
+          if (envelope.error?.message) {
+            apiMsg = envelope.error.message;
+            if (envelope.error.fields) {
+              apiMsg += "\\n" + Object.entries(envelope.error.fields).map(([k, v]) => `${k}: ${v}`).join("\\n");
+            }
           }
         } else if (Array.isArray(d)) {
           apiMsg = d.join("\\n");
-        } else if (d.detail) {
-          apiMsg = d.detail;
+        } else if (d && typeof d === "object" && "detail" in d && typeof (d as { detail: unknown }).detail === "string") {
+          apiMsg = (d as { detail: string }).detail;
         } else if (typeof d === 'string') {
           apiMsg = d;
-        } else {
+        } else if (d !== undefined) {
           apiMsg = JSON.stringify(d);
         }
       }
@@ -438,8 +456,8 @@ export function TemplatesManager() {
       toast.success("WhatsApp template deleted successfully!");
       setDeletingId(null);
       refetch();
-    } catch (err: any) {
-      toast.error(err.message || "Failed to delete template.");
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err) || "Failed to delete template.");
     }
   };
 
@@ -596,7 +614,7 @@ export function TemplatesManager() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium">
-                {data.templates.map((tpl: any) => (
+                {data.templates.map((tpl: WhatsAppTemplate) => (
                   <tr key={tpl.id} className="hover:bg-slate-50/50 transition-colors">
                     <td className="p-3 font-semibold text-emerald-800 truncate max-w-[180px]">{tpl.name}</td>
                     <td className="p-3">
@@ -613,7 +631,7 @@ export function TemplatesManager() {
                         {tpl.status}
                       </span>
                     </td>
-                    <td className="p-3 text-slate-500">{tpl.createdBy || "Agent"}</td>
+                    <td className="p-3 text-slate-500">Agent</td>
                     <td className="p-3 text-slate-400">
                       {new Date(tpl.created_at).toLocaleDateString()}
                     </td>
@@ -637,7 +655,7 @@ export function TemplatesManager() {
                           <Edit className="h-3.5 w-3.5" />
                         </button>
                         <button
-                          onClick={() => setDeletingId(tpl.id)}
+                          onClick={() => setDeletingId(String(tpl.id))}
                           className="p-1 hover:bg-slate-100 text-rose-600 rounded cursor-pointer"
                           title="Delete Template"
                         >
@@ -792,7 +810,7 @@ export function TemplatesManager() {
                       <label className="text-xs font-bold text-slate-600">Category *</label>
                       <select
                         value={formCategory}
-                        onChange={(e) => setFormCategory(e.target.value as any)}
+                        onChange={(e) => setFormCategory(e.target.value as typeof formCategory)}
                         disabled={editingTemplate?.status === "Approved"}
                         className="w-full text-xs rounded border border-slate-300 px-3 py-2 outline-hidden text-slate-900 bg-white text-slate-700 cursor-pointer disabled:bg-slate-100 disabled:text-slate-400"
                       >
@@ -839,7 +857,7 @@ export function TemplatesManager() {
                         <label className="text-xs font-bold text-slate-600">Header Type</label>
                         <select
                           value={headerType}
-                          onChange={(e) => { setHeaderType(e.target.value as any); setHeaderContent(""); }}
+                          onChange={(e) => { setHeaderType(e.target.value as EditableHeaderType); setHeaderContent(""); }}
                           className="w-full mt-1 text-xs rounded border border-slate-300 px-2 py-1.5 outline-hidden text-slate-900 bg-white text-slate-700 cursor-pointer"
                         >
                           <option value="TEXT">Text</option>
@@ -970,7 +988,7 @@ export function TemplatesManager() {
                       <div className="space-y-1">
                         <h5 className="text-xs font-bold text-slate-800">Variable samples</h5>
                         <p className="text-[10px] text-slate-500 leading-relaxed">
-                          Add a sample for each variable so Meta can review your template. Samples are only used for review — they won't be sent to your customers. Remember not to include any customer information to protect your customer's privacy.
+                          Add a sample for each variable so Meta can review your template. Samples are only used for review — they won&apos;t be sent to your customers. Remember not to include any customer information to protect your customer&apos;s privacy.
                         </p>
                       </div>
                       <div className="space-y-2">
@@ -1030,7 +1048,7 @@ export function TemplatesManager() {
                           else if (val === "PHONE_NUMBER") defaultText = "Call phone number";
                           else if (val === "COPY_CODE") defaultText = "Copy offer code";
                           else if (val === "SHARE_CONTACT") defaultText = "Share contact info";
-                          setButtons([...buttons, { type: val as any, text: defaultText }]);
+                          setButtons([...buttons, { type: val as TemplateButton["type"], text: defaultText }]);
                           e.target.value = "ADD"; // Reset select
                         }
                       }}
@@ -1380,9 +1398,11 @@ export function TemplatesManager() {
                     <p className="text-[9px] text-slate-400 mt-1 border-t border-slate-50 pt-1">{viewingTemplate.footer}</p>
                   )}
                   {(() => {
-                    let btnList: any[] = [];
+                    let btnList: WhatsAppTemplateButton[] = [];
                     try {
-                      btnList = typeof viewingTemplate.buttons === 'string' ? JSON.parse(viewingTemplate.buttons) : (viewingTemplate.buttons || []);
+                      btnList = typeof viewingTemplate.buttons === 'string'
+                        ? (JSON.parse(viewingTemplate.buttons) as WhatsAppTemplateButton[])
+                        : (viewingTemplate.buttons || []);
                     } catch(e) {}
                     if (btnList.length > 0) {
                       return (

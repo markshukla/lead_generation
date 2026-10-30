@@ -13,7 +13,6 @@ import re
 from decimal import Decimal
 from typing import Any
 
-from django.db import transaction
 from apps.candidates.models import Candidate
 from core.ai.gemini_client import GeminiCallError, configure_gemini_api, generate_json_content
 
@@ -1007,20 +1006,15 @@ def dispatch_refresh_candidate_short_summary(
     *,
     trigger: str = "candidate_update",
 ) -> None:
-    """Regenerate short summary after the current transaction commits (sync for reliability)."""
+    """Queue short-summary regeneration after a successful commit."""
+    from apps.candidates.task_dispatch import dispatch_task_after_commit
+    from apps.candidates.tasks import refresh_candidate_short_summary_task
 
-    def _dispatch() -> None:
-        candidate = Candidate.objects.filter(pk=candidate_id, is_active=True).first()
-        if not candidate:
-            return
-        try:
-            refresh_candidate_short_summary(candidate)
-        except Exception as exc:
-            logger.exception(
-                "candidate_short_summary_refresh_failed candidate_id=%s trigger=%s error=%s",
-                candidate_id,
-                trigger,
-                exc,
-            )
-
-    transaction.on_commit(_dispatch)
+    dispatch_task_after_commit(
+        refresh_candidate_short_summary_task,
+        args=(candidate_id,),
+        kwargs={"trigger": trigger},
+        logger=logger,
+        failure_event="failed_to_dispatch_candidate_short_summary",
+        context={"candidate_id": candidate_id, "trigger": trigger},
+    )

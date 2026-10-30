@@ -12,7 +12,7 @@ from apps.notes.models import Note
 
 
 def _validate_exactly_one_note_target(attrs: dict) -> dict:
-    lead = attrs.get("lead")
+    lead = attrs.get("client")
     candidate = attrs.get("candidate")
     job_description = attrs.get("job_description")
     targets = [bool(lead), bool(candidate), bool(job_description)]
@@ -27,15 +27,21 @@ def _validate_exactly_one_note_target(attrs: dict) -> dict:
     return attrs
 
 
-def _validate_note_target_access(attrs: dict, *, user) -> dict:
-    lead = attrs.get("lead")
-    if lead is not None and not lead_selectors.get_lead_queryset(user=user).filter(pk=lead.pk).exists():
-        raise serializers.ValidationError({"lead": ["You do not have access to this lead."]})
+def _validate_note_target_access(attrs: dict, *, user, company_id: str | None = None) -> dict:
+    lead = attrs.get("client")
+    if lead is not None and not lead_selectors.get_lead_queryset(
+        user=user,
+        company_id=company_id,
+    ).filter(pk=lead.pk).exists():
+        raise serializers.ValidationError({"lead": ["You do not have access to this client."]})
 
     candidate = attrs.get("candidate")
     if (
         candidate is not None
-        and not candidate_selectors.get_candidate_visibility_queryset(user=user)
+        and not candidate_selectors.get_candidate_visibility_queryset(
+            user=user,
+            company_id=company_id,
+        )
         .filter(pk=candidate.pk)
         .exists()
     ):
@@ -44,7 +50,10 @@ def _validate_note_target_access(attrs: dict, *, user) -> dict:
     job_description = attrs.get("job_description")
     if (
         job_description is not None
-        and not job_selectors.get_job_queryset_for_user(user=user)
+        and not job_selectors.get_job_queryset_for_user(
+            user=user,
+            company_id=company_id,
+        )
         .filter(pk=job_description.pk)
         .exists()
     ):
@@ -63,7 +72,7 @@ class NoteListSerializer(serializers.ModelSerializer):
         fields = (
             "id",
             "user",
-            "lead",
+            "client",
             "candidate",
             "job_description",
             "note",
@@ -83,7 +92,7 @@ class NoteCreateSerializer(serializers.ModelSerializer):
         fields = (
             "id",
             "user",
-            "lead",
+            "client",
             "candidate",
             "job_description",
             "note",
@@ -96,9 +105,10 @@ class NoteCreateSerializer(serializers.ModelSerializer):
         attrs = _validate_exactly_one_note_target(attrs)
         request = self.context.get("request")
         user = getattr(request, "user", None) if request else None
+        company_id = request.headers.get("X-Company-Id") if request else None
         if user is None or not user.is_authenticated:
             raise serializers.ValidationError("Authentication required.")
-        return _validate_note_target_access(attrs, user=user)
+        return _validate_note_target_access(attrs, user=user, company_id=company_id)
 
 
 class NoteUpdateSerializer(serializers.ModelSerializer):

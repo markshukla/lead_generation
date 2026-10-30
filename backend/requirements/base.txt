@@ -41,6 +41,7 @@ django-filter==24.3                # Filtering support in APIs
 # CORS & Middleware
 # =========================================================
 django-cors-headers==4.4.0         # Handle cross-origin requests
+whitenoise==6.9.0                  # Serve collected static files when nginx/static aliasing is unavailable
 
 
 # =========================================================

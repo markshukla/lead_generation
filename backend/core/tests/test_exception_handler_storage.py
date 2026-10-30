@@ -1,9 +1,11 @@
 """Tests for StorageConfigurationError handling in the DRF exception handler."""
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.test import SimpleTestCase
 from rest_framework import status
 
 from core.exception_handler import custom_exception_handler
+from core.phone_validation import INVALID_PHONE_MESSAGE
 from core.storage_errors import StorageConfigurationError, STORAGE_CONFIGURATION_DEFAULT_MESSAGE
 
 
@@ -29,3 +31,15 @@ class StorageConfigurationExceptionHandlerTests(SimpleTestCase):
         response = custom_exception_handler(exc, context={})
         assert response is not None
         self.assertEqual(response.data["error"]["message"], "Custom storage failure.")
+
+
+class DjangoValidationExceptionHandlerTests(SimpleTestCase):
+    def test_model_phone_validation_becomes_400_envelope(self):
+        exc = DjangoValidationError({"phone": [INVALID_PHONE_MESSAGE]})
+        response = custom_exception_handler(exc, context={})
+        self.assertIsNotNone(response)
+        assert response is not None
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data["error"]["code"], "VALIDATION_ERROR")
+        self.assertEqual(response.data["error"]["fields"]["phone"], INVALID_PHONE_MESSAGE)
+        self.assertIn("phone", response.data["error"]["message"])

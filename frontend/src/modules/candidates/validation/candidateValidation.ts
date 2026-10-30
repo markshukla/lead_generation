@@ -1,16 +1,16 @@
-import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import type { CreateCandidatePayload } from '@/modules/candidates/services/candidateService';
 import { validateExpectedJoiningDate } from '@/shared/validation/expectedJoiningDate';
+import { isValidPhoneIfPresent, PHONE_VALIDATION_MESSAGE } from '@/shared/validation/phone';
 import sharedLimits from './candidate_validation_constants.json';
 
-/** Align with backend ``PHONENUMBER_DEFAULT_REGION`` (India). */
-export const DEFAULT_PHONE_REGION = 'IN' as const;
-
-export const PHONE_VALIDATION_MESSAGE =
-  'Enter a valid phone number (default country: India), ';
-
-/** Shown in phone inputs — clearly an example, not a real number. */
-export const PHONE_EXAMPLE_PLACEHOLDER = 'e.g. +91 1234 567890';
+export {
+  DEFAULT_PHONE_REGION,
+  PHONE_EXAMPLE_PLACEHOLDER,
+  PHONE_VALIDATION_MESSAGE,
+  blockInvalidPhoneSave,
+  isValidPhoneIfPresent,
+  normalizePhoneOptional,
+} from '@/shared/validation/phone';
 
 /** Same keys as `backend/apps/candidates/data/candidate_validation_constants.json` — keep files in sync. */
 export const C = {
@@ -217,13 +217,6 @@ export function validateSecondaryEmailCandidate(
     return SECONDARY_EMAIL_ALREADY_LISTED_MESSAGE;
   }
   return undefined;
-}
-
-export function isValidPhoneIfPresent(value: string): boolean {
-  const t = value.trim();
-  if (!t) return true;
-  const parsed = parsePhoneNumberFromString(t, DEFAULT_PHONE_REGION);
-  return parsed?.isValid() ?? false;
 }
 
 export function isValidOptionalHttpUrl(value: string): boolean {

@@ -1,11 +1,13 @@
-"""Unit tests for `candidate_validation` (no DB)."""
+"""Unit tests for `candidate_validation` (no DB) and phone write serializer."""
 
 from datetime import timedelta
 from decimal import Decimal
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
 from apps.candidates import candidate_validation as cv
+from apps.candidates.serializers.candidate_serializers import CandidateCreateUpdateSerializer
+from core.phone_validation import INVALID_PHONE_MESSAGE
 
 
 class CandidateValidationTests(SimpleTestCase):
@@ -98,3 +100,29 @@ class CandidateValidationTests(SimpleTestCase):
         yesterday = today - timedelta(days=1)
         with self.assertRaisesMessage(ValueError, cv.EXPECTED_JOINING_PAST_MESSAGE):
             cv.validate_expected_joining_optional(yesterday)
+
+
+class CandidatePhoneWriteSerializerTests(TestCase):
+    def _serializer(self, phone: str, email: str) -> CandidateCreateUpdateSerializer:
+        return CandidateCreateUpdateSerializer(
+            data={"full_name": "Phone User", "primary_email": email, "phone": phone}
+        )
+
+    def test_accepts_example_india_and_national_formats(self):
+        cases = (
+            ("+911234567890", "+911234567890", "phone.example@example.com"),
+            ("9876543210", "+919876543210", "phone.national@example.com"),
+            ("+1-202-555-0100", "+12025550100", "phone.us@example.com"),
+        )
+        for raw, expected, email in cases:
+            with self.subTest(phone=raw):
+                serializer = self._serializer(raw, email)
+                self.assertTrue(serializer.is_valid(), serializer.errors)
+                self.assertEqual(serializer.validated_data["phone"], expected)
+
+    def test_rejects_incomplete_and_garbage_values(self):
+        for raw in ("+91", "123", "abc123"):
+            with self.subTest(phone=raw):
+                serializer = self._serializer(raw, f"bad.{raw}@example.com")
+                self.assertFalse(serializer.is_valid())
+                self.assertEqual(str(serializer.errors["phone"][0]), INVALID_PHONE_MESSAGE)

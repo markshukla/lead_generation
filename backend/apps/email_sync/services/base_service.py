@@ -107,7 +107,7 @@ class BaseEmailService:
             "cc",
             "bcc",
             "sender",
-            "lead",
+            "client",
             "candidate",
             "thread",
             "direction",

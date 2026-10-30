@@ -102,7 +102,7 @@ class BulkEmailCoordinatorServiceTests(TestCase):
             company_name="Acme",
         )
         job = JobDescription.objects.create(
-            lead=lead,
+            client=lead,
             owner=self.user,
             industry_designation="Engineer",
         )
@@ -114,7 +114,7 @@ class BulkEmailCoordinatorServiceTests(TestCase):
         CandidateJobCorelation.objects.create(
             candidate=candidate,
             job_description=job,
-            lead=lead,
+            client=lead,
             candidate_coordinator=self.other,
         )
         coordinator = resolve_per_candidate_coordinator(
@@ -133,7 +133,7 @@ class BulkEmailCoordinatorServiceTests(TestCase):
             company_name="Acme",
         )
         job = JobDescription.objects.create(
-            lead=lead,
+            client=lead,
             owner=self.user,
             industry_designation="Engineer",
         )
@@ -145,7 +145,7 @@ class BulkEmailCoordinatorServiceTests(TestCase):
         CandidateJobCorelation.objects.create(
             candidate=candidate,
             job_description=job,
-            lead=lead,
+            client=lead,
             candidate_coordinator=self.other,
         )
         coordinator = resolve_per_candidate_coordinator(
@@ -358,14 +358,14 @@ class BulkEmailCoordinatorApiTests(TestCase):
             company_name="Acme",
         )
         job = JobDescription.objects.create(
-            lead=lead,
+            client=lead,
             owner=self.user,
             industry_designation="Engineer",
         )
         CandidateJobCorelation.objects.create(
             candidate=self.candidate,
             job_description=job,
-            lead=lead,
+            client=lead,
             candidate_coordinator=self.other,
         )
         response = self.client.post(

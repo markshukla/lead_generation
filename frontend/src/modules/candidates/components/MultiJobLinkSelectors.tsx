@@ -57,6 +57,7 @@ type Props = {
     leads?: JobLinkLeadOption[];
     coordinatorOptions?: JobOwner[];
     coordinatorsLoading?: boolean;
+    coordinatorsError?: string | null;
     jobsLoading?: boolean;
     jobsError?: string | null;
     disabled?: boolean;
@@ -70,6 +71,7 @@ export function MultiJobLinkSelectors({
     leads,
     coordinatorOptions = [],
     coordinatorsLoading = false,
+    coordinatorsError = null,
     jobsLoading = false,
     jobsError = null,
     disabled = false,
@@ -285,6 +287,7 @@ export function MultiJobLinkSelectors({
                 Add job link
             </button>
             {jobsError ? <p className="text-xs text-red-600">{jobsError}</p> : null}
+            {coordinatorsError ? <p className="text-xs text-red-600">{coordinatorsError}</p> : null}
             {error ? <p className="text-xs text-red-600">{error}</p> : null}
         </div>
     );

@@ -1,9 +1,11 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, Briefcase, MapPin, Calendar, User, Building2, FileText, Trash2 } from 'lucide-react';
+import { Briefcase, MapPin, Calendar, User, Building2, FileText, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { BackButton } from '@/components/navigation/BackButton';
+import { useNavigateBack } from '@/hooks/useNavigateBack';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { DocumentOpenButton } from '@/modules/candidates/components/DocumentOpenButton';
 import { jobsService, Job } from '@/modules/jobs/services/jobsService';
@@ -49,9 +51,10 @@ const formatExperience = (min?: number, max?: number) => {
     return '—';
 };
 
-export default function JobDetailPage() {
+function JobDetailPageInner() {
     const params = useParams();
     const router = useRouter();
+    const { navigateBack } = useNavigateBack();
     const id = params?.id as string | undefined;
     const [job, setJob] = useState<Job | null>(null);
     const [isLoading, setIsLoading] = useState(true);
@@ -94,7 +97,7 @@ export default function JobDetailPage() {
             await jobsService.deleteJob(job.id);
             setDeleteConfirmOpen(false);
             toast.success('Job deleted.');
-            router.push('/jobs');
+            navigateBack();
         } catch (err) {
             toast.error(getApiError(err) || 'Failed to delete job.');
         } finally {
@@ -105,17 +108,7 @@ export default function JobDetailPage() {
 
     return (
         <div className="space-y-6">
-            <div className="flex items-center gap-4">
-                <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => router.push('/jobs')}
-                    className="gap-2"
-                >
-                    <ArrowLeft className="h-4 w-4" />
-                    Back to Jobs
-                </Button>
-            </div>
+            <BackButton />
 
             {error && (
                 <div className="p-3 rounded-lg border border-red-100 bg-red-50 text-sm text-red-700">
@@ -272,5 +265,19 @@ export default function JobDetailPage() {
                 />
             ) : null}
         </div>
+    );
+}
+
+export default function JobDetailPage() {
+    return (
+        <Suspense
+            fallback={
+                <div className="bg-white rounded-xl border border-gray-100 p-12 text-center text-gray-500">
+                    Loading job...
+                </div>
+            }
+        >
+            <JobDetailPageInner />
+        </Suspense>
     );
 }

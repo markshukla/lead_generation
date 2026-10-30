@@ -11,7 +11,7 @@ def get_calendar_event_queryset(*, user):
     """Return events created by the given user."""
     return (
         CalendarEvent.objects.filter(created_by=user)
-        .select_related("created_by", "lead", "candidate")
+        .select_related("created_by", "client", "candidate")
         .prefetch_related("recipients", "attachments")
     )
 
@@ -19,7 +19,7 @@ def get_calendar_event_queryset(*, user):
 def get_calendar_event_by_id(*, event_id):
     """Return a calendar event with related objects loaded."""
     return (
-        CalendarEvent.objects.select_related("created_by", "lead", "candidate")
+        CalendarEvent.objects.select_related("created_by", "client", "candidate")
         .prefetch_related("recipients", "attachments")
         .filter(id=event_id)
         .first()

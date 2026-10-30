@@ -1,8 +1,9 @@
 import React from 'react';
 import { fieldClass, labelClass, panelClass, panelHeaderClass } from '@/modules/bulk-email/components/shared';
+import type { WhatsAppTemplateButton, WhatsAppTemplateRecord } from '@/modules/whatsapp/types';
 
 type Props = {
-    templates: any[];
+    templates: WhatsAppTemplateRecord[];
     selectedTemplateName: string;
     onTemplateChange: (templateName: string) => void;
     isLoadingTemplates: boolean;
@@ -22,13 +23,15 @@ export function WhatsAppComposePanel({
     variables,
     onVariableChange,
 }: Props) {
-    const selectedTemplateObj = templates.find((t: any) => t.name === selectedTemplateName);
+    const selectedTemplateObj = templates.find((t) => t.name === selectedTemplateName);
 
-    const needsMedia = selectedTemplateObj ? ['IMAGE', 'DOCUMENT', 'VIDEO'].includes(selectedTemplateObj.header_type) : false;
+    const needsMedia = selectedTemplateObj
+        ? ['IMAGE', 'DOCUMENT', 'VIDEO'].includes(String(selectedTemplateObj.header_type ?? ''))
+        : false;
     
     // Extract variables {{1}}, {{2}} from body
     const bodyVarsMatch = selectedTemplateObj?.body ? Array.from(new Set(selectedTemplateObj.body.match(/\{\{(\d+)\}\}/g) || [])) : [];
-    const bodyVars = bodyVarsMatch.map((v: any) => v.replace(/[{}]/g, ''));
+    const bodyVars = bodyVarsMatch.map((v) => String(v).replace(/[{}]/g, ''));
 
     return (
         <section className={panelClass}>
@@ -47,7 +50,7 @@ export function WhatsAppComposePanel({
                             disabled={isLoadingTemplates}
                         >
                             <option value="">-- Choose a template --</option>
-                            {templates.map((t: any) => (
+                            {templates.map((t) => (
                                 <option key={t.id} value={t.name}>
                                     {t.name} ({t.language})
                                 </option>
@@ -119,7 +122,7 @@ export function WhatsAppComposePanel({
                             <div>
                                 <h4 className="text-sm font-semibold text-gray-700">Buttons</h4>
                                 <div className="mt-1 flex flex-wrap gap-2">
-                                    {selectedTemplateObj.buttons.map((btn: any, idx: number) => (
+                                    {selectedTemplateObj.buttons.map((btn: WhatsAppTemplateButton, idx: number) => (
                                         <div key={idx} className="text-xs font-medium bg-green-50 text-green-700 px-3 py-1.5 rounded-full border border-green-200">
                                             {btn.text}
                                         </div>

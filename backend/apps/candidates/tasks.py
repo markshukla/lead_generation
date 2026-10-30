@@ -10,7 +10,7 @@ from celery import shared_task
 logger = logging.getLogger(__name__)
 
 
-@shared_task(bind=True, max_retries=3, default_retry_delay=5)
+@shared_task(bind=True, max_retries=3, default_retry_delay=5, ignore_result=True)
 def compute_job_link_ats_score_task(self, link_id: int, trigger: str = "async_job_link"):
     """
     Compute and persist ATS score for a specific CandidateJobCorelation row.
@@ -55,7 +55,7 @@ def compute_job_link_ats_score_task(self, link_id: int, trigger: str = "async_jo
         raise self.retry(exc=exc)
 
 
-@shared_task(bind=True, max_retries=3, default_retry_delay=5)
+@shared_task(bind=True, max_retries=3, default_retry_delay=5, ignore_result=True)
 def compute_candidate_all_job_scores_task(self, candidate_id: int, trigger: str = "async_candidate_update"):
     """
     Refresh ATS scores for all active job links of a candidate.
@@ -80,7 +80,7 @@ def compute_candidate_all_job_scores_task(self, candidate_id: int, trigger: str 
         raise self.retry(exc=exc)
 
 
-@shared_task(bind=True, max_retries=3, default_retry_delay=5)
+@shared_task(bind=True, max_retries=3, default_retry_delay=5, ignore_result=True)
 def compute_job_all_candidate_scores_task(self, job_id: int, trigger: str = "async_job_update"):
     """
     Refresh ATS scores for all active candidates linked to a job.
@@ -105,7 +105,7 @@ def compute_job_all_candidate_scores_task(self, job_id: int, trigger: str = "asy
         raise self.retry(exc=exc)
 
 
-@shared_task(bind=True, max_retries=3, default_retry_delay=5)
+@shared_task(bind=True, max_retries=3, default_retry_delay=5, ignore_result=True)
 def refresh_candidate_short_summary_task(self, candidate_id: int, trigger: str = "async_candidate_update"):
     """Regenerate persisted short_summary for one candidate."""
     from apps.candidates.models import Candidate

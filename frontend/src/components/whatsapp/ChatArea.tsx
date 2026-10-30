@@ -8,6 +8,14 @@ import { API_ROUTES } from '@/services/apiRoutes';
 import { resolveMediaUrl } from '@/services/apiBaseUrl';
 import { useWhatsAppUnreadCount } from '@/hooks/useWhatsAppUnreadCount';
 import { WhatsAppEmptyWorkspace, WhatsAppTemplatePicker } from '@/components/whatsapp/WhatsAppTemplatePicker';
+import {
+    captureTemplateVariableNames,
+    getErrorMessage,
+    type WhatsAppContact,
+    type WhatsAppMessage,
+    type WhatsAppTemplateComponent,
+    type WhatsAppTemplateRecord,
+} from '@/modules/whatsapp/types';
 
 const renderWhatsAppText = (text: string | undefined | null) => {
     if (!text) return null;
@@ -74,18 +82,32 @@ const renderWhatsAppText = (text: string | undefined | null) => {
     );
 };
 
-export function ChatArea({ contact, hideHeader, onContactUpdate }: { contact: any | null; hideHeader?: boolean; onContactUpdate?: (data?: any) => void }) {
-    const handleWebSocketMessage = useCallback((msgData: any) => {
-        onContactUpdate?.(msgData);
-    }, [onContactUpdate]);
+export function ChatArea({
+    contact,
+    hideHeader,
+    onContactUpdate,
+}: {
+    contact: WhatsAppContact | null;
+    hideHeader?: boolean;
+    onContactUpdate?: (data?: WhatsAppMessage) => void;
+}) {
+    const handleWebSocketMessage = useCallback(
+        (msgData: WhatsAppMessage) => {
+            onContactUpdate?.(msgData);
+        },
+        [onContactUpdate],
+    );
 
-    const { messages, sendMessage, setMessages, loadMoreMessages, hasMore, isLoadingMore } = useWebSocket(contact?.id || null, handleWebSocketMessage);
+    const { messages, setMessages, loadMoreMessages, hasMore, isLoadingMore } = useWebSocket(
+        contact?.id?.toString() || null,
+        handleWebSocketMessage,
+    );
     const { mutate: mutateUnreadCount } = useWhatsAppUnreadCount();
     const [inputText, setInputText] = useState('');
-    const [selectedTemplate, setSelectedTemplate] = useState<any>(null);
+    const [selectedTemplate, setSelectedTemplate] = useState<WhatsAppTemplateRecord | null>(null);
     const [variables, setVariables] = useState<Record<string, string>>({});
     const [openMenuMessageId, setOpenMenuMessageId] = useState<number | string | null>(null);
-    const [replyingToMessage, setReplyingToMessage] = useState<any | null>(null);
+    const [replyingToMessage, setReplyingToMessage] = useState<WhatsAppMessage | null>(null);
     
     // Resolve placeholders in custom variable text
     const resolvePlaceholders = (text: string) => {
@@ -179,8 +201,8 @@ export function ChatArea({ contact, hideHeader, onContactUpdate }: { contact: an
             const initialVars: Record<string, string> = {};
             
             if (selectedTemplate.header_type === 'TEXT' && selectedTemplate.header_content) {
-                const headerMatches = Array.from(selectedTemplate.header_content.matchAll(/\{\{([^}]+)\}\}/g)).map((m: any) => m[1].trim());
-                Array.from(new Set(headerMatches)).forEach((v: any, index) => {
+                const headerMatches = captureTemplateVariableNames(selectedTemplate.header_content);
+                Array.from(new Set(headerMatches)).forEach((v, index) => {
                     if (index === 0 && contact?.name) {
                         initialVars[`header_${v}`] = contact.name.split(' ')[0];
                     } else {
@@ -189,8 +211,10 @@ export function ChatArea({ contact, hideHeader, onContactUpdate }: { contact: an
                 });
             }
 
-            const bodyMatches = Array.from(selectedTemplate.body.matchAll(/\{\{([^}]+)\}\}/g)).map((m: any) => m[1].trim());
-            Array.from(new Set(bodyMatches)).forEach((v: any, index) => {
+            const bodyMatches = selectedTemplate.body
+                ? captureTemplateVariableNames(selectedTemplate.body)
+                : [];
+            Array.from(new Set(bodyMatches)).forEach((v, index) => {
                 if (index === 0 && contact?.name) {
                     initialVars[`body_${v}`] = contact.name;
                 } else {
@@ -209,9 +233,10 @@ export function ChatArea({ contact, hideHeader, onContactUpdate }: { contact: an
         if (!selectedTemplate || !contact?.id) return;
         
         // Validation for missing header file
-        const needsMedia = ['IMAGE', 'DOCUMENT', 'VIDEO'].includes(selectedTemplate.header_type);
+        const headerType = String(selectedTemplate.header_type ?? '');
+        const needsMedia = ['IMAGE', 'DOCUMENT', 'VIDEO'].includes(headerType);
         if (needsMedia && !templateHeaderFile) {
-            toast.error(`Please select a ${selectedTemplate.header_type.toLowerCase()} file for the template header.`);
+            toast.error(`Please select a ${headerType.toLowerCase()} file for the template header.`);
             return;
         }
 
@@ -221,7 +246,7 @@ export function ChatArea({ contact, hideHeader, onContactUpdate }: { contact: an
             const headerVars = Object.keys(variables).filter(k => k.startsWith('header_'));
             const bodyVars = Object.keys(variables).filter(k => k.startsWith('body_'));
 
-            const componentsData: any[] = [];
+            const componentsData: WhatsAppTemplateComponent[] = [];
             
             if (headerVars.length > 0) {
                 componentsData.push({
@@ -250,7 +275,7 @@ export function ChatArea({ contact, hideHeader, onContactUpdate }: { contact: an
             if (templateHeaderFile) {
                 const formData = new FormData();
                 formData.append('templateName', selectedTemplate.name);
-                formData.append('languageCode', selectedTemplate.language);
+                formData.append('languageCode', selectedTemplate.language ?? 'en');
                 formData.append('components', JSON.stringify(componentsData));
                 formData.append('file', templateHeaderFile);
 
@@ -262,7 +287,7 @@ export function ChatArea({ contact, hideHeader, onContactUpdate }: { contact: an
             } else {
                 const payload = {
                     templateName: selectedTemplate.name,
-                    languageCode: selectedTemplate.language,
+                    languageCode: selectedTemplate.language ?? 'en',
                     components: componentsData,
                 };
 
@@ -273,11 +298,11 @@ export function ChatArea({ contact, hideHeader, onContactUpdate }: { contact: an
                 const data = res.data;
                 if (data.data) {
                     // Check if message is already in list (prevent duplicate if WebSocket was faster)
-                    setMessages((prev: any[]) => {
+                    setMessages((prev) => {
                         const exists = prev.some(m => m.id === data.data.id);
-                        return exists ? prev : [...prev, data.data];
+                        return exists ? prev : [...prev, data.data as WhatsAppMessage];
                     });
-                    onContactUpdate?.(data.data);
+                    onContactUpdate?.(data.data as WhatsAppMessage);
                 }
                 setSelectedTemplate(null);
                 setShowTemplatePicker(false);
@@ -285,9 +310,15 @@ export function ChatArea({ contact, hideHeader, onContactUpdate }: { contact: an
             } else {
                 toast.error('Failed to send template.');
             }
-        } catch (error: any) {
-            const errorMsg = error.response?.data?.error || 'Error sending template.';
-            toast.warning(errorMsg);
+        } catch (error: unknown) {
+            const responseError =
+                typeof error === 'object' &&
+                error !== null &&
+                'response' in error &&
+                typeof (error as { response?: { data?: { error?: string } } }).response?.data?.error === 'string'
+                    ? (error as { response: { data: { error: string } } }).response.data.error
+                    : null;
+            toast.warning(responseError || getErrorMessage(error) || 'Error sending template.');
         } finally {
             setIsSendingTemplate(false);
         }
@@ -359,11 +390,11 @@ export function ChatArea({ contact, hideHeader, onContactUpdate }: { contact: an
                     if (res.status >= 200 && res.status < 300) {
                         const data = res.data;
                         if (data.data) {
-                            setMessages((prev: any[]) => {
+                            setMessages((prev) => {
                                 const exists = prev.some(m => m.id === data.data.id);
-                                return exists ? prev : [...prev, data.data];
+                                return exists ? prev : [...prev, data.data as WhatsAppMessage];
                             });
-                            onContactUpdate?.(data.data);
+                            onContactUpdate?.(data.data as WhatsAppMessage);
                         }
                     } else {
                         const errorText = typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
@@ -371,7 +402,7 @@ export function ChatArea({ contact, hideHeader, onContactUpdate }: { contact: an
                     }
                 }
             } else if (messageText) {
-                const payload: any = { message: messageText };
+                const payload: { message: string; replyToId?: number | string } = { message: messageText };
                 if (replyingToMessage?.id) {
                     payload.replyToId = replyingToMessage.id;
                 }
@@ -381,19 +412,18 @@ export function ChatArea({ contact, hideHeader, onContactUpdate }: { contact: an
                 if (res.status >= 200 && res.status < 300) {
                     const data = res.data;
                     if (data.data) {
-                        setMessages((prev: any[]) => {
+                        setMessages((prev) => {
                             const exists = prev.some(m => m.id === data.data.id);
-                            return exists ? prev : [...prev, data.data];
+                            return exists ? prev : [...prev, data.data as WhatsAppMessage];
                         });
-                        onContactUpdate?.(data.data);
+                        onContactUpdate?.(data.data as WhatsAppMessage);
                     }
                 } else {
                     toast.error('Failed to send text message.');
                 }
             }
-        } catch (error: any) {
-            const errorMsg = error.response?.data?.error || 'Error sending message.';
-            toast.warning(errorMsg);
+        } catch (error: unknown) {
+            toast.warning(getErrorMessage(error) || 'Error sending message.');
         }
     };
 
@@ -406,10 +436,10 @@ export function ChatArea({ contact, hideHeader, onContactUpdate }: { contact: an
                 <div className="bg-white p-3 border-b border-gray-200 flex items-start justify-between shrink-0 shadow-sm z-10">
                     <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-full bg-[#046A58] flex items-center justify-center text-white font-bold text-sm uppercase shrink-0">
-                            {contact.name.substring(0, 2)}
+                            {(contact.name ?? contact.full_name ?? '??').substring(0, 2)}
                         </div>
                         <div>
-                            <h3 className="font-bold text-gray-800 text-sm leading-tight">{contact.name}</h3>
+                            <h3 className="font-bold text-gray-800 text-sm leading-tight">{contact.name ?? contact.full_name ?? 'Contact'}</h3>
                             <p className="text-xs text-gray-500 leading-tight mt-0.5">{contact.phone_number}</p>
                         </div>
                     </div>
@@ -662,7 +692,11 @@ export function ChatArea({ contact, hideHeader, onContactUpdate }: { contact: an
                                                         <>
                                                             <img src={msg.attachment_url.startsWith('http') ? msg.attachment_url : resolveMediaUrl(msg.attachment_url)} alt="attachment" className="rounded max-w-full max-h-[250px] object-cover" />
                                                             <button 
-                                                                onClick={() => handleDownload(msg.attachment_url.startsWith('http') ? msg.attachment_url : resolveMediaUrl(msg.attachment_url), msg.attachment_name || 'image.jpg')}
+                                                                onClick={() => {
+                                                                    const url = msg.attachment_url;
+                                                                    if (!url) return;
+                                                                    handleDownload(url.startsWith('http') ? url : resolveMediaUrl(url), msg.attachment_name || 'image.jpg');
+                                                                }}
                                                                 className="absolute top-2 right-2 p-1.5 bg-black/50 hover:bg-black/70 text-white rounded opacity-0 group-hover:opacity-100 transition-opacity"
                                                                 title="Download image"
                                                             >
@@ -692,7 +726,11 @@ export function ChatArea({ contact, hideHeader, onContactUpdate }: { contact: an
                                                     </div>
                                                     {msg.attachment_url && (
                                                         <button 
-                                                            onClick={() => handleDownload(msg.attachment_url.startsWith('http') ? msg.attachment_url : resolveMediaUrl(msg.attachment_url), msg.attachment_name || 'document')}
+                                                            onClick={() => {
+                                                                const url = msg.attachment_url;
+                                                                if (!url) return;
+                                                                handleDownload(url.startsWith('http') ? url : resolveMediaUrl(url), msg.attachment_name || 'document');
+                                                            }}
                                                             className="p-1.5 text-gray-500 hover:bg-black/10 hover:text-gray-700 rounded transition-colors opacity-0 group-hover:opacity-100 shrink-0"
                                                             title="Download document"
                                                         >
@@ -724,7 +762,7 @@ export function ChatArea({ contact, hideHeader, onContactUpdate }: { contact: an
                                                         {msg.status === 'sent' && <Check className="w-3.5 h-3.5 text-gray-400" />}
                                                         {msg.status === 'delivered' && <CheckCheck className="w-3.5 h-3.5 text-gray-400" />}
                                                         {msg.status === 'read' && <CheckCheck className="w-3.5 h-3.5 text-[#34B7F1]" />}
-                                                        {msg.status === 'failed' && <span title={msg.error_reason}><AlertCircle className="w-3.5 h-3.5 text-red-500" /></span>}
+                                                        {msg.status === 'failed' && <span title={msg.error_reason ?? undefined}><AlertCircle className="w-3.5 h-3.5 text-red-500" /></span>}
                                                     </span>
                                                 )}
                                             </div>

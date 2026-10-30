@@ -1,9 +1,10 @@
 import React from 'react';
 import type { BulkEmailRecipient } from '@/modules/bulk-email/types';
 import { panelClass, panelHeaderClass } from '@/modules/bulk-email/components/shared';
+import type { WhatsAppTemplateButton, WhatsAppTemplateRecord } from '@/modules/whatsapp/types';
 
 type Props = {
-    selectedTemplateObj: any | null;
+    selectedTemplateObj: WhatsAppTemplateRecord | null;
     recipient: BulkEmailRecipient | null;
     variables?: Record<string, string>;
     headerFile?: File | null;
@@ -101,7 +102,7 @@ export function WhatsAppPreview({
                                     </div>
                                 ) : null}
                                 <div className="text-gray-800 text-sm whitespace-pre-wrap leading-relaxed">
-                                    {renderPreviewText(selectedTemplateObj.body)}
+                                    {renderPreviewText(selectedTemplateObj.body ?? '')}
                                 </div>
                                 {selectedTemplateObj.footer && (
                                     <div className="text-xs text-gray-500 mt-2">
@@ -114,7 +115,7 @@ export function WhatsAppPreview({
 
                                 {selectedTemplateObj.buttons && selectedTemplateObj.buttons.length > 0 && (
                                     <div className="mt-2 flex flex-col gap-1 border-t pt-2">
-                                        {selectedTemplateObj.buttons.map((btn: any, idx: number) => (
+                                        {selectedTemplateObj.buttons.map((btn: WhatsAppTemplateButton, idx: number) => (
                                             <div key={idx} className="text-center text-[#00a884] text-sm font-medium py-1 hover:bg-gray-50 rounded cursor-pointer">
                                                 {btn.text}
                                             </div>

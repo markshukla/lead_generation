@@ -66,13 +66,13 @@ class EmailStatusChoice(models.TextChoices):
     Email workflow states for recruitment automation.
 
     UNREVIEWED   → new email, pending review
-    ACTION       → admin trigger: auto-create Lead on save
-    NOT_ACTIONED → relevant but Lead not yet created (needs follow-up)
+    ACTION       → admin trigger: auto-create Client on save
+    NOT_ACTIONED → relevant but Client not yet created (needs follow-up)
     CLOSED       → completed or ignored, no further action needed
     """
 
     UNREVIEWED   = "unreviewed",   "Unreviewed"
-    ACTION       = "action",       "Action Required (Create Lead)"
+    ACTION       = "action",       "Action Required (Create Client)"
     NOT_ACTIONED = "not_actioned", "Not Yet Actioned (Follow-up)"
     CLOSED       = "closed",       "Closed / Ignored"
 

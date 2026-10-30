@@ -144,7 +144,7 @@ class JobRetentionPurgeCustomPolicyTests(APITestCase):
             company_name="Purge Custom Co",
         )
         self.job = JobDescription.objects.create(
-            lead=self.lead,
+            client=self.lead,
             client_job_id=1,
             industry_designation="Custom Purge Role",
         )

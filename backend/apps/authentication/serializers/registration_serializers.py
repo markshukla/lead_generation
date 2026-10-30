@@ -11,6 +11,7 @@ from rest_framework import serializers
 
 from apps.authentication import helpers, services
 from apps.authentication.models import User
+from core.serializers import OptionalPhoneField
 
 
 class ConfirmPasswordInMixin(serializers.Serializer):
@@ -34,6 +35,7 @@ class UserCreateSerializer(ConfirmPasswordInMixin, serializers.ModelSerializer):
     """
 
     token = serializers.CharField(required=True, write_only=True)
+    phone = OptionalPhoneField()
 
     class Meta:
         model = User

@@ -1,9 +1,10 @@
 # leads/api_descriptions.py
+# User-facing name is Client; API path remains /leads/.
 
 from core.enums import LeadStatusChoice
 from core.openapi_schema import MULTIPART_FORM_DATA, PHONE_OPTIONAL_DESC, openapi_multipart_request, openapi_string_property
 
-LEADS_TAG = ["Leads"]
+CLIENTS_TAG = ["Clients"]
 
 # Build clean enum list + label map (for nice description)
 LEAD_STATUS_ENUM = [value for value, _label in LeadStatusChoice.choices]
@@ -11,26 +12,26 @@ LEAD_STATUS_LABELS = {value: label for value, label in LeadStatusChoice.choices}
 LEAD_STATUS_HELP = ", ".join([f"{k} = {v}" for k, v in LEAD_STATUS_LABELS.items()])
 
 
-# List Leads (GET)
+# List Clients (GET)
 LeadViewSet_GET = {
     "description": (
-        "List leads. If user is authenticated, returns only the leads owned by that user. "
+        "List clients. If user is authenticated, returns only the clients owned by that user. "
         "If anonymous, returns an empty list (testing mode)."
     ),
-    "tags": LEADS_TAG,
+    "tags": CLIENTS_TAG,
 }
 
 
-# Create Lead (POST) - multipart/form-data
+# Create Client (POST) - multipart/form-data
 LeadViewSet_POST = {
     "description": (
-        "Create a new lead. `owner` is set automatically from the logged-in user. "
+        "Create a new client. `owner` is set automatically from the logged-in user. "
         "`company_domain` is derived from the email domain."
     ),
     "request": openapi_multipart_request(
         properties={
-                "first_name": openapi_string_property("Lead first name."),
-                "last_name": openapi_string_property("Lead last name (optional)."),
+                "first_name": openapi_string_property("Client first name."),
+                "last_name": openapi_string_property("Client last name (optional)."),
                 "role": openapi_string_property("HR / CEO / Manager / Freelancer (optional)."),
                 "email": openapi_string_property("Unique contact email.", fmt="email"),
                 "phone": openapi_string_property(PHONE_OPTIONAL_DESC),
@@ -46,48 +47,48 @@ LeadViewSet_POST = {
                 "status": {
                     "type": "string",
                     "enum": LEAD_STATUS_ENUM,
-                    "description": f"Lead status (optional). Allowed: {LEAD_STATUS_HELP}",
+                    "description": f"Client status (optional). Allowed: {LEAD_STATUS_HELP}",
                 },
                 "referred_through": openapi_string_property("Referred through (optional)."),
                 "notes": openapi_string_property("Additional notes (optional)."),
         },
         required=["first_name", "email"],
     ),
-    "tags": LEADS_TAG,
+    "tags": CLIENTS_TAG,
 }
 
 
-# Retrieve Lead (GET by id)
+# Retrieve Client (GET by id)
 LeadViewSet_id_GET = {
-    "description": "Retrieve a lead by ID.",
-    "tags": LEADS_TAG,
+    "description": "Retrieve a client by ID.",
+    "tags": CLIENTS_TAG,
 }
 
 
-# Update Lead (PUT) - multipart/form-data
+# Update Client (PUT) - multipart/form-data
 LeadViewSet_id_PUT = {
     "description": (
-        "Update a lead by ID (full update). "
+        "Update a client by ID (full update). "
         "`company_domain` is re-derived from email if email changes."
     ),
     "request": LeadViewSet_POST["request"],
-    "tags": LEADS_TAG,
+    "tags": CLIENTS_TAG,
 }
 
 
-# Partial Update Lead (PATCH) - multipart/form-data
+# Partial Update Client (PATCH) - multipart/form-data
 LeadViewSet_id_PATCH = {
-    "description": "Partially update a lead by ID. Only provided fields will be updated.",
+    "description": "Partially update a client by ID. Only provided fields will be updated.",
     "request": openapi_multipart_request(
         properties=LeadViewSet_POST["request"][MULTIPART_FORM_DATA]["properties"],
         required=[],
     ),
-    "tags": LEADS_TAG,
+    "tags": CLIENTS_TAG,
 }
 
 
-# Delete Lead (DELETE)
+# Delete Client (DELETE)
 LeadViewSet_id_DELETE = {
-    "description": "Delete a lead by ID.",
-    "tags": LEADS_TAG,
+    "description": "Delete a client by ID.",
+    "tags": CLIENTS_TAG,
 }

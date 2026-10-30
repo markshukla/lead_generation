@@ -8,6 +8,7 @@ export interface WhatsAppTemplateButton {
     phoneNumber?: string;
     urlType?: string;
     urlValue?: string;
+    offerCode?: string;
 }
 
 export interface WhatsAppTemplate {

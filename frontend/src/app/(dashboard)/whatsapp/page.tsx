@@ -8,6 +8,7 @@ import { useWhatsAppUnreadCount } from '@/hooks/useWhatsAppUnreadCount';
 import { useWhatsAppEnabled } from '@/hooks/useWhatsAppEnabled';
 import { apiClient } from '@/services/apiClient';
 import { API_ROUTES } from '@/services/apiRoutes';
+import type { WhatsAppContact, WhatsAppMessage } from '@/modules/whatsapp/types';
 
 function WhatsAppPlaceholder() {
     return (
@@ -21,8 +22,8 @@ function WhatsAppPlaceholder() {
 }
 
 function WhatsAppPageEnabled() {
-    const [contacts, setContacts] = useState<any[]>([]);
-    const [activeContact, setActiveContact] = useState<any>(null);
+    const [contacts, setContacts] = useState<WhatsAppContact[]>([]);
+    const [activeContact, setActiveContact] = useState<WhatsAppContact | null>(null);
     const [isAddModalOpen, setIsAddModalOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const { mutate: mutateUnreadCount } = useWhatsAppUnreadCount();
@@ -64,11 +65,11 @@ function WhatsAppPageEnabled() {
     };
 
     const handleSelectContact = async (id: string, name: string) => {
-        const contact = contacts.find((c: any) => c.id.toString() === id.toString());
+        const contact = contacts.find((c) => c.id.toString() === id.toString());
         if (contact) {
             setActiveContact(contact);
 
-            if (contact.unread > 0) {
+            if ((contact.unread ?? 0) > 0) {
                 setContacts((prev) =>
                     prev.map((c) => (c.id.toString() === id.toString() ? { ...c, unread: 0 } : c)),
                 );
@@ -84,7 +85,7 @@ function WhatsAppPageEnabled() {
         }
     };
 
-    const handleContactMessageUpdate = useCallback((message: any) => {
+    const handleContactMessageUpdate = useCallback((message?: WhatsAppMessage) => {
         if (!message) return;
         const targetContactId = typeof message.contact === 'object' ? message.contact?.id : message.contact;
 

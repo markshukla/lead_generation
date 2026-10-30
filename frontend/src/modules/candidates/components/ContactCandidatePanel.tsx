@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
     ArrowLeft,
     CalendarDays,
@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { WhatsAppBrandIcon } from '@/brand';
 import { cn } from '@/lib/utils';
+import { buildDetailHrefWithReturnTo } from '@/lib/navigation/backNavigation';
 import {
     candidateService,
     type Candidate,
@@ -153,6 +154,8 @@ function ContactCandidatePanelInner({
     fullPage?: boolean;
 }) {
     const router = useRouter();
+    const pathname = usePathname() ?? '/';
+    const searchParams = useSearchParams();
     const [activeTab, setActiveTab] = useState<ContactPanelTab>(initialTab);
     /** Notes live in the notes API; fetch detail for full profile + documents */
     const [hydrated, setHydrated] = useState<Candidate>(candidate);
@@ -274,14 +277,21 @@ function ContactCandidatePanelInner({
                     <button
                         className="rounded-md p-1.5 transition hover:bg-pink-300/85 hover:text-gray-900"
                         type="button"
-                        aria-label={fullPage ? 'Back to candidates list' : 'Open full-page contact view'}
-                        title={fullPage ? 'Back to list' : 'Expand to full page'}
+                        aria-label={fullPage ? 'Back' : 'Open full-page contact view'}
+                        title={fullPage ? 'Back' : 'Expand to full page'}
                         onClick={() => {
                             if (fullPage) {
-                                router.push('/candidates');
+                                onClose();
                                 return;
                             }
-                            router.push(contactPath);
+                            const search = searchParams.toString();
+                            router.push(
+                                buildDetailHrefWithReturnTo(
+                                    contactPath,
+                                    pathname,
+                                    search ? `?${search}` : '',
+                                ),
+                            );
                         }}
                     >
                         {fullPage ? (

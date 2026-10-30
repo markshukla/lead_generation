@@ -22,6 +22,7 @@ export const API_ROUTES = {
             reset: '/auth/password-reset/reset/',
         },
     },
+    /** Backend resource is `/leads/`; product UI calls these Clients. */
     leads: {
         list: '/leads/',
         detail: (id: string | number) => `/leads/${id}/`,

@@ -10,7 +10,7 @@ export const TABLE_HEADER_STICKY_CLASS = 'sticky top-0 z-10';
 /** Full `<thead>` class for standard sticky list tables. */
 export const TABLE_HEADER_CLASS = `${TABLE_HEADER_STICKY_CLASS} ${TABLE_HEADER_BG_CLASS}`;
 
-/** Shared list/table header cell styling (Candidates, Jobs, Leads, Bench Pool). */
+/** Shared list/table header cell styling (Candidates, Jobs, Clients, Bench Pool). */
 export const TABLE_HEAD_CELL_CLASS =
     'px-4 py-3 text-sm font-semibold text-blue-700 uppercase tracking-wide whitespace-nowrap bg-violet-50';
 

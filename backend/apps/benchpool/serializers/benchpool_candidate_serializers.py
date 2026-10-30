@@ -17,6 +17,7 @@ from core.serializers import (
     LenientJSONObjectField,
     LenientListField,
     LenientUploadedFileField,
+    OptionalPhoneField,
     PrivateFileUrlSerializerMixin,
     UserMiniSerializer,
 )
@@ -101,12 +102,7 @@ class BenchPoolCandidateCreateUpdateSerializer(
     )
     resume = LenientUploadedFileField(required=False, allow_null=True)
     offer_letter = LenientUploadedFileField(required=False, allow_null=True)
-    phone = serializers.CharField(
-        required=False,
-        allow_null=True,
-        allow_blank=True,
-        help_text="Optional national or international phone number. Example: +911234567890",
-    )
+    phone = OptionalPhoneField()
     additional_information = LenientJSONObjectField(
         help_text='Optional JSON metadata. Example: {"remarks":"Available immediately"}',
     )

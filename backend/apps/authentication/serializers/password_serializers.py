@@ -8,13 +8,12 @@ Covers:
   - UpdatePasswordSerializer          → change password (authenticated)
 """
 
-import phonenumbers
-
 from rest_framework import serializers
 
 from apps.authentication import selectors as auth_selectors
 from apps.authentication import services
 from apps.authentication.helpers import validate_email_or_phone_exist
+from core.phone_validation import validate_phone_optional
 from core.validations import CustomValidationError
 
 
@@ -25,15 +24,10 @@ class PasswordResetSendOTPSerializer(serializers.Serializer):
     phone = serializers.CharField(required=False)
 
     def validate_phone(self, value):
-        if not value:
-            return value
         try:
-            parsed = phonenumbers.parse(value, None)
-            if not phonenumbers.is_valid_number(parsed):
-                raise serializers.ValidationError("Invalid phone number.")
-            return phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.E164)
-        except phonenumbers.NumberParseException:
-            raise serializers.ValidationError("Invalid phone number format.")
+            return validate_phone_optional(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
 
     def validate(self, attrs):
         validate_email_or_phone_exist(attrs)

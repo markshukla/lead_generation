@@ -22,7 +22,7 @@ class EmailLogSerializer(serializers.ModelSerializer):
     class Meta:
         model  = EmailLog
         fields = [
-            "id", "lead", "user",
+            "id", "client", "user",
             "message_id", "subject", "sender", "recipient", "recipients_list",
             "cc", "bcc", "direction", "sent_at",
             "body_text", "attachments",
@@ -79,7 +79,7 @@ class EmailLogListSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_lead_name(self, obj):
-        lead = getattr(obj, "lead", None)
+        lead = getattr(obj, "client", None)
         return getattr(lead, "company_name", None) or getattr(lead, "email", None) or str(lead) if lead else None
 
     def get_recruiter_name(self, obj):

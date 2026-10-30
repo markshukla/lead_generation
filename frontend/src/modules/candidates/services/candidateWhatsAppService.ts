@@ -1,11 +1,12 @@
 import { apiClient } from '@/services/apiClient';
 import { API_ROUTES } from '@/services/apiRoutes';
+import { getErrorMessage, type WhatsAppTemplateComponent } from '@/modules/whatsapp/types';
 
 export type BulkWhatsAppPayload = {
     candidate_ids: number[];
     templateName: string;
     languageCode: string;
-    components?: any[];
+    components?: WhatsAppTemplateComponent[];
 };
 
 export const CandidateWhatsAppService = {
@@ -20,8 +21,15 @@ export const CandidateWhatsAppService = {
                 { headers }
             );
             return response.data;
-        } catch (error: any) {
-            throw new Error(error.response?.data?.error || error.message || 'Failed to send bulk WhatsApp messages');
+        } catch (error: unknown) {
+            const responseError =
+                typeof error === 'object' &&
+                error !== null &&
+                'response' in error &&
+                typeof (error as { response?: { data?: { error?: string } } }).response?.data?.error === 'string'
+                    ? (error as { response: { data: { error: string } } }).response.data.error
+                    : null;
+            throw new Error(responseError || getErrorMessage(error) || 'Failed to send bulk WhatsApp messages');
         }
     }
 };

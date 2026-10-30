@@ -9,10 +9,10 @@ Three-tier strategy:
 
 from rest_framework import serializers
 
-from apps.leads.models import Lead
+from apps.leads.models import Client
 from core.phone_validation import validate_phone_optional
 from apps.leads import selectors as lead_selectors
-from core.serializers import UserMiniSerializer
+from core.serializers import OptionalPhoneField, UserMiniSerializer
 
 
 class LeadListSerializer(serializers.ModelSerializer):
@@ -21,7 +21,7 @@ class LeadListSerializer(serializers.ModelSerializer):
     owner = UserMiniSerializer(read_only=True)
 
     class Meta:
-        model  = Lead
+        model  = Client
         fields = [
             "id", "first_name", "last_name", "role",
             "email", "phone",
@@ -38,7 +38,7 @@ class LeadDetailSerializer(serializers.ModelSerializer):
     owner = UserMiniSerializer(read_only=True)
 
     class Meta:
-        model            = Lead
+        model            = Client
         fields           = "__all__"
         read_only_fields = ["id", "company_domain", "owner", "created_at", "updated_at"]
 
@@ -51,8 +51,10 @@ class LeadCreateUpdateSerializer(serializers.ModelSerializer):
       - Owner must be injected from the view: serializer.save(owner=request.user)
     """
 
+    phone = OptionalPhoneField()
+
     class Meta:
-        model  = Lead
+        model  = Client
         fields = [
             "id",
             "first_name", "last_name", "role",
@@ -67,7 +69,7 @@ class LeadCreateUpdateSerializer(serializers.ModelSerializer):
         email = (value or "").strip().lower()
         exclude_pk = self.instance.pk if self.instance else None
         if lead_selectors.lead_email_exists(email=email, exclude_pk=exclude_pk):
-            raise serializers.ValidationError("A lead with this email already exists.")
+            raise serializers.ValidationError("A client with this email already exists.")
         return email
 
     def validate_phone(self, value: str | None) -> str | None:

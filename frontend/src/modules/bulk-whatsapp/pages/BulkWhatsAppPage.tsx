@@ -17,6 +17,7 @@ import { useBulkWhatsAppCampaign } from '@/modules/bulk-whatsapp/hooks/useBulkWh
 import type { BulkEmailRecipient } from '@/modules/bulk-email/types';
 import { CandidateWhatsAppService } from '@/modules/candidates/services/candidateWhatsAppService';
 import { useWhatsAppTemplatesQuery } from '@/hooks/useWhatsAppTemplates';
+import { getErrorMessage, type WhatsAppTemplateRecord } from '@/modules/whatsapp/types';
 
 type BulkWhatsAppPageProps = {
     modal?: boolean;
@@ -54,14 +55,14 @@ export function BulkWhatsAppPage({
         status: 'Approved' // Usually only want approved templates for sending
     });
 
-    const templates = useMemo(() => {
+    const templates = useMemo((): WhatsAppTemplateRecord[] => {
         if (!templateData?.templates) return [];
-        return templateData.templates;
+        return templateData.templates as WhatsAppTemplateRecord[];
     }, [templateData]);
 
     const selectedTemplateObj = useMemo(() => {
         if (!campaign.selectedTemplateName || !templates) return null;
-        return templates.find((t: any) => t.name === campaign.selectedTemplateName) || null;
+        return templates.find((t) => t.name === campaign.selectedTemplateName) || null;
     }, [campaign.selectedTemplateName, templates]);
 
     const handleSendWhatsApp = useCallback(async () => {
@@ -81,9 +82,10 @@ export function BulkWhatsAppPage({
             return;
         }
 
-        const needsMedia = selectedTemplateObj ? ['IMAGE', 'DOCUMENT', 'VIDEO'].includes(selectedTemplateObj.header_type) : false;
+        const headerType = selectedTemplateObj?.header_type ?? '';
+        const needsMedia = selectedTemplateObj ? ['IMAGE', 'DOCUMENT', 'VIDEO'].includes(String(headerType)) : false;
         if (needsMedia && !headerFile) {
-            toast.error(`Please select a ${selectedTemplateObj?.header_type.toLowerCase()} file for the template header.`);
+            toast.error(`Please select a ${String(selectedTemplateObj?.header_type ?? 'media').toLowerCase()} file for the template header.`);
             return;
         }
 
@@ -121,8 +123,8 @@ export function BulkWhatsAppPage({
             toast.success(`Successfully queued WhatsApp messages for ${readyRecipients.length} candidate(s).`);
             campaign.commitBaseline();
             onFinished?.();
-        } catch (error: any) {
-            toast.error(error.response?.data?.error || 'Failed to send WhatsApp messages.');
+        } catch (error: unknown) {
+            toast.error(getErrorMessage(error) || 'Failed to send WhatsApp messages.');
         } finally {
             setIsSending(false);
         }

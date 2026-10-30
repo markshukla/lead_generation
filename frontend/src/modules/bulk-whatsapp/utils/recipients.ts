@@ -1,14 +1,10 @@
-import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import type {
     BulkEmailRecipient,
     BulkEmailRecipientInput,
     DuplicatePhoneMatch,
     RecipientStatus,
 } from '@/modules/bulk-email/types';
-import {
-    DEFAULT_PHONE_REGION,
-    isValidPhoneIfPresent,
-} from '@/modules/candidates/validation/candidateValidation';
+import { isValidPhoneIfPresent, normalizePhoneOptional } from '@/shared/validation/phone';
 
 export type PhoneClassification = {
     status: RecipientStatus;
@@ -16,11 +12,11 @@ export type PhoneClassification = {
 };
 
 export function normalizePhoneKey(phone: string): string {
-    const parsed = parsePhoneNumberFromString(phone.trim(), DEFAULT_PHONE_REGION);
-    if (parsed?.isValid()) {
-        return parsed.number;
+    try {
+        return normalizePhoneOptional(phone) ?? phone.replace(/\D/g, '');
+    } catch {
+        return phone.replace(/\D/g, '');
     }
-    return phone.replace(/\D/g, '');
 }
 
 function toPhoneOwner(

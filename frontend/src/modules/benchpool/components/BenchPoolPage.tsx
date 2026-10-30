@@ -28,6 +28,7 @@ import { downloadBenchPoolResumes } from '@/modules/benchpool/utils/resumeDownlo
 import { cn } from '@/lib/utils';
 import { useInlineFieldEdit } from '@/shared/inlineEdit/useInlineFieldEdit';
 import { blockInvalidExpectedJoiningSave } from '@/shared/validation/expectedJoiningDate';
+import { blockInvalidPhoneSave } from '@/shared/validation/phone';
 import {
     buildBenchPoolInlineDraft,
     buildBenchPoolInlinePayload,
@@ -89,6 +90,9 @@ export function BenchPoolPage() {
                 blockInvalidExpectedJoiningSave(payload.expected_joining, toast.error)
             ) {
                 throw new Error('Invalid expected joining date.');
+            }
+            if ('phone' in payload && blockInvalidPhoneSave(payload.phone, toast.error)) {
+                throw new Error('Invalid phone number.');
             }
             const updated = await patchBenchPoolCandidate({ id, data: payload });
             setContactCandidate((prev) => (prev?.id === updated.id ? updated : prev));

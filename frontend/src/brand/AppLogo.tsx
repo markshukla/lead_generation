@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { BRAND } from './brand.config';
 
@@ -15,7 +16,15 @@ type AppLogoProps = { variant: 'sidebar' | 'auth'; className?: string };
 export function AppLogo({ variant, className }: AppLogoProps) {
     if (variant === 'sidebar') {
         return (
-            <div className={cn('flex h-16 shrink-0 items-center px-5 border-b border-purple-800/50', className)}>
+            <Link
+                href="/dashboard"
+                className={cn(
+                    'flex h-16 shrink-0 items-center px-5 border-b border-purple-800/50',
+                    'hover:bg-purple-500/10 transition-colors',
+                    className,
+                )}
+                aria-label="Go to overview"
+            >
                 <div className="flex items-center gap-2.5">
                     <div className="bg-purple-400/20 p-1.5 rounded-lg">
                         <AppLogoMark className="h-5 w-5 text-white" />
@@ -25,7 +34,7 @@ export function AppLogo({ variant, className }: AppLogoProps) {
                         <div className="text-[10px] text-purple-200 font-medium leading-tight">{BRAND.tagline}</div>
                     </div>
                 </div>
-            </div>
+            </Link>
         );
     }
 

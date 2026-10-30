@@ -34,21 +34,13 @@ export function WhatsAppEmptyStateCopy() {
     );
 }
 
-type TemplateRecord = {
-    id: number | string;
-    name: string;
-    category: string;
-    language: string;
-    header_type?: string;
-    header_content?: string;
-    body: string;
-};
+import type { WhatsAppTemplateRecord } from '@/modules/whatsapp/types';
 
 type WhatsAppTemplatePickerProps = {
-    approvedTemplates: TemplateRecord[];
+    approvedTemplates: WhatsAppTemplateRecord[];
     isLoadingTemplates: boolean;
-    selectedTemplate: TemplateRecord | null;
-    onSelectTemplate: (template: TemplateRecord | null) => void;
+    selectedTemplate: WhatsAppTemplateRecord | null;
+    onSelectTemplate: (template: WhatsAppTemplateRecord | null) => void;
     variables: Record<string, string>;
     onVariablesChange: (variables: Record<string, string>) => void;
     templateHeaderFile: File | null;
@@ -133,7 +125,7 @@ function SelectedTemplateForm({
     isSendingTemplate,
     onSendTemplate,
     resolvePlaceholders,
-}: WhatsAppTemplatePickerProps & { selectedTemplate: TemplateRecord }) {
+}: WhatsAppTemplatePickerProps & { selectedTemplate: WhatsAppTemplateRecord }) {
     return (
         <div className="flex flex-col space-y-3">
             <div className="flex shrink-0 items-center justify-between border-b border-gray-200/80 pb-2">
@@ -184,7 +176,7 @@ function SelectedTemplateForm({
                             Fill Variables
                         </p>
                         <p className="mb-2 text-[10px] text-blue-600">
-                            💡 <strong>Tip:</strong> Type <code>{'{first_name}'}</code>, <code>{'{company}'}</code>, or <code>{'{email}'}</code> to auto-fill the candidate's details.
+                            💡 <strong>Tip:</strong> Type <code>{'{first_name}'}</code>, <code>{'{company}'}</code>, or <code>{'{email}'}</code> to auto-fill the candidate&apos;s details.
                         </p>
                         <div className="grid grid-cols-2 gap-2">
                             {Object.keys(variables).map((key) => (
@@ -242,7 +234,7 @@ function SelectedTemplateForm({
                                 </p>
                             )}
                             <p className="whitespace-pre-wrap">
-                                {selectedTemplate.body.replace(/\{\{([^}]+)\}\}/g, (match: string, p1: string) => {
+                                {(selectedTemplate.body ?? '').replace(/\{\{([^}]+)\}\}/g, (match: string, p1: string) => {
                                     const val = variables['body_' + p1.trim()];
                                     return val ? resolvePlaceholders(val) : match;
                                 })}

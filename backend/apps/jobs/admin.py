@@ -10,7 +10,7 @@ class JobDescriptionAdmin(admin.ModelAdmin):
     list_filter     = ["created_at", "job_type", "is_archived"]
     search_fields   = [
         "client_job_designation", "industry_designation",
-        "lead__company_name", "lead__email",
+        "client__company_name", "lead__email",
     ]
     readonly_fields = ["created_at", "updated_at"]
 
@@ -22,7 +22,7 @@ class JobDescriptionAdmin(admin.ModelAdmin):
     def job_title(self, obj):
         return obj.client_job_designation or obj.industry_designation or "—"
 
-    @admin.display(description="Lead")
+    @admin.display(description="Client")
     def lead_link(self, obj):
         if obj.lead_id:
             url = f"/admin/leads/lead/{obj.lead_id}/change/"

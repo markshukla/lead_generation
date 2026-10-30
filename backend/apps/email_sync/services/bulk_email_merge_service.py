@@ -123,11 +123,15 @@ def resolve_job_for_bulk_email(
     user: User,
     candidate: Candidate,
     job_id: int | None = None,
+    company_id: str | None = None,
 ) -> JobDescription | None:
     """Resolve the job used for merge tags — explicit job_id or first active candidate link."""
     from apps.jobs import selectors as job_selectors
 
-    queryset = job_selectors.get_job_queryset_for_user(user=user).select_related("lead")
+    queryset = job_selectors.get_job_queryset_for_user(
+        user=user,
+        company_id=company_id,
+    ).select_related("client")
     if job_id is not None:
         return queryset.filter(pk=job_id).first()
 
@@ -161,9 +165,9 @@ def build_merge_context(
     salary = _format_decimal(candidate.expected_ctc) or _format_decimal(candidate.current_ctc)
 
     if job:
-        if job.lead_id and job.lead:
-            company_name = _as_text(job.lead.company_name)
-            company_domain = _as_text(job.lead.company_domain)
+        if job.client_id and job.client:
+            company_name = _as_text(job.client.company_name)
+            company_domain = _as_text(job.client.company_domain)
         raw_title = _as_text(job.client_job_designation) or _as_text(job.industry_designation) or job_title
         job_title = raw_title.rstrip(",")
         job_location = _as_text(job.job_location)

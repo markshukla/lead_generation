@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { apiClient } from '@/services/apiClient';
 import { API_ROUTES } from '@/services/apiRoutes';
 import { resolveWebSocketBaseUrl } from '@/services/apiBaseUrl';
+import type { WhatsAppMessage } from '@/modules/whatsapp/types';
 
 export function useWebSocket(
     contactId: string | null,
-    onMessageUpdate?: (data: any) => void,
+    onMessageUpdate?: (data: WhatsAppMessage) => void,
 ) {
-    const [messages, setMessages] = useState<any[]>([]);
+    const [messages, setMessages] = useState<WhatsAppMessage[]>([]);
     const [nextPageUrl, setNextPageUrl] = useState<string | null>(null);
     const [isLoadingMore, setIsLoadingMore] = useState(false);
     const ws = useRef<WebSocket | null>(null);

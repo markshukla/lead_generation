@@ -82,6 +82,7 @@ import {
     blockInvalidExpectedJoiningSave,
     todayDateInputValue,
 } from '@/shared/validation/expectedJoiningDate';
+import { blockInvalidPhoneSave } from '@/shared/validation/phone';
 
 const getInitials = (name: string) => {
     const parts = name.trim().split(' ');
@@ -318,6 +319,9 @@ function CandidatesPageInner() {
             ) {
                 throw new Error('Invalid expected joining date.');
             }
+            if ('phone' in payload && blockInvalidPhoneSave(payload.phone, toast.error)) {
+                throw new Error('Invalid phone number.');
+            }
             await candidateService.updateCandidate(id, payload);
             await queryClient.invalidateQueries({ queryKey: candidateKeys.all });
         },
@@ -362,12 +366,23 @@ function CandidatesPageInner() {
             setShowDeleteModal(null);
             void queryClient.invalidateQueries({ queryKey: candidateKeys.all });
         } catch (err) {
-            console.error('Failed to delete candidate:', err);
-            alert('Failed to delete candidate. Please try again.');
+            const status = (err as { response?: { status?: number } })?.response?.status;
+            if (status !== 403) {
+                console.error('Failed to delete candidate:', err);
+            }
+            alert(getApiError(err) || 'Failed to delete candidate. Please try again.');
         }
     };
 
-    const { rangeStart, rangeEnd } = getPaginationRange(currentPage, PAGE_SIZE, totalCount);
+    const { rangeStart, rangeEnd, totalPages } = getPaginationRange(currentPage, PAGE_SIZE, totalCount);
+
+    const hasListRefinement =
+        activeFilterCount > 0 ||
+        textDraft.search.trim() !== '' ||
+        (statusFilter !== 'All Status' && statusFilter !== 'Rejected');
+    const totalActiveProfilesLabel = hasListRefinement
+        ? `Matching active profiles-${totalCount.toLocaleString()}`
+        : `Total Active Profiles-${totalCount.toLocaleString()}`;
 
     const BULK_FILE_ACCEPT =
         '.pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -411,9 +426,18 @@ function CandidatesPageInner() {
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                 {/* ── Page Header — Add Candidate top-right (reference layout above table card) ── */}
                 <div className="flex shrink-0 items-center justify-between gap-4 pt-2 pb-4">
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                         <h1 className="text-[26px] font-bold text-[#31115F] leading-tight">Candidates</h1>
-                        <p className="text-[13px] text-gray-400 mt-0.5">Manage and track all candidate applications</p>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                            <p className="text-[13px] font-semibold text-gray-700">{totalActiveProfilesLabel}</p>
+                            {totalPages > 1 ? (
+                                <span className="text-[12px] text-gray-500">
+                                    Page{' '}
+                                    <span className="font-semibold text-gray-700">{currentPage}</span> of{' '}
+                                    <span className="font-semibold text-gray-700">{totalPages}</span>
+                                </span>
+                            ) : null}
+                        </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-3">
                         {/*
@@ -478,6 +502,7 @@ function CandidatesPageInner() {
                             rangeStart={rangeStart}
                             rangeEnd={rangeEnd}
                             totalCount={totalCount}
+                            totalCountEntityLabel="active profiles"
                             extraActions={
                                 <button
                                     type="button"
@@ -1171,7 +1196,10 @@ function CandidatesPageInner() {
                         totalCount={totalCount}
                         pageSize={PAGE_SIZE}
                         onPageChange={setCurrentPage}
-                        entityLabel="candidates"
+                        entityLabel="active profiles"
+                        showEdgePageButtons
+                        showFirstButton={false}
+                        showPreviousButton={false}
                         isLoading={isLoading}
                         isFetching={isFetching}
                     />
@@ -1251,7 +1279,11 @@ function CandidatesPageInner() {
                             <button onClick={() => setShowDeleteModal(null)} className="flex-1 py-2.5 border border-gray-200 text-sm font-medium text-gray-700 rounded-lg hover:bg-gray-50 transition">
                                 Cancel
                             </button>
-                            <button onClick={handleDelete} className="flex-1 py-2.5 bg-red-600 hover:bg-red-700 text-white text-sm font-semibold rounded-lg transition">
+                            <button
+                                type="button"
+                                onClick={() => void handleDelete()}
+                                className="flex-1 py-2.5 bg-red-600 hover:bg-red-700 text-white text-sm font-semibold rounded-lg transition"
+                            >
                                 Delete Candidate
                             </button>
                         </div>

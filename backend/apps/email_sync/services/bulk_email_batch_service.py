@@ -185,7 +185,10 @@ class BulkEmailBatchService:
         job = None
         if job_id is not None:
             job = (
-                job_selectors.get_job_queryset_for_user(user=user)
+                job_selectors.get_job_queryset_for_user(
+                    user=user,
+                    company_id=company_id_header,
+                )
                 .filter(pk=job_id)
                 .first()
             )
@@ -205,7 +208,11 @@ class BulkEmailBatchService:
         if len(candidate_ids) != len(set(candidate_ids)):
             raise ValidationError("Duplicate candidate_id values are not allowed in one batch.")
         visible = list(
-            candidate_selectors.apply_user_visibility(Candidate.objects.all(), user)
+            candidate_selectors.apply_user_visibility(
+                Candidate.objects.all(),
+                user,
+                company_id=company_id_header,
+            )
             .filter(pk__in=candidate_ids)
             .only("id", "primary_email", "full_name", "expected_joining")
         )

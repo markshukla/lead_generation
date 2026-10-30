@@ -41,7 +41,7 @@ class EmailSyncStateAdmin(admin.ModelAdmin):
 class EmailLogAdmin(admin.ModelAdmin):
     list_display = ['id', 'subject', 'sender', 'recipient', 'lead_link', 'direction', 'email_status', 'sent_at']
     list_filter = ['direction', 'email_status', 'sent_at']
-    search_fields = ['subject', 'sender', 'recipient', 'lead__company_name', 'lead__email']
+    search_fields = ['subject', 'sender', 'recipient', 'client__company_name', 'lead__email']
     
     readonly_fields = [
         'message_id', 'sent_at', 'created_at', 'updated_at', 
@@ -71,18 +71,18 @@ class EmailLogAdmin(admin.ModelAdmin):
             
             return format_html('<a href="{}">{}{}</a>', url, display_text, format_html(badge))
         return "-"
-    lead_link.short_description = "Lead"
+    lead_link.short_description = "Client"
 
     def lead_link_display(self, obj):
         """For Detail View: Prominent link opening in new tab"""
         if obj.lead:
             url = f"/admin/leads/lead/{obj.lead.id}/change/"
             return format_html(
-                '<strong><a href="{}" target="_blank" style="color: #2c974b;">🔗 {} (Click to View Lead)</a></strong>', 
+                '<strong><a href="{}" target="_blank" style="color: #2c974b;">🔗 {} (Click to View Client)</a></strong>', 
                 url, obj.lead.company_name or obj.lead.first_name
             )
-        return "No Lead Linked"
-    lead_link_display.short_description = "Linked Lead"
+        return "No Client Linked"
+    lead_link_display.short_description = "Linked Client"
 
     def save_model(self, request, obj, form, change):
         """
@@ -96,12 +96,12 @@ class EmailLogAdmin(admin.ModelAdmin):
                 lead, created = LeadGenerationService.create_lead_from_log(obj, request.user)
                 
                 if created:
-                    messages.success(request, f"🚀 Success: Auto-created Lead for {lead.company_name or lead.email}")
+                    messages.success(request, f"🚀 Success: Auto-created Client for {lead.company_name or lead.email}")
                 else:
-                    messages.info(request, f"ℹ️ Info: Email linked to existing Lead: {lead.company_name or lead.email}")
+                    messages.info(request, f"ℹ️ Info: Email linked to existing Client: {lead.company_name or lead.email}")
             
             except Exception as e:
-                messages.warning(request, f"⚠️ Warning: Status saved, but Lead creation failed: {str(e)}")
+                messages.warning(request, f"⚠️ Warning: Status saved, but Client creation failed: {str(e)}")
 
         super().save_model(request, obj, form, change)
 
@@ -152,7 +152,7 @@ class LinkedInRawDataAdmin(admin.ModelAdmin):
     formatted_data.short_description = "Raw Data (JSON)"
 
     # --- ACTION: Convert to Lead ---
-    @admin.action(description="⚡ Convert Selected to Leads")
+    @admin.action(description="⚡ Convert Selected to Clients")
     def convert_to_leads(self, request, queryset):
         success_count = 0
         skipped_count = 0
@@ -178,7 +178,7 @@ class LinkedInRawDataAdmin(admin.ModelAdmin):
 
             # Check Duplicate
             if Lead.objects.filter(email=email).exists():
-                 self.message_user(request, f"Skipped ID {raw_record.id}: Lead {email} already exists.", level=messages.INFO)
+                 self.message_user(request, f"Skipped ID {raw_record.id}: Client {email} already exists.", level=messages.INFO)
                  raw_record.is_processed = True 
                  raw_record.save()
                  continue
@@ -203,7 +203,7 @@ class LinkedInRawDataAdmin(admin.ModelAdmin):
             success_count += 1
 
         if success_count > 0:
-            self.message_user(request, f" Successfully created {success_count} Leads.", level=messages.SUCCESS)
+            self.message_user(request, f" Successfully created {success_count} Clients.", level=messages.SUCCESS)
         if skipped_count > 0:
             self.message_user(request, f" {skipped_count} items skipped (already processed).", level=messages.INFO)
 

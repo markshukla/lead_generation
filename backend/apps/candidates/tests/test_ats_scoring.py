@@ -213,7 +213,7 @@ class ATSPersistenceConsistencyTests(APITestCase):
             company_name="TADA",
         )
         self.job = JobDescription.objects.create(
-            lead=self.lead,
+            client=self.lead,
             client_job_designation="Senior QA Engineer",
             mandatory_skills=["Python", "Selenium"],
             job_location="Bangalore",
@@ -289,7 +289,7 @@ class ATSJobUpdateRefreshTests(APITestCase):
             company_name="Acme",
         )
         self.job = JobDescription.objects.create(
-            lead=self.lead,
+            client=self.lead,
             client_job_designation="Senior QA Engineer",
             mandatory_skills=["Python", "Selenium"],
             job_location="Bangalore",
@@ -335,7 +335,7 @@ class ATSJobUpdateRefreshTests(APITestCase):
         self.withdrawn_link = CandidateJobCorelation.objects.create(
             candidate=self.withdrawn_candidate,
             job_description=self.job,
-            lead=self.lead,
+            client=self.lead,
             stage=CandidateJobStage.WITHDRAWN,
             ats_score=Decimal("80.00"),
             ats_feedback={"scoring_version": "v2", "mandatory_skills": "30/30"},
@@ -348,7 +348,7 @@ class ATSJobUpdateRefreshTests(APITestCase):
                 skills=["Python", "Selenium"],
             ),
             job_description=self.job,
-            lead=self.lead,
+            client=self.lead,
             stage=CandidateJobStage.SHORTLISTED,
             is_active=False,
             ats_score=Decimal("75.00"),

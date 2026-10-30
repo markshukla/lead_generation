@@ -1,18 +1,15 @@
 import React from 'react';
 import { Check, CheckCheck, Clock, AlertCircle, Camera, FileText, Video, Mic } from 'lucide-react';
+import type { WhatsAppContact } from '@/modules/whatsapp/types';
 
-type Contact = {
-    id: string;
-    phone_number: string;
-    name: string;
-    unread: number;
-    last_interaction_at: string;
-    last_message?: string;
-    last_message_time?: string;
-    last_message_direction?: 'inbound' | 'outbound';
-    last_message_status?: string;
-    last_message_type?: string;
-};
+function contactDisplayName(contact: WhatsAppContact): string {
+    return contact.name ?? contact.full_name ?? contact.phone_number ?? 'Contact';
+}
+
+function contactLastMessageText(contact: WhatsAppContact): string | undefined {
+    if (typeof contact.last_message === 'string') return contact.last_message;
+    return undefined;
+}
 
 const MessageStatusIcon = ({ direction, status }: { direction?: string, status?: string }) => {
     if (direction !== 'outbound') return null;
@@ -32,8 +29,8 @@ const MessageStatusIcon = ({ direction, status }: { direction?: string, status?:
     return <Clock className="w-3.5 h-3.5 text-gray-400 shrink-0 mt-[2px]" />;
 };
 
-const MediaSnippet = ({ contact }: { contact: Contact }) => {
-    const rawText = contact.last_message;
+const MediaSnippet = ({ contact }: { contact: WhatsAppContact }) => {
+    const rawText = contactLastMessageText(contact);
     const msgType = contact.last_message_type;
 
     if (msgType === 'image' || rawText === 'Photo' || rawText === '[image message]' || rawText?.startsWith('Sent image:')) {
@@ -82,7 +79,7 @@ export function ContactList({
     searchQuery,
     onSearchChange
 }: { 
-    contacts: Contact[], 
+    contacts: WhatsAppContact[], 
     activeContactId: string | null,
     onSelectContact: (id: string, name: string) => void,
     onAddCustomer?: () => void,
@@ -159,21 +156,25 @@ export function ContactList({
                             const timeB = new Date(b.last_message_time || b.last_interaction_at || 0).getTime();
                             return timeB - timeA;
                         })
-                        .map(contact => (
+                        .map(contact => {
+                            const displayName = contactDisplayName(contact);
+                            const unread = contact.unread ?? 0;
+                            const contactId = contact.id.toString();
+                            return (
                             <button
-                                key={contact.id}
-                                onClick={() => onSelectContact(contact.id, contact.name)}
-                                className={`w-full text-left px-3 py-3 border-b border-gray-100 hover:bg-gray-50 transition-colors flex items-center gap-3 ${activeContactId === contact.id ? 'bg-[#eef5fa] border-l-4 border-l-[#3498db]' : 'border-l-4 border-l-transparent'}`}
+                                key={contactId}
+                                onClick={() => onSelectContact(contactId, displayName)}
+                                className={`w-full text-left px-3 py-3 border-b border-gray-100 hover:bg-gray-50 transition-colors flex items-center gap-3 ${activeContactId === contactId ? 'bg-[#eef5fa] border-l-4 border-l-[#3498db]' : 'border-l-4 border-l-transparent'}`}
                             >
                                 <div className="relative shrink-0">
                                     <div className="w-10 h-10 rounded-full bg-[#046A58] flex items-center justify-center text-white font-semibold text-sm uppercase">
-                                        {contact.name.substring(0, 2)}
+                                        {displayName.substring(0, 2)}
                                     </div>
                                 </div>
                                 <div className="flex-1 min-w-0">
                                     <div className="flex justify-between items-baseline mb-0.5">
-                                        <h4 className="font-bold text-gray-800 text-sm truncate">{contact.name}</h4>
-                                        <span className={`text-xs ${contact.unread > 0 ? 'text-[#046A58] font-medium' : 'text-gray-400'}`}>
+                                        <h4 className="font-bold text-gray-800 text-sm truncate">{displayName}</h4>
+                                        <span className={`text-xs ${unread > 0 ? 'text-[#046A58] font-medium' : 'text-gray-400'}`}>
                                             {formatTime(contact.last_message_time || contact.last_interaction_at)}
                                         </span>
                                     </div>
@@ -184,15 +185,16 @@ export function ContactList({
                                                 <MediaSnippet contact={contact} />
                                             </div>
                                         </div>
-                                        {contact.unread > 0 && (
+                                        {unread > 0 && (
                                             <div className="w-5 h-5 rounded-full bg-[#1b9e59] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
-                                                {contact.unread}
+                                                {unread}
                                             </div>
                                         )}
                                     </div>
                                 </div>
                             </button>
-                        ))
+                            );
+                        })
                 )}
             </div>
         </div>

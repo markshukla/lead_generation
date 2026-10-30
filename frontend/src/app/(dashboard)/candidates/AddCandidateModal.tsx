@@ -26,6 +26,7 @@ import { buildCandidateForm } from '@/modules/candidates/candidateFormUtils';
 import { openDocumentInNewTab } from '@/modules/candidates/utils/documentPreview';
 import { cn } from '@/lib/utils';
 import { jobsService, type Job } from '@/modules/jobs/services/jobsService';
+import { companyMembersToCoordinatorOptions } from '@/modules/companies/coordinatorOptions';
 import { companiesService } from '@/modules/companies/services/companiesService';
 import { getJobOwnerDisplay } from '@/modules/jobs/jobOwnerDisplay';
 import type { JobOwner } from '@/modules/jobs/services/jobsService';
@@ -190,6 +191,7 @@ export function AddCandidateModal({
     const [linkableJobsError, setLinkableJobsError] = useState<string | null>(null);
     const [coordinatorOptions, setCoordinatorOptions] = useState<JobOwner[]>([]);
     const [coordinatorsLoading, setCoordinatorsLoading] = useState(false);
+    const [coordinatorsError, setCoordinatorsError] = useState<string | null>(null);
     const [jobLinkRows, setJobLinkRows] = useState<JobLinkRow[]>(() => [createEmptyJobLinkRow()]);
     const [detailLinksLoadState, setDetailLinksLoadState] = useState<'idle' | 'loading' | 'loaded' | 'error'>('idle');
     const jobLinksTouchedRef = useRef(false);
@@ -351,18 +353,17 @@ export function AddCandidateModal({
         if (isBulkImport) return;
         const controller = new AbortController();
         setCoordinatorsLoading(true);
+        setCoordinatorsError(null);
         void (async () => {
             try {
                 const members = await companiesService.getMembers({ signal: controller.signal });
                 if (controller.signal.aborted) return;
-                setCoordinatorOptions(
-                    members
-                        .map((row) => row.user)
-                        .filter((user): user is JobOwner => Boolean(user?.id)),
-                );
+                setCoordinatorOptions(companyMembersToCoordinatorOptions(members));
+                setCoordinatorsError(null);
             } catch (e) {
                 if (controller.signal.aborted || isAbortError(e)) return;
                 setCoordinatorOptions([]);
+                setCoordinatorsError(getApiError(e) || 'Failed to load coordinators.');
             } finally {
                 if (!controller.signal.aborted) setCoordinatorsLoading(false);
             }
@@ -744,6 +745,7 @@ export function AddCandidateModal({
                     leads={linkableLeadOptions}
                     coordinatorOptions={coordinatorOptions}
                     coordinatorsLoading={coordinatorsLoading}
+                    coordinatorsError={coordinatorsError}
                     jobsLoading={linkableJobsLoading}
                     jobsError={linkableJobsError}
                     disabled={submitting || parsingResume}

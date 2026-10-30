@@ -55,7 +55,7 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='calendarevent',
             name='lead',
-            field=models.ForeignKey(blank=True, help_text='The Lead associated with this event.', null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='calendar_events', to='leads.lead'),
+            field=models.ForeignKey(blank=True, help_text='The Lead associated with this event.', null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='calendar_events', to='leads.client'),
         ),
         migrations.AlterField(
             model_name='calendarevent',

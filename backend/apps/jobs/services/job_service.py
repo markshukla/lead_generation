@@ -71,7 +71,7 @@ def allocate_client_job_id_for_lead(lead: Lead) -> int:
     Respects manually entered IDs so values stay unique across that company scope.
     """
     _lock_leads_for_client_job_id_allocation(lead)
-    qs = job_selectors.job_qs_same_client_company(lead=lead)
+    qs = job_selectors.job_qs_same_client_company(client=lead)
     current_max = qs.aggregate(m=Max("client_job_id"))["m"]
     candidate = (current_max or 0) + 1
     while qs.filter(client_job_id=candidate).exists():
@@ -155,7 +155,7 @@ def best_match_counts(
     job_qs = job_selectors.job_qs_active_for_user(user=user, company_id=company_id)
     jobs_by_id = {
         job.pk: job
-        for job in job_qs.filter(pk__in=deduped).select_related("lead")
+        for job in job_qs.filter(pk__in=deduped).select_related("client")
     }
     base_cand = candidate_selectors.get_candidate_list_queryset(user=user)
     link_map = linked_candidates_by_job(job_ids=deduped)

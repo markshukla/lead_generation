@@ -41,7 +41,7 @@ def calendar_event_create(*, created_by, data: dict) -> CalendarEvent:
     attachments = data.pop("attachments", [])
 
     _validate_target(
-        lead=data.get("lead"),
+        lead=data.get("client"),
         candidate=data.get("candidate"),
         entity_type=data.get("entity_type"),
     )
@@ -68,12 +68,12 @@ def calendar_event_update(*, instance: CalendarEvent, data: dict) -> CalendarEve
     recipients = data.pop("recipients", None)
     attachments = data.pop("attachments", None)
 
-    lead = data.get("lead", instance.lead)
+    lead = data.get("client", instance.lead)
     candidate = data.get("candidate", instance.candidate)
     entity_type = data.get("entity_type", instance.entity_type)
 
     _validate_target(
-        lead=lead,
+        client=lead,
         candidate=candidate,
         entity_type=entity_type,
     )

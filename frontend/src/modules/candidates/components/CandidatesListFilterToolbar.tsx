@@ -69,6 +69,8 @@ type Props = {
     rangeStart?: number;
     rangeEnd?: number;
     totalCount?: number;
+    /** Appended after total count in range summary (e.g. "active profiles"). */
+    totalCountEntityLabel?: string;
     compact?: boolean;
     filterPanelLayout?: FilterPanelLayout;
     boundaryRef?: RefObject<HTMLElement | null>;
@@ -124,6 +126,7 @@ export function CandidatesListFilterToolbar({
     rangeStart = 0,
     rangeEnd = 0,
     totalCount = 0,
+    totalCountEntityLabel,
     compact = false,
     filterPanelLayout,
     boundaryRef,
@@ -619,13 +622,14 @@ export function CandidatesListFilterToolbar({
                                 onChange={(event) => setTextDraft((draft) => ({ ...draft, search: event.target.value }))}
                             />
                         </div>
-                        <p className="hidden shrink-0 text-[12px] text-gray-500 lg:block">
+                        <p className="shrink-0 text-[12px] text-gray-500">
                             Showing{' '}
                             <span className="font-semibold text-gray-700">
                                 {rangeStart}
                                 {totalCount > 0 ? `–${rangeEnd}` : ''}
                             </span>{' '}
                             of <span className="font-semibold text-gray-700">{totalCount}</span>
+                            {totalCountEntityLabel ? ` ${totalCountEntityLabel}` : ''}
                         </p>
                         <div className="ml-auto flex shrink-0 items-center gap-2">
                             {showFilterButton && activeFilterCount > 0 ? (

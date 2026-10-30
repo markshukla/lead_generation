@@ -8,8 +8,8 @@ import {
     useState,
     type PointerEvent as ReactPointerEvent,
 } from 'react';
-import Link from 'next/link';
-import { ArrowLeft, Mail } from 'lucide-react';
+import { Mail } from 'lucide-react';
+import { BackButton } from '@/components/navigation/BackButton';
 import { generateRequestKey } from '@/lib/generateRequestKey';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -510,13 +510,7 @@ export function BulkEmailPage({
                 onPointerDown={modal ? onHeaderPointerDown : undefined}
             >
                 {!modal ? (
-                    <Link
-                        href="/candidates"
-                        className="mb-2 inline-flex items-center gap-1.5 text-xs font-medium text-gray-500 transition hover:text-purple-700"
-                    >
-                        <ArrowLeft className="h-3.5 w-3.5" />
-                        Back to Candidates
-                    </Link>
+                    <BackButton className="mb-2 h-auto px-0 text-xs font-medium text-gray-500 hover:bg-transparent hover:text-purple-700" />
                 ) : null}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>

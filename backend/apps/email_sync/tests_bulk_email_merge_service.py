@@ -32,7 +32,7 @@ class BulkEmailMergeServiceTests(TestCase):
             company_domain="acme.com",
         )
         self.job = JobDescription.objects.create(
-            lead=self.lead,
+            client=self.lead,
             client_job_designation="Senior Data Engineer",
             job_location="Bengaluru",
             salary_min=1_200_000,
@@ -50,7 +50,7 @@ class BulkEmailMergeServiceTests(TestCase):
         CandidateJobCorelation.objects.create(
             candidate=self.candidate,
             job_description=self.job,
-            lead=self.lead,
+            client=self.lead,
             is_active=True,
         )
 
