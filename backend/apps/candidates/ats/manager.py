@@ -163,6 +163,7 @@ def create_and_queue_new_job_link(
     source: str,
     candidate_coordinator_id: int | None = None,
     sync_score: bool = False,
+    queue_score: bool = True,
 ) -> CandidateJobCorelation:
     """
     Create a CandidateJobCorelation row immediately and queue ATS scoring asynchronously.
@@ -194,7 +195,8 @@ def create_and_queue_new_job_link(
         ats_score=None,
         ats_feedback={},
     )
-    dispatch_compute_job_link_ats_score(link.pk, trigger="new_job_link")
+    if queue_score:
+        dispatch_compute_job_link_ats_score(link.pk, trigger="new_job_link")
     return link
 
 
