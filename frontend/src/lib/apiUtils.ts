@@ -6,6 +6,10 @@ import { resumeUploadTooLargeApiMessage } from '@/modules/candidates/utils/resum
  * Error:   { success: false, error: { code: string, message: string } }
  */
 
+/** Matches backend `PERMISSION_DENIED_USER_MESSAGE` for RBAC denials. */
+export const PERMISSION_DENIED_USER_MESSAGE =
+  "You don't have permission to perform this action.";
+
 /**
  * Flat field errors from `{ success, error: { fields: { field: message } } }` API envelope.
  */
@@ -97,7 +101,7 @@ export function getDocumentPreviewErrorMessage(
     return 'Please sign in again.';
   }
   if (status === 403) {
-    return `You don't have permission to view this ${resource}.`;
+    return extractApiErrorMessage(data) ?? PERMISSION_DENIED_USER_MESSAGE;
   }
   if (status === 404) {
     return extractApiErrorMessage(data) ?? `This ${resource} could not be found.`;
@@ -230,6 +234,10 @@ export function getApiError(err: unknown): string {
     return 'Your session expired. Please log out and sign in again.';
   }
 
+  if (e.response?.status === 403) {
+    return extractApiErrorMessage(e.response.data) ?? PERMISSION_DENIED_USER_MESSAGE;
+  }
+
   if (isUnreachableOrNetworkError(err)) {
     return unreachableMessage();
   }
@@ -250,6 +258,9 @@ export function getApiError(err: unknown): string {
     if (status === 502 || status === 503 || status === 504) {
       return 'The service is temporarily unavailable. Please try again in a moment.';
     }
+    if (status >= 500) {
+      return 'The server could not save this change. Please try again.';
+    }
     if (status === 0) {
       return unreachableMessage();
     }
@@ -260,6 +271,11 @@ export function getApiError(err: unknown): string {
     return resumeUploadTooLargeApiMessage();
   }
   if (data && typeof data === 'object') {
+    const fieldErrors = extractValidationFieldErrors(data);
+    const fieldMessages = Object.values(fieldErrors).filter(Boolean);
+    if (fieldMessages.length === 1) return fieldMessages[0];
+    if (fieldMessages.length > 1) return fieldMessages.join('; ');
+
     const envelopeMessage = extractApiErrorMessage(data);
     if (envelopeMessage) return envelopeMessage;
 
@@ -291,6 +307,9 @@ export function getApiError(err: unknown): string {
     }
     if (typeof obj.detail === 'string' && obj.detail) return obj.detail;
     if (typeof obj.message === 'string' && obj.message) return obj.message;
+  }
+  if (e.response?.status && e.response.status >= 500) {
+    return 'The server could not save this change. Please try again.';
   }
   return 'An unexpected error occurred. Please try again.';
 }
