@@ -25,24 +25,53 @@ function tryParseHttpUrl(url: string): URL | null {
     }
 }
 
+/** IPv4 host in env often is a stale EC2 IP while users browse via nginx on a domain. */
+function isIPv4Hostname(hostname: string): boolean {
+    return /^(?:\d{1,3}\.){3}\d{1,3}$/.test(hostname);
+}
+
+/**
+ * EC2/nginx deploy serves Django under the same host as Next.js (see deploy_frontend_ec2.sh).
+ * Ignore cross-host ``NEXT_PUBLIC_API_URL`` when it would bypass that proxy (legacy IP, mixed content).
+ * Distinct API hostnames (e.g. ``api.example.com`` over HTTPS) are still honored.
+ */
+function shouldPreferSameOriginOverCrossHostEnv(
+    pageHostname: string,
+    pageProtocol: string,
+    parsedEnv: URL,
+): boolean {
+    const configuredHost = parsedEnv.hostname;
+    if (configuredHost === pageHostname) {
+        return true;
+    }
+    if (isLocalHostname(configuredHost)) {
+        return true;
+    }
+    if (isIPv4Hostname(configuredHost)) {
+        return true;
+    }
+    if (pageProtocol === 'https:' && parsedEnv.protocol === 'http:') {
+        return true;
+    }
+    return false;
+}
+
 /**
  * Resolve the Django API base URL at request time.
  *
  * - **Local dev** (`localhost` / `127.0.0.1`): valid `NEXT_PUBLIC_API_URL` or `http://localhost:8000`
- * - **Deployed** (any other host): current page origin — works for EC2 IP, domain, http/https
- *   without rebuilding when the host changes (nginx proxies API paths to Django)
- * - **Explicit remote API** (`NEXT_PUBLIC_API_URL` set to a different host): use that URL
+ * - **Deployed** (any other host): `window.location.origin` when nginx proxies API paths on the same host
+ * - **Separate API host** (`NEXT_PUBLIC_API_URL` with a different HTTPS hostname): use that URL
  *
  * Invalid `NEXT_PUBLIC_API_URL` values never propagate: on deployed hosts we fall back to
- * `window.location.origin` (safer than returning a typo like `abcxyz`, which would break every
- * API call). On localhost we fall back to `http://localhost:8000`.
+ * `window.location.origin`. On localhost we fall back to `http://localhost:8000`.
  */
 export function resolveApiBaseUrl(): string {
     const envUrl = envApiUrl();
     const parsedEnv = tryParseHttpUrl(envUrl);
 
     if (typeof window !== 'undefined') {
-        const { hostname, origin } = window.location;
+        const { hostname, origin, protocol } = window.location;
 
         if (isLocalHostname(hostname)) {
             if (parsedEnv) {
@@ -57,11 +86,17 @@ export function resolveApiBaseUrl(): string {
         if (envUrl) {
             if (!parsedEnv) {
                 console.warn('Invalid NEXT_PUBLIC_API_URL:', envUrl);
-                // Safer than returning the raw env string — same-origin nginx proxy still works.
                 return origin;
             }
             const configuredHost = parsedEnv.hostname;
-            if (!isLocalHostname(configuredHost) && configuredHost !== hostname) {
+            if (configuredHost !== hostname) {
+                if (shouldPreferSameOriginOverCrossHostEnv(hostname, protocol, parsedEnv)) {
+                    console.warn(
+                        'NEXT_PUBLIC_API_URL host differs from page; using same-origin API proxy:',
+                        origin,
+                    );
+                    return origin;
+                }
                 return normalizeBaseUrl(parsedEnv.href);
             }
         }
