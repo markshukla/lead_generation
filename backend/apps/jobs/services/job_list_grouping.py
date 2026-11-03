@@ -20,6 +20,7 @@ from django.db.models import (
 from django.db.models.functions import Cast, Coalesce, Concat, Lower, Trim
 
 from apps.jobs.models import JobDescription
+from apps.jobs.selectors import JOB_LIST_DEFERRED_FIELDS
 
 
 def annotate_company_group_key(queryset: QuerySet[JobDescription]) -> QuerySet[JobDescription]:
@@ -74,9 +75,9 @@ def paginate_company_grouped_jobs(
     max_activity_by_key = {row["_group_key"]: row["max_activity"] for row in page_rows}
 
     page_jobs = list(
-        keyed.filter(_group_key__in=page_keys).select_related(
-            "lead", "lead__owner", "owner", "archived_by"
-        )
+        keyed.filter(_group_key__in=page_keys)
+        .defer(*JOB_LIST_DEFERRED_FIELDS)
+        .select_related("lead", "owner", "archived_by")
     )
 
     jobs_by_key: dict[str, list[JobDescription]] = defaultdict(list)

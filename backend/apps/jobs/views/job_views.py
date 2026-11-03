@@ -95,14 +95,16 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
             if kwargs.pop("deleted_only", False):
                 kwargs.pop("show_archived", None)
                 kwargs.pop("archived_only", None)
-                return job_selectors.get_deleted_job_queryset_for_user(
+                qs = job_selectors.get_deleted_job_queryset_for_user(
                     user=self.request.user,
                     **{k: v for k, v in kwargs.items() if k != "deleted_only"},
                 )
-            return job_selectors.get_job_queryset_for_user(
+                return qs.defer(*job_selectors.JOB_LIST_DEFERRED_FIELDS)
+            qs = job_selectors.get_job_queryset_for_user(
                 user=self.request.user,
                 **kwargs,
             )
+            return qs.defer(*job_selectors.JOB_LIST_DEFERRED_FIELDS)
         if self.action == "restore_deleted":
             return job_selectors.get_deleted_job_queryset_for_user(
                 user=self.request.user,
@@ -233,8 +235,12 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
     @extend_schema(tags=["Job Descriptions"], summary="Jobs dashboard stats")
     @action(detail=False, methods=["get"], url_path="stats")
     def stats(self, request):
+        raw = (request.query_params.get("include_applicants") or "1").strip().lower()
+        include_applicants = raw not in ("0", "false", "no")
         data = job_services.get_job_stats(
-            user=request.user, company_id=request.headers.get("X-Company-Id")
+            user=request.user,
+            company_id=request.headers.get("X-Company-Id"),
+            include_applicants=include_applicants,
         )
         return Response({"success": True, "data": data})
 

@@ -58,6 +58,7 @@ import {
 } from '@/modules/jobs/utils/jobsListSort';
 import { companiesService } from '@/modules/companies/services/companiesService';
 import { syncActiveCompanyId } from '@/lib/companyContext';
+import { apiClient } from '@/services/apiClient';
 import { leadsService } from '@/modules/leads/services/leadsService';
 import { useProfile } from '@/hooks/useProfile';
 import { buildFormErrorsFromApiError, getApiError } from '@/lib/apiUtils';
@@ -1471,6 +1472,8 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
     const searchParams = useSearchParams();
     const { profile, loading: profileLoading } = useProfile();
     const JOBS_PAGE_SIZE = 25;
+    /** Fewer companies per page = less JSON and faster first paint in grouped mode. */
+    const JOBS_COMPANY_GROUP_PAGE_SIZE = 18;
     const [jobs, setJobs] = useState<Job[]>([]);
     const [totalCount, setTotalCount] = useState(0);
     const [stats, setStats] = useState({ companies: 0, openPositions: 0, totalApplicants: 0, totalJobs: 0 });
@@ -1523,6 +1526,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
     );
     const [restoreDeletedSubmitting, setRestoreDeletedSubmitting] = useState(false);
     const restoreDeletedInFlightRef = useRef(false);
+    const jobsFetchAbortRef = useRef<AbortController | null>(null);
     const [companyContextReady, setCompanyContextReady] = useState(false);
     const { archiveJob, restoreJob, archiveJobs, restoreJobs } = useJobsArchiveActions();
 
@@ -1544,8 +1548,11 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
     const visibleJobIds = useMemo(() => visibleJobs.map((job) => job.id), [visibleJobs]);
     const { previewById: jobNotesPreviewById, isLoading: jobNotesPreviewLoading } = useBulkNotesPreview(
         'job_description',
-        visibleJobIds,
+        isLoading ? [] : visibleJobIds,
     );
+
+    const listPageSize =
+        tableGroupBy === 'company' && !showDeleted ? JOBS_COMPANY_GROUP_PAGE_SIZE : JOBS_PAGE_SIZE;
 
     /** Reopen Post New Job when returning from Clients with ?postJob=1&clientId= (leadId still accepted). */
     useEffect(() => {
@@ -1563,6 +1570,16 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
         }
         router.replace('/jobs', { scroll: false });
     }, [searchParams, router]);
+
+    /** Start tenant-scoped job fetch as soon as a stored company id exists (do not wait for profile). */
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const stored = localStorage.getItem('company_id')?.trim();
+        if (stored) {
+            apiClient.defaults.headers.common['X-Company-Id'] = stored;
+            setCompanyContextReady(true);
+        }
+    }, []);
 
     useEffect(() => {
         if (profileLoading) return;
@@ -1583,40 +1600,49 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
     }, []);
 
     const fetchJobs = useCallback(async () => {
+        jobsFetchAbortRef.current?.abort();
+        const controller = new AbortController();
+        jobsFetchAbortRef.current = controller;
         setIsLoading(true);
         setError('');
         try {
+            const useCompanyGroups = tableGroupBy === 'company' && !showDeleted;
             const listParams = {
                 search: searchDebounced || undefined,
                 page,
-                size: JOBS_PAGE_SIZE,
+                size: useCompanyGroups ? JOBS_COMPANY_GROUP_PAGE_SIZE : JOBS_PAGE_SIZE,
                 job_type: typeFilter && typeFilter !== 'all' ? typeFilter : undefined,
                 job_location: deptFilter && deptFilter !== 'all' ? deptFilter : undefined,
                 status: statusFilter && statusFilter !== 'all' ? statusFilter : undefined,
                 archived_only: showArchived && !showDeleted ? true : undefined,
                 deleted_only: showDeleted || undefined,
-                ordering: jobsListOrdering,
+                ...(useCompanyGroups ? {} : { ordering: jobsListOrdering }),
             };
-            const useCompanyGroups = tableGroupBy === 'company' && !showDeleted;
+            const requestConfig = { signal: controller.signal };
             if (useCompanyGroups) {
-                const res = await jobsService.getJobsGroupedByCompany(listParams);
+                const res = await jobsService.getJobsGroupedByCompany(listParams, requestConfig);
+                if (controller.signal.aborted) return;
                 const groups = res?.results ?? [];
                 setCompanyGroups(groups);
                 setJobs(groups.flatMap((g) => g.jobs));
                 setTotalCount(res?.count ?? 0);
             } else {
-                const res = await jobsService.getJobs(listParams);
+                const res = await jobsService.getJobs(listParams, requestConfig);
+                if (controller.signal.aborted) return;
                 setCompanyGroups(null);
                 setJobs(res?.results ?? []);
                 setTotalCount(res?.count ?? 0);
             }
         } catch (err) {
+            if (controller.signal.aborted) return;
             setError(getApiError(err) || 'Failed to load jobs.');
             setJobs([]);
             setCompanyGroups(null);
             setTotalCount(0);
         } finally {
-            setIsLoading(false);
+            if (!controller.signal.aborted) {
+                setIsLoading(false);
+            }
         }
     }, [
         searchDebounced,
@@ -1627,26 +1653,47 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
         showArchived,
         showDeleted,
         JOBS_PAGE_SIZE,
+        JOBS_COMPANY_GROUP_PAGE_SIZE,
         jobsListOrdering,
         tableGroupBy,
     ]);
 
-    const fetchStats = useCallback(async () => {
+    const fetchJobStatsFast = useCallback(async () => {
         setStatsLoading(true);
         try {
-            const s = await jobsService.getStats();
-            setStats({
-                companies: s?.companies ?? 0,
-                openPositions: s?.open_positions ?? 0,
-                totalApplicants: s?.total_applicants ?? 0,
-                totalJobs: s?.total_jobs ?? 0,
-            });
+            const s = await jobsService.getStats({ includeApplicants: false });
+            setStats((prev) => ({
+                companies: s?.companies ?? prev.companies,
+                openPositions: s?.open_positions ?? prev.openPositions,
+                totalJobs: s?.total_jobs ?? prev.totalJobs,
+                totalApplicants: prev.totalApplicants,
+            }));
         } catch {
-            setStats({ companies: 0, openPositions: 0, totalApplicants: 0, totalJobs: 0 });
+            /* keep prior stats */
         } finally {
             setStatsLoading(false);
         }
     }, []);
+
+    const fetchApplicantStat = useCallback(async () => {
+        try {
+            const s = await jobsService.getStats({ includeApplicants: true });
+            setStats((prev) => ({
+                ...prev,
+                companies: s?.companies ?? prev.companies,
+                openPositions: s?.open_positions ?? prev.openPositions,
+                totalJobs: s?.total_jobs ?? prev.totalJobs,
+                totalApplicants: s?.total_applicants ?? prev.totalApplicants,
+            }));
+        } catch {
+            /* keep prior stats */
+        }
+    }, []);
+
+    const refreshDashboardStats = useCallback(async () => {
+        await fetchJobStatsFast();
+        await fetchApplicantStat();
+    }, [fetchJobStatsFast, fetchApplicantStat]);
 
     const fetchLocationOptions = useCallback(async () => {
         try {
@@ -1670,13 +1717,14 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
 
     useEffect(() => {
         if (!companyContextReady) return;
-        fetchStats();
-    }, [fetchStats, companyContextReady]);
+        void fetchJobStatsFast();
+    }, [fetchJobStatsFast, companyContextReady]);
 
     useEffect(() => {
-        if (!companyContextReady) return;
+        if (!companyContextReady || isLoading) return;
+        void fetchApplicantStat();
         fetchLocationOptions();
-    }, [fetchLocationOptions, companyContextReady]);
+    }, [companyContextReady, isLoading, fetchApplicantStat, fetchLocationOptions]);
 
     const locationSelectOptions = useMemo(() => {
         if (deptFilter === 'all' || locationOptions.includes(deptFilter)) return locationOptions;
@@ -1964,7 +2012,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
             }
             setArchiveConfirm(null);
             await fetchJobs();
-            await fetchStats();
+            await refreshDashboardStats();
         } catch (err) {
             setError(getApiError(err) || 'Archive action failed.');
         } finally {
@@ -1982,7 +2030,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
             setDeleteConfirm(null);
             toast.success('Job deleted.');
             await fetchJobs();
-            await fetchStats();
+            await refreshDashboardStats();
         } catch (err) {
             toast.error(getApiError(err) || 'Failed to delete job.');
         } finally {
@@ -2000,7 +2048,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
             setRestoreDeletedConfirm(null);
             toast.success('Job restored.');
             await fetchJobs();
-            await fetchStats();
+            await refreshDashboardStats();
         } catch (err) {
             toast.error(getApiError(err) || 'Failed to restore job.');
         } finally {
@@ -3046,7 +3094,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                 <TablePagination
                     currentPage={page}
                     totalCount={totalCount}
-                    pageSize={JOBS_PAGE_SIZE}
+                    pageSize={listPageSize}
                     onPageChange={setPage}
                     entityLabel={tableGroupBy === 'company' && companyGroups ? 'companies' : 'jobs'}
                     isLoading={isLoading}
@@ -3070,7 +3118,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                 : [savedJob, ...prev];
                         });
                         fetchJobs();
-                        fetchStats();
+                        void refreshDashboardStats();
                     }}
                 />
             )}

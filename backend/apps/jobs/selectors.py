@@ -14,6 +14,9 @@ from apps.jobs.models import JobDescription
 from apps.leads.models import Lead
 from core.filters.filter_options import dedupe_filter_options
 
+# Large JSON columns not used on the Jobs list table — defer for faster reads.
+JOB_LIST_DEFERRED_FIELDS = ("activity_timeline", "next_actions")
+
 ARCHIVE_QUERY_SHOW_ARCHIVED = "show_archived"
 ARCHIVE_QUERY_ARCHIVED_ONLY = "archived_only"
 DELETE_QUERY_DELETED_ONLY = "deleted_only"

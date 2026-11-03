@@ -35,7 +35,12 @@ from apps.leads.models import Lead
 from core.utils import update_instance
 
 
-def get_job_stats(user, company_id: Optional[str] = None) -> dict:
+def get_job_stats(
+    user,
+    company_id: Optional[str] = None,
+    *,
+    include_applicants: bool = True,
+) -> dict:
     """Return aggregate counts for the Jobs Management dashboard."""
     from django.db.models import Count
 
@@ -43,14 +48,15 @@ def get_job_stats(user, company_id: Optional[str] = None) -> dict:
     job_agg = qs.aggregate(total_jobs=Count("pk"), companies=Count("lead", distinct=True))
     total_jobs = int(job_agg["total_jobs"] or 0)
     companies_count = int(job_agg["companies"] or 0)
-    candidates_qs = candidate_selectors.get_candidate_queryset(user=user)
-    total_applicants = candidates_qs.count()
-    return {
+    payload = {
         "companies": companies_count,
         "open_positions": total_jobs,
-        "total_applicants": total_applicants,
         "total_jobs": total_jobs,
     }
+    if include_applicants:
+        candidates_qs = candidate_selectors.get_candidate_queryset(user=user)
+        payload["total_applicants"] = candidates_qs.count()
+    return payload
 
 
 def _lock_leads_for_client_job_id_allocation(lead: Lead) -> None:

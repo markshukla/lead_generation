@@ -219,8 +219,11 @@ export const jobsService = {
         return aggregated;
     },
 
-    async getStats() {
-        const response = await apiClient.get(API_ROUTES.jobs.stats);
+    async getStats(options?: { includeApplicants?: boolean }) {
+        const includeApplicants = options?.includeApplicants !== false;
+        const response = await apiClient.get(API_ROUTES.jobs.stats, {
+            params: { include_applicants: includeApplicants ? '1' : '0' },
+        });
         return unwrapApiResponse<JobsStatsResponse>(response.data);
     },
 
