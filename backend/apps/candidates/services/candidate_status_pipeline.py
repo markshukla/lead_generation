@@ -121,5 +121,9 @@ def apply_candidate_status_from_interview_qna(qna: InterviewQnA) -> Candidate | 
         from apps.candidates.services.candidate_service import restore_job_shortlist_membership
 
         restore_job_shortlist_membership(candidate=updated, job=qna.job)
+    if qna.job_id:
+        from apps.jobs.services.job_activity import touch_job_last_activity
+
+        touch_job_last_activity(qna.job_id)
     qna.candidate = updated
     return updated

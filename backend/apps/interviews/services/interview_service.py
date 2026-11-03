@@ -63,9 +63,9 @@ def create_interview_qna(*, validated_data: dict, user, company_id: Optional[str
         ) from exc
     apply_candidate_status_from_interview_qna(instance)
     if instance.job_id:
-        from apps.jobs.services.job_activity import touch_job_updated_at
+        from apps.jobs.services.job_activity import touch_job_last_activity
 
-        touch_job_updated_at(instance.job_id)
+        touch_job_last_activity(instance.job_id)
     return instance
 
 
@@ -100,9 +100,9 @@ def update_interview_qna(
         ) from exc
     apply_candidate_status_from_interview_qna(updated)
     if qna_changed and updated.job_id:
-        from apps.jobs.services.job_activity import touch_job_updated_at
+        from apps.jobs.services.job_activity import touch_job_last_activity
 
-        touch_job_updated_at(updated.job_id)
+        touch_job_last_activity(updated.job_id)
     return updated
 
 

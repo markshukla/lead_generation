@@ -30,7 +30,7 @@ import { LocationSuggestInput } from '@/components/ui/LocationSuggestInput';
 import { StatusDropdown } from '@/components/ui/StatusDropdown';
 import { jobCompanyKey, isJobArchived, areAllJobsArchived } from '@/modules/jobs/archive/jobsArchive';
 import { useJobsArchiveActions } from '@/modules/jobs/hooks/useJobsArchive';
-import { jobsService, Job, CreateJobPayload, type JobOwner, type JobWritablePayload } from '@/modules/jobs/services/jobsService';
+import { jobsService, Job, CreateJobPayload, type JobCompanyGroup, type JobOwner, type JobWritablePayload } from '@/modules/jobs/services/jobsService';
 import {
     formatOwnerOptionLabel,
     getJobOwnerDisplayFromJob,
@@ -46,9 +46,12 @@ import { API_ROUTES } from '@/services/apiRoutes';
 import { RelatedJobOpeningsModal } from '@/modules/jobs/components/RelatedJobOpeningsModal';
 import { getRelatedJobOpenings } from '@/modules/jobs/jobOpeningsUtils';
 import {
+    compareJobsByActivityAt,
+    compareJobsByActivityAtDesc,
     compareJobsByCreatedAtDesc,
     compareJobsByUpdatedAt,
     compareJobsByUpdatedAtDesc,
+    newestJobByActivityAt,
     newestJobByCreatedAt,
     newestJobByUpdatedAt,
     sortJobGroupEntries,
@@ -192,6 +195,11 @@ const formatJobUpdatedAt = (dateStr?: string) => {
 };
 
 const JOBS_LIST_UPDATED_SORT_KEY = 'updated_at';
+const JOBS_LIST_ACTIVITY_SORT_KEY = 'last_activity_at';
+
+function jobListActivityDisplayAt(job: Job): string | undefined {
+    return job.last_activity_at ?? job.updated_at;
+}
 
 const formatJobType = (type?: string) => {
     if (!type) return '—';
@@ -1500,6 +1508,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
         jobTitle: string;
         links: string[];
     } | null>(null);
+    const [companyGroups, setCompanyGroups] = useState<JobCompanyGroup[] | null>(null);
     const [tableGroupBy, setTableGroupBy] = useState<JobsTableGroupBy>('company');
     const [columnSort, setColumnSort] = useState<TableSortState>(null);
     const [showArchived, setShowArchived] = useState(false);
@@ -1562,10 +1571,10 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
     }, [profileLoading, profile?.companies]);
 
     const jobsListOrdering = useMemo(() => {
-        if (columnSort?.key === JOBS_LIST_UPDATED_SORT_KEY) {
-            return `${columnSort.direction === 'desc' ? '-' : ''}${JOBS_LIST_UPDATED_SORT_KEY}`;
+        if (columnSort?.key === JOBS_LIST_ACTIVITY_SORT_KEY) {
+            return `${columnSort.direction === 'desc' ? '-' : ''}${JOBS_LIST_ACTIVITY_SORT_KEY}`;
         }
-        return '-updated_at';
+        return '-last_activity_at';
     }, [columnSort]);
 
     const toggleColumnSort = useCallback((key: string) => {
@@ -1577,7 +1586,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
         setIsLoading(true);
         setError('');
         try {
-            const res = await jobsService.getJobs({
+            const listParams = {
                 search: searchDebounced || undefined,
                 page,
                 size: JOBS_PAGE_SIZE,
@@ -1587,14 +1596,24 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                 archived_only: showArchived && !showDeleted ? true : undefined,
                 deleted_only: showDeleted || undefined,
                 ordering: jobsListOrdering,
-            });
-            const list = res?.results ?? [];
-            const count = res?.count ?? 0;
-            setJobs(Array.isArray(list) ? list : []);
-            setTotalCount(count);
+            };
+            const useCompanyGroups = tableGroupBy === 'company' && !showDeleted;
+            if (useCompanyGroups) {
+                const res = await jobsService.getJobsGroupedByCompany(listParams);
+                const groups = res?.results ?? [];
+                setCompanyGroups(groups);
+                setJobs(groups.flatMap((g) => g.jobs));
+                setTotalCount(res?.count ?? 0);
+            } else {
+                const res = await jobsService.getJobs(listParams);
+                setCompanyGroups(null);
+                setJobs(res?.results ?? []);
+                setTotalCount(res?.count ?? 0);
+            }
         } catch (err) {
             setError(getApiError(err) || 'Failed to load jobs.');
             setJobs([]);
+            setCompanyGroups(null);
             setTotalCount(0);
         } finally {
             setIsLoading(false);
@@ -1609,6 +1628,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
         showDeleted,
         JOBS_PAGE_SIZE,
         jobsListOrdering,
+        tableGroupBy,
     ]);
 
     const fetchStats = useCallback(async () => {
@@ -1833,14 +1853,14 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
     }, [tableGroupBy, groupedByCompany, groupedByJobTitle, columnSort]);
 
     const compareExpandedJobs = useMemo(() => {
-        if (columnSort?.key === JOBS_LIST_UPDATED_SORT_KEY) {
+        if (columnSort?.key === JOBS_LIST_ACTIVITY_SORT_KEY) {
             const direction = columnSort.direction;
-            return (a: Job, b: Job) => compareJobsByUpdatedAt(a, b, direction);
+            return (a: Job, b: Job) => compareJobsByActivityAt(a, b, direction);
         }
         if (tableGroupBy === 'company') {
             return compareJobsByCreatedAtDesc;
         }
-        return compareJobsByUpdatedAtDesc;
+        return compareJobsByActivityAtDesc;
     }, [columnSort, tableGroupBy]);
 
     useEffect(() => {
@@ -2794,7 +2814,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                 <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>
                                     <TableSortHeader
                                         label="Updated"
-                                        sortKey={JOBS_LIST_UPDATED_SORT_KEY}
+                                        sortKey={JOBS_LIST_ACTIVITY_SORT_KEY}
                                         sort={columnSort}
                                         onSort={toggleColumnSort}
                                         align="left"
@@ -3014,7 +3034,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                     totalCount={totalCount}
                     pageSize={JOBS_PAGE_SIZE}
                     onPageChange={setPage}
-                    entityLabel="jobs"
+                    entityLabel={tableGroupBy === 'company' && companyGroups ? 'companies' : 'jobs'}
                     isLoading={isLoading}
                 />
             </div>

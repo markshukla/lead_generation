@@ -8,6 +8,7 @@ from django.conf import settings
 from django.contrib.postgres.fields import ArrayField
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
 
 from core import enums
 from core.models import BaseModel
@@ -161,6 +162,12 @@ class JobDescription(BaseModel):
         default=list,
         blank=True,
         help_text="Manual recruiter notes for job workspace next actions (list of strings).",
+    )
+
+    last_activity_at = models.DateTimeField(
+        db_index=True,
+        default=timezone.now,
+        help_text="Last meaningful job or job-scoped recruitment activity (sorting).",
     )
 
     class Meta:
