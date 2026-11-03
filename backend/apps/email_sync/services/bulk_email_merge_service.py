@@ -131,7 +131,7 @@ def resolve_job_for_bulk_email(
     queryset = job_selectors.get_job_queryset_for_user(
         user=user,
         company_id=company_id,
-    ).select_related("client")
+    ).select_related("lead")
     if job_id is not None:
         return queryset.filter(pk=job_id).first()
 
