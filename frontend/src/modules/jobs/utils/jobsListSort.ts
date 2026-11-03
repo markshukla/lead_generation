@@ -40,6 +40,23 @@ export function compareJobsByActivityAtDesc(a: Job, b: Job): number {
     return compareJobsByActivityAt(a, b, 'desc');
 }
 
+export const JOBS_ACTIVITY_SORT_FIELD = 'last_activity_at';
+
+/** Default Jobs list sort: latest recruitment activity first (matches API default). */
+export function isDefaultJobsActivitySort(
+    columnSort: { key: string; direction: 'asc' | 'desc' } | null | undefined,
+): boolean {
+    return (
+        !columnSort ||
+        (columnSort.key === JOBS_ACTIVITY_SORT_FIELD && columnSort.direction === 'desc')
+    );
+}
+
+/** Ensure job rows are newest-activity-first (stable tie-break on id). */
+export function sortJobsByActivityDesc(jobs: Job[]): Job[] {
+    return [...jobs].sort(compareJobsByActivityAtDesc);
+}
+
 /** @deprecated Use compareJobsByActivityAtDesc. */
 export function compareJobsByUpdatedAtDesc(a: Job, b: Job): number {
     return compareJobsByActivityAtDesc(a, b);

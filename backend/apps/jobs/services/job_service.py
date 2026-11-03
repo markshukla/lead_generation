@@ -103,9 +103,17 @@ def create_job(*, validated_data: dict) -> JobDescription:
 
 @transaction.atomic
 def update_job(instance: JobDescription, validated_data: dict) -> JobDescription:
+    if not validated_data:
+        return instance
+    prior = {field: getattr(instance, field) for field in validated_data}
     should_refresh_ats = job_update_affects_ats_scoring(instance, validated_data)
     jd_updated = "jd_description" in validated_data and validated_data.get("jd_description") is not None
     updated = update_instance(instance, validated_data)
+    if any(getattr(updated, field) != prior[field] for field in validated_data):
+        from apps.jobs.services.job_activity import touch_job_last_activity
+
+        touch_job_last_activity(updated.pk)
+        updated.refresh_from_db()
     if jd_updated and updated.jd_description:
         from apps.candidates.ats.text_sources import extract_and_persist_jd_raw_text
 

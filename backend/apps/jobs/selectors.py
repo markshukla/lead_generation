@@ -207,7 +207,7 @@ def get_job_queryset_for_user(
     """
     base = (
         JobDescription.objects.select_related("lead", "lead__owner", "owner", "archived_by")
-        .order_by("-created_at")
+        .order_by("-last_activity_at", "-pk")
     )
     qs = _apply_job_auth_scope(user=user, company_id=company_id, base=base)
 

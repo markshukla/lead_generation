@@ -48,13 +48,11 @@ import { getRelatedJobOpenings } from '@/modules/jobs/jobOpeningsUtils';
 import {
     compareJobsByActivityAt,
     compareJobsByActivityAtDesc,
-    compareJobsByCreatedAtDesc,
-    compareJobsByUpdatedAt,
-    compareJobsByUpdatedAtDesc,
+    isDefaultJobsActivitySort,
     newestJobByActivityAt,
     newestJobByCreatedAt,
-    newestJobByUpdatedAt,
     sortJobGroupEntries,
+    sortJobsByActivityDesc,
 } from '@/modules/jobs/utils/jobsListSort';
 import { companiesService } from '@/modules/companies/services/companiesService';
 import { syncActiveCompanyId } from '@/lib/companyContext';
@@ -1513,7 +1511,10 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
     } | null>(null);
     const [companyGroups, setCompanyGroups] = useState<JobCompanyGroup[] | null>(null);
     const [tableGroupBy, setTableGroupBy] = useState<JobsTableGroupBy>('company');
-    const [columnSort, setColumnSort] = useState<TableSortState>(null);
+    const [columnSort, setColumnSort] = useState<TableSortState>({
+        key: JOBS_LIST_ACTIVITY_SORT_KEY,
+        direction: 'desc',
+    });
     const [showArchived, setShowArchived] = useState(false);
     const [showDeleted, setShowDeleted] = useState(false);
     const [archiveConfirm, setArchiveConfirm] = useState<JobsArchiveConfirmState | null>(null);
@@ -1622,7 +1623,10 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
             if (useCompanyGroups) {
                 const res = await jobsService.getJobsGroupedByCompany(listParams, requestConfig);
                 if (controller.signal.aborted) return;
-                const groups = res?.results ?? [];
+                const groups = (res?.results ?? []).map((g) => ({
+                    ...g,
+                    jobs: sortJobsByActivityDesc(g.jobs ?? []),
+                }));
                 setCompanyGroups(groups);
                 setJobs(groups.flatMap((g) => g.jobs));
                 setTotalCount(res?.count ?? 0);
@@ -1630,7 +1634,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                 const res = await jobsService.getJobs(listParams, requestConfig);
                 if (controller.signal.aborted) return;
                 setCompanyGroups(null);
-                setJobs(res?.results ?? []);
+                setJobs(sortJobsByActivityDesc(res?.results ?? []));
                 setTotalCount(res?.count ?? 0);
             }
         } catch (err) {
@@ -1895,29 +1899,38 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
     );
 
     const tableGroupEntries = useMemo(() => {
-        if (columnSort?.key === JOBS_LIST_UPDATED_SORT_KEY) {
-            const entries =
-                tableGroupBy === 'company'
-                    ? Object.entries(groupedByCompany)
-                    : Object.entries(groupedByJobTitle);
+        const companyEntries: [string, Job[]][] =
+            tableGroupBy === 'company' && companyGroups?.length
+                ? companyGroups.map((g) => [g.company_name, g.jobs ?? []])
+                : Object.entries(groupedByCompany);
+        const titleEntries = Object.entries(groupedByJobTitle);
+
+        if (isDefaultJobsActivitySort(columnSort)) {
+            if (tableGroupBy === 'company' && companyGroups?.length) {
+                return companyEntries;
+            }
+            return sortJobGroupEntries(
+                tableGroupBy === 'company' ? companyEntries : titleEntries,
+                'desc',
+            );
+        }
+        if (columnSort?.key === JOBS_LIST_UPDATED_SORT_KEY || columnSort?.key === JOBS_LIST_ACTIVITY_SORT_KEY) {
+            const entries = tableGroupBy === 'company' ? companyEntries : titleEntries;
             return sortJobGroupEntries(entries, columnSort.direction);
         }
         if (tableGroupBy === 'company') {
-            return sortJobGroupEntries(Object.entries(groupedByCompany));
+            return sortJobGroupEntries(companyEntries);
         }
-        return sortJobGroupEntries(Object.entries(groupedByJobTitle));
-    }, [tableGroupBy, groupedByCompany, groupedByJobTitle, columnSort]);
+        return sortJobGroupEntries(titleEntries);
+    }, [tableGroupBy, groupedByCompany, groupedByJobTitle, columnSort, companyGroups]);
 
     const compareExpandedJobs = useMemo(() => {
-        if (columnSort?.key === JOBS_LIST_ACTIVITY_SORT_KEY) {
+        if (columnSort?.key === JOBS_LIST_ACTIVITY_SORT_KEY || columnSort?.key === JOBS_LIST_UPDATED_SORT_KEY) {
             const direction = columnSort.direction;
             return (a: Job, b: Job) => compareJobsByActivityAt(a, b, direction);
         }
-        if (tableGroupBy === 'company') {
-            return compareJobsByCreatedAtDesc;
-        }
         return compareJobsByActivityAtDesc;
-    }, [columnSort, tableGroupBy]);
+    }, [columnSort]);
 
     useEffect(() => {
         setExpandedRows(new Set());
@@ -2144,7 +2157,8 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
             if (field === 'job_type') payload.job_type = inlineDraft.job_type;
             if (field === 'status') payload.status = inlineDraft.status;
             const updated = await jobsService.updateJob(job.id, payload);
-            setJobs((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+            setJobs((prev) => sortJobsByActivityDesc(prev.map((item) => (item.id === updated.id ? updated : item))));
+            void fetchJobs();
             cancelInlineEdit();
         } catch (err) {
             alert(getApiError(err) || 'Failed to update job.');
@@ -2517,9 +2531,9 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
             </td>
             <td
                 className="px-4 py-2 text-sm text-gray-500 whitespace-nowrap"
-                title={formatJobUpdatedAt(job.updated_at)}
+                title={formatJobUpdatedAt(jobListActivityDisplayAt(job))}
             >
-                {formatJobUpdatedAt(job.updated_at)}
+                {formatJobUpdatedAt(jobListActivityDisplayAt(job))}
             </td>
             <td className="px-4 py-2 text-sm text-gray-500">
                 <JobNotesCell
@@ -2918,9 +2932,14 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                             ) : tableGroupBy === 'company' ? (
                                 tableGroupEntries.map(([companyName, companyJobs]) => {
                                     const firstJob = newestJobByCreatedAt(companyJobs);
-                                    const latestUpdatedJob = newestJobByUpdatedAt(companyJobs);
+                                    const latestActivityJob = newestJobByActivityAt(companyJobs);
                                     const isCompanyExpanded = expandedCompanies.has(companyName);
                                     const openingsCount = companyJobs.length;
+                                    const groupActivityAt =
+                                        companyGroups?.find((g) => g.company_name === companyName)
+                                            ?.last_activity_at ??
+                                        jobListActivityDisplayAt(latestActivityJob);
+                                    const companyActivityLabel = formatJobUpdatedAt(groupActivityAt);
 
                                     return (
                                         <React.Fragment key={`company-${companyName}`}>
@@ -2962,9 +2981,9 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                                 </td>
                                                 <td
                                                     className="px-4 py-3 text-sm text-gray-500 whitespace-nowrap"
-                                                    title={formatJobUpdatedAt(latestUpdatedJob.updated_at)}
+                                                    title={companyActivityLabel}
                                                 >
-                                                    {formatJobUpdatedAt(latestUpdatedJob.updated_at)}
+                                                    {companyActivityLabel}
                                                 </td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">—</td>
                                                 <td className="px-4 py-3 text-center text-sm text-gray-400">—</td>
@@ -3003,7 +3022,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                             ) : (
                                 tableGroupEntries.map(([groupKey, groupJobs]) => {
                                     const firstJob = groupJobs[0];
-                                    const latestUpdatedJob = newestJobByUpdatedAt(groupJobs);
+                                    const latestActivityJob = newestJobByActivityAt(groupJobs);
                                     const jobId = firstJob.id;
                                     const isExpanded = expandedRows.has(jobId);
                                     const openingsCount = groupJobs.length;
@@ -3048,9 +3067,9 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                                 </td>
                                                 <td
                                                     className="px-4 py-3 text-sm text-gray-500 whitespace-nowrap"
-                                                    title={formatJobUpdatedAt(latestUpdatedJob.updated_at)}
+                                                    title={formatJobUpdatedAt(jobListActivityDisplayAt(latestActivityJob))}
                                                 >
-                                                    {formatJobUpdatedAt(latestUpdatedJob.updated_at)}
+                                                    {formatJobUpdatedAt(jobListActivityDisplayAt(latestActivityJob))}
                                                 </td>
                                                 <td className="px-4 py-3 text-sm text-gray-500">—</td>
                                                 <td className="px-4 py-3 text-center text-sm text-gray-400">—</td>

@@ -86,7 +86,7 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
     pagination_class = custom_pagination.CustomPagination
     search_fields = SEARCH_FIELDS
     ordering_fields = ORDERING_FIELDS
-    ordering = ["-created_at"]
+    ordering = ["-last_activity_at"]
 
     def get_queryset(self):
         company_id = self.request.headers.get("X-Company-Id") or None

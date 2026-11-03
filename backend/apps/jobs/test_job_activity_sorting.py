@@ -260,7 +260,7 @@ class JobDualTimestampTests(APITestCase):
         )
         self.job.refresh_from_db()
 
-    def test_job_metadata_edit_updates_updated_at_not_last_activity(self):
+    def test_job_metadata_edit_bumps_last_activity(self):
         activity_before = self.job.last_activity_at
         updated_before = self.job.updated_at
         response = self.client.patch(
@@ -271,6 +271,18 @@ class JobDualTimestampTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.job.refresh_from_db()
         self.assertGreater(self.job.updated_at, updated_before)
+        self.assertGreater(self.job.last_activity_at, activity_before)
+
+    def test_job_metadata_noop_patch_does_not_bump_last_activity(self):
+        activity_before = self.job.last_activity_at
+        designation = self.job.client_job_designation or ""
+        response = self.client.patch(
+            f"/jobs/job-descriptions/{self.job.pk}/",
+            {"client_job_designation": designation},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.job.refresh_from_db()
         self.assertEqual(self.job.last_activity_at, activity_before)
 
     def test_flat_list_without_group_by_unchanged_shape(self):

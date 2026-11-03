@@ -4,6 +4,7 @@ import {
     compareJobGroupsByMaxUpdatedAtDesc,
     compareJobsByCreatedAtDesc,
     compareJobsByUpdatedAtDesc,
+    isDefaultJobsActivitySort,
     jobCreatedAtMs,
     jobUpdatedAtMs,
     maxCreatedAtMs,
@@ -11,11 +12,44 @@ import {
     newestJobByCreatedAt,
     sortJobGroupEntries,
     sortJobGroupEntriesByCreatedAtDesc,
+    sortJobsByActivityDesc,
 } from '@/modules/jobs/utils/jobsListSort';
 
 function job(partial: Partial<Job> & { id: number }): Job {
     return { ...partial, id: partial.id };
 }
+
+describe('isDefaultJobsActivitySort', () => {
+    it('treats null and explicit last_activity_at desc as default', () => {
+        expect(isDefaultJobsActivitySort(null)).toBe(true);
+        expect(isDefaultJobsActivitySort({ key: 'last_activity_at', direction: 'desc' })).toBe(true);
+    });
+
+    it('returns false for asc or other keys', () => {
+        expect(isDefaultJobsActivitySort({ key: 'last_activity_at', direction: 'asc' })).toBe(false);
+        expect(isDefaultJobsActivitySort({ key: 'updated_at', direction: 'desc' })).toBe(false);
+    });
+});
+
+describe('sortJobsByActivityDesc', () => {
+    it('orders by last_activity_at newest first', () => {
+        const sorted = sortJobsByActivityDesc([
+            job({ id: 1, last_activity_at: '2026-01-01T00:00:00.000Z' }),
+            job({ id: 2, last_activity_at: '2026-10-30T00:00:00.000Z' }),
+            job({ id: 3, last_activity_at: '2026-06-01T00:00:00.000Z' }),
+        ]);
+        expect(sorted.map((j) => j.id)).toEqual([2, 3, 1]);
+    });
+
+    it('preserves backend company-group order when already sorted', () => {
+        const input = [
+            job({ id: 10, last_activity_at: '2026-10-30T09:10:26.408011Z' }),
+            job({ id: 7, last_activity_at: '2026-10-30T09:09:53.645075Z' }),
+            job({ id: 1, last_activity_at: '2026-10-06T07:04:31.401405Z' }),
+        ];
+        expect(sortJobsByActivityDesc(input).map((j) => j.id)).toEqual([10, 7, 1]);
+    });
+});
 
 describe('jobUpdatedAtMs', () => {
     it('prefers last_activity_at when present', () => {
