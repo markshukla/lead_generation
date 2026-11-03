@@ -53,6 +53,14 @@ export interface Job {
     archived_by?: JobArchivedBy | null;
     created_at?: string;
     updated_at?: string;
+    last_activity_at?: string;
+}
+
+export interface JobCompanyGroup {
+    company_name: string;
+    job_count: number;
+    last_activity_at?: string;
+    jobs: Job[];
 }
 
 export interface JobsListResponse {
@@ -60,6 +68,13 @@ export interface JobsListResponse {
     next: string | null;
     previous: string | null;
     results: Job[];
+}
+
+export interface JobsCompanyGroupedListResponse {
+    count: number;
+    next: string | null;
+    previous: string | null;
+    results: JobCompanyGroup[];
 }
 
 export interface JobsStatsResponse {
@@ -90,6 +105,14 @@ export interface JobsListParams {
     page?: number;
     size?: number;
     ordering?: string;
+    /** Paginate by company; each result includes all matching jobs for that company. */
+    list_group_by?: 'company';
+}
+
+export type JobsListResult = Job | JobCompanyGroup;
+
+function isJobCompanyGroup(row: JobsListResult): row is JobCompanyGroup {
+    return typeof row === 'object' && row !== null && 'jobs' in row && Array.isArray((row as JobCompanyGroup).jobs);
 }
 
 export interface BestMatchCountsResponse {
@@ -151,13 +174,30 @@ const LINKING_REQUEST_TIMEOUT_MS = 60_000;
 
 export const jobsService = {
     async getJobs(params?: JobsListParams, config?: { signal?: AbortSignal; timeout?: number }) {
+        const { list_group_by: _groupBy, ...flatParams } = params ?? {};
         const response = await apiClient.get(API_ROUTES.jobs.list, {
-            params,
+            params: flatParams,
             signal: config?.signal,
             timeout: config?.timeout,
         });
         return unwrapApiResponse<JobsListResponse>(response.data);
     },
+
+
+    async getJobsGroupedByCompany(
+        params?: JobsListParams,
+        config?: { signal?: AbortSignal; timeout?: number },
+    ) {
+        const response = await apiClient.get(API_ROUTES.jobs.list, {
+            params: { ...params, list_group_by: 'company' as const },
+            signal: config?.signal,
+            timeout: config?.timeout,
+        });
+        return unwrapApiResponse<JobsCompanyGroupedListResponse>(response.data);
+    },
+
+    /** True when list API returned company groups (`list_group_by=company`). */
+    isJobCompanyGroup,
 
     /**
      * Job postings for link selectors (bulk import fallback).

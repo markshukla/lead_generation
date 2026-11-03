@@ -10,7 +10,7 @@ LINKEDIN_JOB_EXAMPLE = "https://linkedin.com/jobs/view/123"
 
 # ViewSet filter config
 SEARCH_FIELDS = ["client_job_designation", "industry_designation", "job_location", "lead__company_name"]
-ORDERING_FIELDS = ["created_at", "updated_at", "salary_min", "salary_max", "experience_min"]
+ORDERING_FIELDS = ["created_at", "updated_at", "last_activity_at", "salary_min", "salary_max", "experience_min"]
 
 JOB_TYPE_ENUM = [value for value, _label in enums.JobTypeChoice.choices]
 JOB_TYPE_LABELS = {value: label for value, label in enums.JobTypeChoice.choices}

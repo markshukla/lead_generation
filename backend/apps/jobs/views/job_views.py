@@ -29,6 +29,7 @@ from apps.jobs.serializers import (
     JobDescriptionParseTextSerializer,
     RemoveFromShortlistSerializer,
 )
+from apps.jobs.services.job_list_grouping import paginate_company_grouped_jobs
 from apps.jobs.api_descriptions import (
     SEARCH_FIELDS,
     ORDERING_FIELDS,
@@ -115,6 +116,64 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
         return job_selectors.get_job_queryset_for_user(
             user=self.request.user,
             **_job_query_kwargs(self.request, for_list=False),
+        )
+
+
+    def list(self, request, *args, **kwargs):
+        group_by = (request.query_params.get("list_group_by") or "").strip().lower()
+        if group_by != "company":
+            return super().list(request, *args, **kwargs)
+
+        queryset = self.filter_queryset(self.get_queryset())
+        paginator = self.pagination_class()
+        paginator.request = request
+        page_size = paginator.get_page_size(request)
+        try:
+            page_number = int(request.query_params.get(paginator.page_query_param, 1) or 1)
+        except (TypeError, ValueError):
+            page_number = 1
+        page_number = max(1, page_number)
+
+        total_companies, groups = paginate_company_grouped_jobs(
+            queryset=queryset,
+            page=page_number,
+            page_size=page_size,
+        )
+
+        payload_groups = []
+        for group in groups:
+            payload_groups.append(
+                {
+                    "company_name": group["company_name"],
+                    "job_count": group["job_count"],
+                    "last_activity_at": group["last_activity_at"],
+                    "jobs": JobDescriptionListSerializer(
+                        group["jobs"],
+                        many=True,
+                        context=self.get_serializer_context(),
+                    ).data,
+                }
+            )
+
+        base_url = request.build_absolute_uri()
+
+        def _page_url(page: int) -> str:
+            from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+
+            parsed = urlparse(base_url)
+            query = dict(parse_qsl(parsed.query, keep_blank_values=True))
+            query[paginator.page_query_param] = str(page)
+            return urlunparse(parsed._replace(query=urlencode(query)))
+
+        has_next = page_number * page_size < total_companies
+        has_previous = page_number > 1
+        return Response(
+            {
+                "count": total_companies,
+                "next": _page_url(page_number + 1) if has_next else None,
+                "previous": _page_url(page_number - 1) if has_previous else None,
+                "results": payload_groups,
+            }
         )
 
     def filter_queryset(self, queryset):

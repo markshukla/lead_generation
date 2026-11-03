@@ -142,11 +142,11 @@ class JobDescriptionListSerializer(serializers.ModelSerializer):
             "mandatory_skills", "optional_skills", "key_responsibilities",
             "job_refer_links",
             "is_archived", "archived_at", "archived_by",
-            "created_at", "updated_at",
+            "created_at", "updated_at", "last_activity_at",
         ]
         read_only_fields = [
             "id", "lead", "lead_id", "owner", "is_archived", "archived_at", "archived_by",
-            "created_at", "updated_at",
+            "created_at", "updated_at", "last_activity_at",
         ]
 
     def get_jd_description(self, obj):

@@ -1,64 +1,93 @@
 import type { Job } from '@/modules/jobs/services/jobsService';
 
-/** Epoch ms for sorting; prefers `updated_at`, then `created_at`. */
-export function jobUpdatedAtMs(job: Job): number {
-    const raw = job.updated_at ?? job.created_at;
+/** Epoch ms for activity sorting; prefers `last_activity_at`, then `updated_at`, then `created_at`. */
+export function jobActivityAtMs(job: Job): number {
+    const raw = job.last_activity_at ?? job.updated_at ?? job.created_at;
     if (!raw) return 0;
     const ms = Date.parse(raw);
     return Number.isFinite(ms) ? ms : 0;
 }
 
-export function maxUpdatedAtMs(jobs: Job[]): number {
-    if (!jobs.length) return 0;
-    return Math.max(...jobs.map(jobUpdatedAtMs));
+/** @deprecated Use jobActivityAtMs for list sorting. */
+export function jobUpdatedAtMs(job: Job): number {
+    return jobActivityAtMs(job);
 }
 
-/** Compare by updated_at; stable tie-break by job id ascending. */
-export function compareJobsByUpdatedAt(
+export function maxActivityAtMs(jobs: Job[]): number {
+    if (!jobs.length) return 0;
+    return Math.max(...jobs.map(jobActivityAtMs));
+}
+
+/** @deprecated Use maxActivityAtMs. */
+export function maxUpdatedAtMs(jobs: Job[]): number {
+    return maxActivityAtMs(jobs);
+}
+
+/** Compare by activity timestamp; stable tie-break by job id ascending. */
+export function compareJobsByActivityAt(
     a: Job,
     b: Job,
     direction: 'asc' | 'desc' = 'desc',
 ): number {
-    const diff = jobUpdatedAtMs(b) - jobUpdatedAtMs(a);
+    const diff = jobActivityAtMs(b) - jobActivityAtMs(a);
     const signed = direction === 'desc' ? diff : -diff;
     if (signed !== 0) return signed;
     return a.id - b.id;
 }
 
-/** Newest updated first; stable tie-break by job id ascending. */
-export function compareJobsByUpdatedAtDesc(a: Job, b: Job): number {
-    return compareJobsByUpdatedAt(a, b, 'desc');
+/** Newest activity first; stable tie-break by job id ascending. */
+export function compareJobsByActivityAtDesc(a: Job, b: Job): number {
+    return compareJobsByActivityAt(a, b, 'desc');
 }
 
-/** Compare job groups by most recent job update; tie-break by group key name. */
+/** @deprecated Use compareJobsByActivityAtDesc. */
+export function compareJobsByUpdatedAtDesc(a: Job, b: Job): number {
+    return compareJobsByActivityAtDesc(a, b);
+}
+
+/** @deprecated Use compareJobsByActivityAt. */
+export function compareJobsByUpdatedAt(
+    a: Job,
+    b: Job,
+    direction: 'asc' | 'desc' = 'desc',
+): number {
+    return compareJobsByActivityAt(a, b, direction);
+}
+
+/** Compare job groups by most recent activity; tie-break by group key name. */
 export function compareJobGroupsByMaxUpdatedAtDesc(
     [, jobsA]: [string, Job[]],
     [, jobsB]: [string, Job[]],
 ): number {
-    const diff = maxUpdatedAtMs(jobsB) - maxUpdatedAtMs(jobsA);
+    const diff = maxActivityAtMs(jobsB) - maxActivityAtMs(jobsA);
     if (diff !== 0) return diff;
     return 0;
 }
 
-/** Sort group entries by max updated_at, then group key alphabetically. */
+/** Sort group entries by max activity, then group key alphabetically. */
 export function sortJobGroupEntries(
     entries: [string, Job[]][],
     direction: 'asc' | 'desc' = 'desc',
 ): [string, Job[]][] {
     return [...entries].sort(([keyA, jobsA], [keyB, jobsB]) => {
-        const diff = maxUpdatedAtMs(jobsB) - maxUpdatedAtMs(jobsA);
+        const diff = maxActivityAtMs(jobsB) - maxActivityAtMs(jobsA);
         const signed = direction === 'desc' ? diff : -diff;
         if (signed !== 0) return signed;
         return keyA.localeCompare(keyB);
     });
 }
 
-/** Job with the latest `updated_at` in the group (for company summary rows). */
-export function newestJobByUpdatedAt(jobs: Job[]): Job {
+/** Job with the latest activity in the group (for company summary rows). */
+export function newestJobByActivityAt(jobs: Job[]): Job {
     if (!jobs.length) {
-        throw new Error('newestJobByUpdatedAt requires at least one job');
+        throw new Error('newestJobByActivityAt requires at least one job');
     }
-    return [...jobs].sort(compareJobsByUpdatedAtDesc)[0];
+    return [...jobs].sort(compareJobsByActivityAtDesc)[0];
+}
+
+/** @deprecated Use newestJobByActivityAt. */
+export function newestJobByUpdatedAt(jobs: Job[]): Job {
+    return newestJobByActivityAt(jobs);
 }
 
 /** Epoch ms from `created_at` for sorting. */

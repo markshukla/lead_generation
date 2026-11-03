@@ -18,7 +18,16 @@ function job(partial: Partial<Job> & { id: number }): Job {
 }
 
 describe('jobUpdatedAtMs', () => {
-    it('uses updated_at when present', () => {
+    it('prefers last_activity_at when present', () => {
+        const j = job({
+            id: 1,
+            last_activity_at: '2026-03-01T00:00:00.000Z',
+            updated_at: '2026-01-10T12:00:00.000Z',
+        });
+        expect(jobUpdatedAtMs(j)).toBe(Date.parse('2026-03-01T00:00:00.000Z'));
+    });
+
+    it('uses updated_at when last_activity_at missing', () => {
         const j = job({ id: 1, updated_at: '2026-01-10T12:00:00.000Z' });
         expect(jobUpdatedAtMs(j)).toBe(Date.parse('2026-01-10T12:00:00.000Z'));
     });

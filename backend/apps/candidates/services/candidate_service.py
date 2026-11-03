@@ -112,7 +112,7 @@ def restore_job_shortlist_membership(
 
     Clears a prior ``withdrawn`` stage or creates a new active link when none exists.
     """
-    from apps.jobs.services.job_activity import touch_job_updated_at
+    from apps.jobs.services.job_activity import touch_job_last_activity
 
     membership_changed = False
     link = CandidateJobCorelation.objects.filter(
@@ -137,7 +137,7 @@ def restore_job_shortlist_membership(
             trigger="restore_shortlist_existing",
         )
         if membership_changed:
-            touch_job_updated_at(job.pk)
+            touch_job_last_activity(job.pk)
         return link
 
     source = link_source or CandidateJobLinkSource.MANUAL
@@ -171,7 +171,7 @@ def restore_job_shortlist_membership(
         membership_changed = prior_stage != stage
         created = link
     if membership_changed:
-        touch_job_updated_at(job.pk)
+        touch_job_last_activity(job.pk)
     return created
 
 
@@ -283,9 +283,9 @@ def update_candidate(
         and user is not None
         and (changed_fields or status_changed)
     ):
-        from apps.jobs.services.job_activity import touch_job_updated_at_for_user
+        from apps.jobs.services.job_activity import touch_job_last_activity_for_user
 
-        touch_job_updated_at_for_user(
+        touch_job_last_activity_for_user(
             int(pipeline_job_id),
             user=user,
             company_id=company_id,
@@ -540,9 +540,9 @@ def reassign_candidate_job_coordinator(
     new_coordinator_id = link.candidate_coordinator_id
     if prior_coordinator_id != new_coordinator_id:
         link.save(update_fields=["candidate_coordinator", "updated_at"])
-        from apps.jobs.services.job_activity import touch_job_updated_at
+        from apps.jobs.services.job_activity import touch_job_last_activity
 
-        touch_job_updated_at(job.pk)
+        touch_job_last_activity(job.pk)
     return link
 
 
@@ -564,7 +564,7 @@ def remove_candidate_from_job_shortlist(
     from apps.candidates import selectors
     from apps.candidates.services.candidate_status_pipeline import sync_candidate_pipeline_status
     from apps.jobs import selectors as job_selectors
-    from apps.jobs.services.job_activity import touch_job_updated_at
+    from apps.jobs.services.job_activity import touch_job_last_activity
 
     visible_job = (
         job_selectors.get_job_queryset_for_user(user=user, company_id=company_id)
@@ -618,7 +618,7 @@ def remove_candidate_from_job_shortlist(
                 shortlist_changed = True
 
     if shortlist_changed:
-        touch_job_updated_at(visible_job.pk)
+        touch_job_last_activity(visible_job.pk)
 
     if candidate.status == CandidateStatus.SHORTLISTED:
         if not candidate_has_active_pipeline_on_other_jobs(
