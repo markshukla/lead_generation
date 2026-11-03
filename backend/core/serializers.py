@@ -12,11 +12,38 @@ from django.contrib.auth import get_user_model
 from rest_framework import serializers
 from rest_framework.fields import empty
 
+from core.phone_validation import validate_phone_optional
 from core.s3_helper import build_private_file_url
 
 User = get_user_model()
 
 INVALID_JSON_OBJECT_MESSAGE = "Enter valid JSON."
+OPTIONAL_PHONE_HELP_TEXT = (
+    "Optional national or international phone number. Example: +911234567890"
+)
+
+
+class OptionalPhoneField(serializers.CharField):
+    """Optional phone write field; stores E.164 via validate_phone_optional."""
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault("required", False)
+        kwargs.setdefault("allow_null", True)
+        kwargs.setdefault("allow_blank", True)
+        kwargs.setdefault("help_text", OPTIONAL_PHONE_HELP_TEXT)
+        super().__init__(**kwargs)
+
+    def run_validation(self, data=empty):
+        if data is not empty and data is not None and not str(data).strip():
+            return None
+        return super().run_validation(data)
+
+    def to_internal_value(self, data):
+        value = super().to_internal_value(data)
+        try:
+            return validate_phone_optional(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
 
 
 class LenientJSONObjectField(serializers.Field):

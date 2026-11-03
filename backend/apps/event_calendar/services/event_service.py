@@ -40,14 +40,20 @@ def calendar_event_create(*, created_by, data: dict) -> CalendarEvent:
     recipients = data.pop("recipients", [])
     attachments = data.pop("attachments", [])
 
+    lead = data.pop("lead", None)
+    if lead is None and "client" in data:
+        lead = data.pop("client")
+    candidate = data.get("candidate")
+    entity_type = data.get("entity_type")
     _validate_target(
-        lead=data.get("client"),
-        candidate=data.get("candidate"),
-        entity_type=data.get("entity_type"),
+        lead=lead,
+        candidate=candidate,
+        entity_type=entity_type,
     )
 
     event = CalendarEvent.objects.create(
         created_by=created_by,
+        lead=lead,
         **data,
     )
 
@@ -68,16 +74,17 @@ def calendar_event_update(*, instance: CalendarEvent, data: dict) -> CalendarEve
     recipients = data.pop("recipients", None)
     attachments = data.pop("attachments", None)
 
-    lead = data.get("client", instance.lead)
+    lead = data.pop("lead", data.pop("client", instance.lead))
     candidate = data.get("candidate", instance.candidate)
     entity_type = data.get("entity_type", instance.entity_type)
 
     _validate_target(
-        client=lead,
+        lead=lead,
         candidate=candidate,
         entity_type=entity_type,
     )
 
+    instance.lead = lead
     for attr, value in data.items():
         setattr(instance, attr, value)
 

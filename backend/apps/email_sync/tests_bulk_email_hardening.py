@@ -374,7 +374,7 @@ class BulkEmailHardeningTests(TestCase):
             company_name="Foreign Co",
         )
         foreign_job = JobDescription.objects.create(
-            client=foreign_lead,
+            lead=foreign_lead,
             owner=other,
             industry_designation="Secret Role",
         )
@@ -397,7 +397,7 @@ class BulkEmailHardeningTests(TestCase):
             company_name="Preview Co",
         )
         foreign_job = JobDescription.objects.create(
-            client=foreign_lead,
+            lead=foreign_lead,
             owner=other,
             industry_designation="Hidden Role",
         )

@@ -39,7 +39,7 @@ class CalendarEventSerializer(serializers.ModelSerializer):
             "id",
             "created_by",
             "entity_type",
-            "client",
+            "lead",
             "candidate",
             "subject",
             "description",
@@ -63,7 +63,7 @@ class CalendarEventSerializer(serializers.ModelSerializer):
         if user is None or not user.is_authenticated:
             raise serializers.ValidationError("Authentication required.")
 
-        lead = attrs.get("client", getattr(self.instance, "client", None))
+        lead = attrs.get("lead", getattr(self.instance, "lead", None))
         if lead is not None:
             if not lead_selectors.get_lead_queryset(user=user).filter(pk=lead.pk).exists():
                 raise serializers.ValidationError({"lead": ["You do not have access to this client."]})

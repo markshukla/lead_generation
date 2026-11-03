@@ -19,7 +19,7 @@ class CalendarEventAdmin(admin.ModelAdmin):
         "subject",
         "created_by",
         "entity_type",
-        "client",
+        "lead",
         "candidate",
         "start_at",
         "end_at",

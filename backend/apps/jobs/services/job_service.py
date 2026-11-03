@@ -71,7 +71,7 @@ def allocate_client_job_id_for_lead(lead: Lead) -> int:
     Respects manually entered IDs so values stay unique across that company scope.
     """
     _lock_leads_for_client_job_id_allocation(lead)
-    qs = job_selectors.job_qs_same_client_company(client=lead)
+    qs = job_selectors.job_qs_same_client_company(lead=lead)
     current_max = qs.aggregate(m=Max("client_job_id"))["m"]
     candidate = (current_max or 0) + 1
     while qs.filter(client_job_id=candidate).exists():
