@@ -155,7 +155,7 @@ def best_match_counts(
     job_qs = job_selectors.job_qs_active_for_user(user=user, company_id=company_id)
     jobs_by_id = {
         job.pk: job
-        for job in job_qs.filter(pk__in=deduped).select_related("client")
+        for job in job_qs.filter(pk__in=deduped).select_related("lead")
     }
     base_cand = candidate_selectors.get_candidate_list_queryset(user=user)
     link_map = linked_candidates_by_job(job_ids=deduped)
