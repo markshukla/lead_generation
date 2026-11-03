@@ -129,10 +129,19 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
     ]
     ordering           = ["-created_at"]
 
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        if self.action == "list":
+            context["skip_private_file_presign"] = True
+        return context
+
     def get_queryset(self):
         if self.action == "retrieve":
             return selectors.get_candidate_detail_queryset(user=self.request.user)
-        return selectors.get_candidate_list_queryset(user=self.request.user)
+        qs = selectors.get_candidate_list_queryset(user=self.request.user)
+        if self.action == "list":
+            qs = qs.defer("short_summary", "resume_raw_text")
+        return qs
 
     def filter_queryset(self, queryset):
         qs = super().filter_queryset(queryset)

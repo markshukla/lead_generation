@@ -169,7 +169,15 @@ class PrivateFileUrlSerializerMixin:
     """Shared resume / offer_letter URL builders for private storage fields."""
 
     def get_resume(self, obj):
+        if not getattr(obj, "resume", None):
+            return None
+        if self.context.get("skip_private_file_presign"):
+            return None
         return build_private_file_url(obj.resume, request=self.context.get("request"))
 
     def get_offer_letter(self, obj):
+        if not getattr(obj, "offer_letter", None):
+            return None
+        if self.context.get("skip_private_file_presign"):
+            return None
         return build_private_file_url(obj.offer_letter, request=self.context.get("request"))

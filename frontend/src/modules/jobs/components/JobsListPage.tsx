@@ -1699,6 +1699,14 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
             setBestMatchCountsLoading(true);
             void (async () => {
                 try {
+                    await new Promise<void>((resolve) => {
+                        if (typeof window.requestIdleCallback === 'function') {
+                            window.requestIdleCallback(() => resolve(), { timeout: 800 });
+                        } else {
+                            window.setTimeout(resolve, 150);
+                        }
+                    });
+                    if (cancelled) return;
                     const { counts } = await jobsService.bestMatchCounts(ids);
                     if (cancelled) return;
                     const next: Record<number, number> = {};
@@ -2482,9 +2490,15 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
             </td>
             <td className="px-4 py-2 text-center text-sm text-gray-500" onClick={(e) => e.stopPropagation()}>
                 <DocumentOpenButton
-                    href={job.jd_description}
+                    href={
+                        job.has_jd_file || job.jd_description
+                            ? API_ROUTES.jobs.jdFile(job.id)
+                            : null
+                    }
                     savedHref={job.jd_description}
-                    previewFetchHref={job.jd_description ? API_ROUTES.jobs.jdFile(job.id) : null}
+                    previewFetchHref={
+                        job.has_jd_file || job.jd_description ? API_ROUTES.jobs.jdFile(job.id) : null
+                    }
                     prepareDownloadInPreviewTab
                     title="Open job description"
                     resourceName="job description"

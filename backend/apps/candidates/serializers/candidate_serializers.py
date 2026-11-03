@@ -24,6 +24,7 @@ from core.serializers import (
     PrivateFileUrlSerializerMixin,
     UserMiniSerializer,
 )
+from core.s3_helper import build_private_file_url
 from core.upload_limits import validate_jd_file_size
 from master.services.location_normalizer import coerce_location_field
 
@@ -52,6 +53,8 @@ class CandidateListSerializer(PrivateFileUrlSerializerMixin, serializers.ModelSe
     job_ats_score = serializers.SerializerMethodField()
     job_ats_feedback = serializers.SerializerMethodField()
     candidate_coordinator = serializers.SerializerMethodField()
+    has_resume = serializers.SerializerMethodField()
+    has_offer_letter = serializers.SerializerMethodField()
 
     class Meta:
         model  = Candidate
@@ -81,6 +84,8 @@ class CandidateListSerializer(PrivateFileUrlSerializerMixin, serializers.ModelSe
             "expected_salary",
             "expected_joining",
             "expected_joining_date",
+            "has_resume",
+            "has_offer_letter",
             "resume",
             "offer_letter",
             "interviews_count",
@@ -89,7 +94,6 @@ class CandidateListSerializer(PrivateFileUrlSerializerMixin, serializers.ModelSe
             "job_ats_score",
             "job_ats_feedback",
             "candidate_coordinator",
-            "short_summary",
             "created_at",
             "updated_at",
         ]
@@ -105,6 +109,17 @@ class CandidateListSerializer(PrivateFileUrlSerializerMixin, serializers.ModelSe
             "first_name": getattr(obj, "job_link_coordinator_first_name", None) or "",
             "last_name": getattr(obj, "job_link_coordinator_last_name", None) or "",
         }
+
+    def get_has_resume(self, obj):
+        return bool(obj.resume)
+
+    def get_has_offer_letter(self, obj):
+        return bool(obj.offer_letter)
+
+    def get_offer_letter(self, obj):
+        if not obj.offer_letter:
+            return None
+        return build_private_file_url(obj.offer_letter, request=self.context.get("request"))
 
     def get_interviews_count(self, obj):
         return getattr(obj, "calendar_events_count", 0)

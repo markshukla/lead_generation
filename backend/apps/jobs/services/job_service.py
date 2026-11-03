@@ -37,9 +37,12 @@ from core.utils import update_instance
 
 def get_job_stats(user, company_id: Optional[str] = None) -> dict:
     """Return aggregate counts for the Jobs Management dashboard."""
+    from django.db.models import Count
+
     qs = job_selectors.job_qs_active_for_user(user=user, company_id=company_id)
-    companies_count = qs.values("lead").distinct().count()
-    total_jobs = qs.count()
+    job_agg = qs.aggregate(total_jobs=Count("pk"), companies=Count("lead", distinct=True))
+    total_jobs = int(job_agg["total_jobs"] or 0)
+    companies_count = int(job_agg["companies"] or 0)
     candidates_qs = candidate_selectors.get_candidate_queryset(user=user)
     total_applicants = candidates_qs.count()
     return {

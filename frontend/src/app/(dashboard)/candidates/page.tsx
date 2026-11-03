@@ -36,7 +36,7 @@ import {
 import { AddCandidateModal } from './AddCandidateModal';
 import { DocumentOpenButton } from '@/modules/candidates/components/DocumentOpenButton';
 import { API_ROUTES } from '@/services/apiRoutes';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BulkImportModal } from '@/modules/candidates/bulk';
 import { useResumeUploadLimits } from '@/hooks/useResumeUploadLimits';
 import { filterResumeFilesWithinLimit } from '@/modules/candidates/utils/resumeUploadValidation';
@@ -172,6 +172,8 @@ function CandidatesPageInner() {
         isFetching,
     } = useQuery({
         queryKey: candidateKeys.list(listParams),
+        placeholderData: keepPreviousData,
+        staleTime: 30_000,
         queryFn: async ({ signal }) => {
             const response = await candidateService.getCandidates(listParams, { signal });
             let data: Candidate[] = [];
@@ -1133,9 +1135,17 @@ function CandidatesPageInner() {
                                                 {/* Resume */}
                                                 <td className={`${CP} text-center`} onClick={(e) => e.stopPropagation()}>
                                                     <DocumentOpenButton
-                                                        href={candidate.resume}
+                                                        href={
+                                                            candidate.has_resume || candidate.resume
+                                                                ? API_ROUTES.candidates.resumeFile(candidate.id)
+                                                                : null
+                                                        }
                                                         savedHref={candidate.resume}
-                                                        previewFetchHref={API_ROUTES.candidates.resumeFile(candidate.id)}
+                                                        previewFetchHref={
+                                                            candidate.has_resume || candidate.resume
+                                                                ? API_ROUTES.candidates.resumeFile(candidate.id)
+                                                                : null
+                                                        }
                                                         resourceName="resume"
                                                         title="View Resume"
                                                         unavailableTitle="Resume unavailable"

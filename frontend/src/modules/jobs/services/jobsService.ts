@@ -41,6 +41,8 @@ export interface Job {
     job_type?: string;
     status?: string;
     jd_description?: string | null;
+    /** Set on list responses; use jd_file API when true and jd_description is omitted. */
+    has_jd_file?: boolean;
     tags?: string[];
     mandatory_skills?: string[];
     optional_skills?: string[];
@@ -295,8 +297,17 @@ export const jobsService = {
         if (unique.length === 0) {
             return { counts: {} as Record<string, number>, meta: {} as BestMatchCountsResponse['meta'] };
         }
-        const response = await apiClient.post(API_ROUTES.jobs.bestMatchCounts, { job_ids: unique });
-        return unwrapApiResponse<BestMatchCountsResponse>(response.data);
+        const CHUNK_SIZE = 35;
+        const counts: Record<string, number> = {};
+        const meta: BestMatchCountsResponse['meta'] = {};
+        for (let i = 0; i < unique.length; i += CHUNK_SIZE) {
+            const chunk = unique.slice(i, i + CHUNK_SIZE);
+            const response = await apiClient.post(API_ROUTES.jobs.bestMatchCounts, { job_ids: chunk });
+            const body = unwrapApiResponse<BestMatchCountsResponse>(response.data);
+            Object.assign(counts, body.counts ?? {});
+            if (body.meta) Object.assign(meta, body.meta);
+        }
+        return { counts, meta };
     },
 
     async archiveJob(id: string | number) {

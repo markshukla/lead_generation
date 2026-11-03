@@ -176,6 +176,12 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
             }
         )
 
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        if self.action == "list":
+            context["skip_private_file_presign"] = True
+        return context
+
     def filter_queryset(self, queryset):
         if self.action in (
             "retrieve",
@@ -187,6 +193,13 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
             "restore_deleted",
             "jd_file",
         ):
+            return queryset
+        if self.action == "list" and (
+            (self.request.query_params.get("list_group_by") or "").strip().lower() == "company"
+        ):
+            for backend in self.filter_backends:
+                if isinstance(backend, SearchFilter):
+                    queryset = backend().filter_queryset(self.request, queryset, self)
             return queryset
         return super().filter_queryset(queryset)
 

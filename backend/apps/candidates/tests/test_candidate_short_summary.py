@@ -445,13 +445,10 @@ class CandidateShortSummaryRefreshTests(TestCase):
 
 
 class CandidateShortSummarySerializerTests(TestCase):
-    def test_list_serializer_exposes_short_summary(self):
+    def test_list_serializer_omits_short_summary_for_speed(self):
         candidate = Candidate(
             primary_email="b@example.com",
             short_summary="Example summary with Mobile banking app project.",
         )
         data = CandidateListSerializer(candidate).data
-        self.assertEqual(data["short_summary"], "Example summary with Mobile banking app project.")
-        self.assertNotIn("summary_projects", data)
-        self.assertNotIn("short_summary_source", data)
-        self.assertNotIn("short_summary_generated_at", data)
+        self.assertNotIn("short_summary", data)

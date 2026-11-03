@@ -129,6 +129,7 @@ class JobDescriptionListSerializer(serializers.ModelSerializer):
     lead_id = serializers.IntegerField(source="lead.id", read_only=True)
     owner = UserMiniSerializer(read_only=True)
     archived_by = ArchivedByMiniSerializer(read_only=True)
+    has_jd_file = serializers.SerializerMethodField()
     jd_description = serializers.SerializerMethodField()
 
     class Meta:
@@ -138,7 +139,7 @@ class JobDescriptionListSerializer(serializers.ModelSerializer):
             "client_job_id", "client_job_designation", "industry_designation",
             "salary_min", "salary_max", "salary_currency",
             "experience_min", "experience_max",
-            "job_location", "job_type", "status", "jd_description", "tags",
+            "job_location", "job_type", "status", "has_jd_file", "jd_description", "tags",
             "mandatory_skills", "optional_skills", "key_responsibilities",
             "job_refer_links",
             "is_archived", "archived_at", "archived_by",
@@ -149,7 +150,14 @@ class JobDescriptionListSerializer(serializers.ModelSerializer):
             "created_at", "updated_at", "last_activity_at",
         ]
 
+    def get_has_jd_file(self, obj):
+        return bool(obj.jd_description)
+
     def get_jd_description(self, obj):
+        if not obj.jd_description:
+            return None
+        if self.context.get("skip_private_file_presign"):
+            return None
         return build_private_file_url(obj.jd_description, request=self.context.get("request"))
 
 

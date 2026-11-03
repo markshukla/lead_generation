@@ -181,9 +181,11 @@ export interface Candidate {
     interview_schedule?: string;
     created_at?: string;
     updated_at?: string;
-    /** File URL from detail API (relative or absolute) */
+    /** File URL from detail API (relative or absolute); omitted on list — use has_resume + resumeFile route. */
     resume?: string | null;
     offer_letter?: string | null;
+    has_resume?: boolean;
+    has_offer_letter?: boolean;
     linked_job_postings?: LinkedJobPosting[];
     /** Job-specific ATS score when listing with `best_match_job`. */
     job_ats_score?: number | string | null;
