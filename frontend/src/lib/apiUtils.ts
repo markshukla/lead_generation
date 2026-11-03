@@ -252,17 +252,19 @@ export function getApiError(err: unknown): string {
     if (configuredMessage) {
       return configuredMessage;
     }
-    if (status === 413) {
-      return resumeUploadTooLargeApiMessage();
-    }
-    if (status === 502 || status === 503 || status === 504) {
-      return 'The service is temporarily unavailable. Please try again in a moment.';
-    }
-    if (status >= 500) {
-      return 'The server could not save this change. Please try again.';
-    }
-    if (status === 0) {
-      return unreachableMessage();
+    if (typeof status === 'number') {
+      if (status === 413) {
+        return resumeUploadTooLargeApiMessage();
+      }
+      if (status === 502 || status === 503 || status === 504) {
+        return 'The service is temporarily unavailable. Please try again in a moment.';
+      }
+      if (status >= 500) {
+        return 'The server could not save this change. Please try again.';
+      }
+      if (status === 0) {
+        return unreachableMessage();
+      }
     }
   }
 
