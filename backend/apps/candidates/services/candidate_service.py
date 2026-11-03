@@ -739,7 +739,31 @@ def _export_candidate_coordinator_cell(candidate: Candidate) -> str:
     )
 
 
-def export_candidates_csv(queryset) -> HttpResponse:
+def _export_link_prefetch_for_user(*, user=None) -> Prefetch:
+    link_qs = (
+        CandidateJobCorelation.objects.filter(
+            is_active=True,
+            source__in=(
+                CandidateJobLinkSource.MANUAL,
+                CandidateJobLinkSource.IMPORT,
+            ),
+        )
+        .exclude(stage=CandidateJobStage.WITHDRAWN)
+        .select_related("candidate_coordinator")
+        .order_by("job_description_id")
+    )
+    if user is not None:
+        from apps.companies.client_scope import filter_job_correlations_for_client_scope
+
+        link_qs = filter_job_correlations_for_client_scope(link_qs, user=user)
+    return Prefetch(
+        "job_description_links",
+        queryset=link_qs,
+        to_attr="export_linked_postings",
+    )
+
+
+def export_candidates_csv(queryset, *, user=None) -> HttpResponse:
     """
     Stream candidates as a CSV download.
 
@@ -756,7 +780,7 @@ def export_candidates_csv(queryset) -> HttpResponse:
         "Candidate Coordinator",
     ])
 
-    export_qs = queryset.prefetch_related(_EXPORT_LINK_PREFETCH)
+    export_qs = queryset.prefetch_related(_export_link_prefetch_for_user(user=user))
     for c in export_qs.iterator(chunk_size=500):
         writer.writerow([
             c.full_name,

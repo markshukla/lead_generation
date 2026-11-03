@@ -2,12 +2,12 @@
 Company member views.
 """
 
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from drf_spectacular.utils import extend_schema
 
 from apps.companies import selectors as company_selectors
+from apps.companies.permissions import HasCompanyPermission
 from apps.companies.serializers.member_serializers import CompanyMemberUserListSerializer
 from core.mixins import SuccessResponseEnvelopeMixin
 
@@ -36,7 +36,8 @@ class CompanyMemberListAPIView(SuccessResponseEnvelopeMixin, APIView):
     and returns all active team members (solo users still get only themselves).
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [HasCompanyPermission]
+    required_permission = "company_member.read"
 
     @extend_schema(
         tags=["Companies"],
@@ -49,23 +50,33 @@ class CompanyMemberListAPIView(SuccessResponseEnvelopeMixin, APIView):
         responses={200: CompanyMemberUserListSerializer(many=True)},
     )
     def get(self, request):
-        company_id = company_selectors.resolve_company_id_for_user(
-            user=request.user,
-            company_id_header=request.headers.get("X-Company-Id"),
-        )
-        if not company_id:
-            return Response({"success": True, "data": _solo_member_payload(request.user)})
-
-        membership = company_selectors.get_active_membership(
-            user=request.user,
-            company_id=company_id,
-        )
-        if membership is None:
+        company = getattr(request, "current_company", None) or getattr(request, "company", None)
+        membership = getattr(request, "company_member", None)
+        if company is None:
+            header_company_id = request.headers.get("X-Company-Id")
+            resolved_id = header_company_id or company_selectors.resolve_company_id_for_user(
+                user=request.user,
+                company_id_header=header_company_id,
+            )
+            if resolved_id:
+                membership = company_selectors.resolve_company_membership(
+                    user=request.user,
+                    company_id_header=resolved_id,
+                    allow_default=True,
+                )
+                if membership is not None:
+                    company = membership.company
+                    request.company = company
+                    request.company_member = membership
+                    request.current_company = company
+        if company is None:
+            if request.user.is_authenticated:
+                return Response({"success": True, "data": _solo_member_payload(request.user)})
             return Response(
-                {"success": False, "message": "You are not an active member of this company."},
+                {"success": False, "message": "Company context is required."},
                 status=403,
             )
 
-        members = company_selectors.get_active_members_for_company(company_id=company_id)
+        members = company_selectors.get_active_members_for_company(company_id=str(company.pk))
         serializer = CompanyMemberUserListSerializer(members, many=True)
         return Response({"success": True, "data": serializer.data})

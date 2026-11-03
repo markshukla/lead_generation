@@ -66,7 +66,7 @@ from core.enums import DirectionChoice
 from core.download_filenames import resume_filename, resume_zip_member
 from core.file_stream import build_inline_file_response
 from core.pagination.cursor import clamp_limit
-from core.mixins import SuccessResponseEnvelopeMixin
+from core.mixins import PermissionBaseViewSet
 from core.serializers import UserMiniSerializer
 from core.storage_errors import StorageConfigurationError, is_storage_configuration_error
 
@@ -99,7 +99,7 @@ def _parse_resume_upload_for_api(resume_file, *, log_event: str, request) -> dic
     partial_update=extend_schema(**CandidateAPIView_PATCH),
     destroy=extend_schema(**CandidateAPIView_DELETE),
 )
-class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
+class CandidateViewSet(PermissionBaseViewSet):
     """
     Full CRUD ViewSet for Candidate.
 
@@ -113,6 +113,22 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
       GET  /candidates/export/               → CSV download
     """
 
+    permission_basename = "candidate"
+    permission_action_overrides = {
+        "parse_resume": "candidate.create",
+        "bulk_parse_resumes": "candidate.bulk_upload",
+        "download_resumes": "candidate.read",
+        "score": "candidate.read",
+        "score_jd": "candidate.read",
+        "update_status": "candidate.update",
+        "reassign_coordinator": "candidate.update",
+        "email_threads": "candidate.read",
+        "send_email": "email.send",
+        "emails": "email.read",
+        "resume_file": "candidate.read",
+        "export": "candidate.export",
+        "resume_bulk_upload": "candidate.bulk_upload",
+    }
 
     filter_backends    = [OrderingFilter]
     ordering_fields    = [
@@ -136,9 +152,16 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
         return context
 
     def get_queryset(self):
+        company_id = self.request.headers.get("X-Company-Id") or None
         if self.action == "retrieve":
-            return selectors.get_candidate_detail_queryset(user=self.request.user)
-        qs = selectors.get_candidate_list_queryset(user=self.request.user)
+            return selectors.get_candidate_detail_queryset(
+                user=self.request.user, company_id=company_id
+            )
+        if self.action in ("update", "partial_update", "destroy"):
+            return selectors.get_candidate_write_queryset(
+                user=self.request.user, company_id=company_id
+            )
+        qs = selectors.get_candidate_list_queryset(user=self.request.user, company_id=company_id)
         if self.action == "list":
             qs = qs.defer("short_summary", "resume_raw_text")
         return qs
@@ -547,7 +570,7 @@ class CandidateViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
     @action(detail=False, methods=["get"], url_path="export")
     def export(self, request):
         qs = self.filter_queryset(self.get_queryset())
-        return candidate_service.export_candidates_csv(qs)
+        return candidate_service.export_candidates_csv(qs, user=self.request.user)
 
     @extend_schema(
         tags=["Candidates"],

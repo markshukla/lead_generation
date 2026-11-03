@@ -3,8 +3,8 @@ import logging
 from rest_framework import permissions
 from django.utils.translation import gettext_lazy as _
 
-from apps.companies import selectors as company_selectors
-from apps.companies.services.company_service import user_has_permission
+from apps.companies.authorization_service import authorize
+from apps.companies.messages import PERMISSION_DENIED_USER_MESSAGE
 
 logger = logging.getLogger(__name__)
 
@@ -20,9 +20,8 @@ class HasCompanyPermission(permissions.IsAuthenticated):
     It expects the DRF ViewSet/APIView to define a `required_permission` attribute.
     Alternatively, for more granular control, views can override `get_required_permission()`.
     
-    It looks for the company ID in the request headers (`X-Company-Id`) 
+    It looks for the company ID in the request headers (`X-Company-Id`)
     or URL kwargs (`company_pk`).
-    If not provided, and the user belongs to exactly one company, it defaults to that company.
     """
 
     def get_company_id(self, request, view):
@@ -33,80 +32,55 @@ class HasCompanyPermission(permissions.IsAuthenticated):
             company_id = kwargs.get("company_pk") or kwargs.get("company_id")
         return company_id
 
+    def get_required_permission(self, view):
+        required_permission = getattr(view, "required_permission", None)
+        if hasattr(view, "get_required_permission"):
+            required_permission = view.get_required_permission()
+        return required_permission
+
     def has_permission(self, request, view):
         # 0. First, verify the user is actually authenticated
         if not super().has_permission(request, view):
             return False
 
-        # Superusers and staff bypass company permission checks
-        if getattr(request.user, 'is_superuser', False) or getattr(request.user, 'is_staff', False):
-            return True
-
-        # 1. Determine what permission is required for this view/action
-        required_permission = getattr(view, "required_permission", None)
-        
-        # If the view has a dynamic method for permissions based on action
-        if hasattr(view, "get_required_permission"):
-            required_permission = view.get_required_permission()
+        required_permission = self.get_required_permission(view)
 
         if not required_permission:
             logger.warning(
                 "HasCompanyPermission used on %s without required_permission — denying by default.",
                 view.__class__.__name__,
             )
+            self.message = _(PERMISSION_DENIED_USER_MESSAGE)
             return False
 
-        # 2. Extract company expected for this request
         expected_company_id = self.get_company_id(request, view)
-        
-        # 3. Check if middleware successfully resolved the company context
-        company = getattr(request, "company", None)
-        company_member = getattr(request, "company_member", None)
-
-        if not expected_company_id:
-            # If a strict company is required but not provided in headers/URL,
-            # try to fallback to the user's ONLY active company.
-            company_member = company_selectors.get_single_active_membership(
-                user=request.user
-            )
-            if company_member:
-                company = company_member.company
-                expected_company_id = str(company.id)
-                request.company = company
-                request.company_member = company_member
-            else:
-                self.message = _("Permission Denied: Missing X-Company-Id header or company ID in URL.")
-                return False
-
-        # Fallback: resolve company if middleware couldn't (e.g., due to DRF Token Auth) 
-        # and it wasn't auto-resolved above.
-        if not company or str(company.id) != str(expected_company_id):
-            company_member = company_selectors.get_active_membership(
-                user=request.user,
-                company_id=expected_company_id,
-            )
-            if company_member:
-                company = company_member.company
-                request.company = company
-                request.company_member = company_member
-            else:
-                self.message = _("Permission Denied: Invalid, inactive, or unauthorized company access.")
-                return False
-
-        if not company_member:
-            self.message = _("Permission Denied: You are not an active member of this company.")
-            return False
-
-        # 4. Check the permission via the service (or directly via member.role)
-        has_perm = user_has_permission(
-            user=request.user,
-            company=company,
-            permission_code=required_permission
+        result = authorize(
+            request.user,
+            required_permission,
+            company_id_header=expected_company_id,
         )
 
-        if not has_perm:
-            self.message = _(f"Permission Denied: You do not have the required '{required_permission}' permission for this company.")
+        if not result.allowed:
+            self.message = _(PERMISSION_DENIED_USER_MESSAGE)
             return False
-            
-        request.current_company = company
+
+        request.authorization_context = result.context
+        request.internal_role = result.internal_role
+
+        if result.company_member and result.company:
+            request.company = result.company
+            request.company_member = result.company_member
+            request.current_company = result.company
+        elif result.context.value == "internal":
+            request.company = getattr(request, "company", None)
+            request.company_member = None
+            request.current_company = None
+        elif result.context.value == "external_client":
+            request.company = getattr(request, "company", None)
+            request.company_member = None
+            request.current_company = None
+            request.external_role = result.external_role
+            request.assigned_client_organization_ids = result.assigned_client_organization_ids
+        else:
+            request.assigned_client_organization_ids = frozenset()
         return True

@@ -108,9 +108,19 @@ def _apply_job_auth_scope(
     base: QuerySet[JobDescription],
 ) -> QuerySet[JobDescription]:
     """Shared authorization filter for active and soft-deleted job querysets."""
-    if user.is_superuser or user.is_staff:
+    from apps.companies.data_scope import apply_phase1_business_scope, uses_internal_role_data_scope
+
+    if user.is_superuser:
         return base
-    if company_id:
+
+    from apps.companies.client_scope import apply_job_client_scope, user_requires_client_scope
+
+    if user_requires_client_scope(user):
+        return apply_job_client_scope(base, user=user)
+
+    if uses_internal_role_data_scope(user):
+        scoped = apply_phase1_business_scope(base, user=user)
+    elif company_id:
         membership = company_selectors.get_active_membership(
             user=user,
             company_id=str(company_id),
@@ -118,10 +128,15 @@ def _apply_job_auth_scope(
         if membership:
             member_user_ids = company_selectors.get_active_member_user_ids(company_id=company_id)
             if member_user_ids:
-                return base.filter(Q(lead__owner=user) | Q(lead__owner_id__in=member_user_ids))
-            return base.filter(lead__owner=user)
-        return base.filter(lead__owner=user)
-    return base.filter(lead__owner=user)
+                scoped = base.filter(Q(lead__owner=user) | Q(lead__owner_id__in=member_user_ids))
+            else:
+                scoped = base.filter(lead__owner=user)
+        else:
+            scoped = base.filter(lead__owner=user)
+    else:
+        scoped = base.filter(lead__owner=user)
+
+    return scoped
 
 
 def get_deleted_job_queryset_for_user(

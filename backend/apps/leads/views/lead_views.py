@@ -62,7 +62,8 @@ class LeadViewSet(PermissionBaseViewSet):
         return super().get_required_permission()
 
     def get_queryset(self):
-        return lead_selectors.get_lead_queryset(user=self.request.user)
+        company_id = self.request.headers.get("X-Company-Id") or None
+        return lead_selectors.get_lead_queryset(user=self.request.user, company_id=company_id)
 
     def filter_queryset(self, queryset):
         qs = super().filter_queryset(queryset)

@@ -14,7 +14,12 @@ from rest_framework import serializers
 
 from apps.authentication.helpers import handle_file_field_update
 from apps.authentication.models import Session, User
+from apps.authentication.role_display import resolve_membership_role_name
 from apps.companies import selectors as company_selectors
+from apps.companies.login_payload import (
+    build_client_organizations_payload,
+    build_companies_login_payload,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -72,10 +77,12 @@ class PersonalInfoSerializer(serializers.ModelSerializer):
         return instance._cached_memberships
 
     def get_role(self, instance):
-        members = self._get_active_memberships(instance)
-        if members and members[0].role:
-            return members[0].role.name
-        return instance.role or instance.designation
+        request = self.context.get("request")
+        company_id = request.headers.get("X-Company-Id") if request else None
+        membership_role = resolve_membership_role_name(user=instance, company_id=company_id)
+        if membership_role:
+            return membership_role
+        return instance.designation or None
 
     def to_representation(self, instance):
         data    = super().to_representation(instance)
@@ -97,16 +104,12 @@ class PersonalInfoSerializer(serializers.ModelSerializer):
         else:
             data["profile_picture"] = None
 
-        members = self._get_active_memberships(instance)
-        data["companies"] = [
-            {
-                "id": str(m.company.id),
-                "name": m.company.name,
-                "domain": m.company.domain,
-                "role": m.role.name if m.role else None,
-            }
-            for m in members
-        ]
+        data["account_kind"] = instance.account_kind
+        data["client_organizations"] = build_client_organizations_payload(user=instance)
+        data["companies"] = build_companies_login_payload(user=instance)
+        data["is_superuser"] = instance.is_superuser
+        data["is_staff"] = instance.is_staff
+        data["legacy_user_role"] = instance.role or None
 
         return data
 

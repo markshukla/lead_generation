@@ -37,6 +37,15 @@ class Lead(BaseModel):
         help_text="Recruiter who owns this contact.",
     )
 
+    client_organization = models.ForeignKey(
+        "companies.ClientOrganization",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="leads",
+        help_text="Canonical hiring client for client-level authorization.",
+    )
+
     report_to = models.ForeignKey(
         "self",
         on_delete=models.SET_NULL,

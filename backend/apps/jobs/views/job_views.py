@@ -14,7 +14,7 @@ from rest_framework import status
 from core import custom_pagination
 from core.download_filenames import jd_filename
 from core.file_stream import build_inline_file_response
-from core.mixins import SuccessResponseEnvelopeMixin
+from core.mixins import PermissionBaseViewSet
 from apps.jobs.models import JobDescription
 from apps.jobs import selectors as job_selectors
 from apps.jobs import services as job_services
@@ -77,7 +77,7 @@ def _job_query_kwargs(request, *, for_list: bool = False):
     partial_update=extend_schema(**JobDescriptionViewSet_id_PATCH),
     destroy=extend_schema(**JobDescriptionViewSet_id_DELETE),
 )
-class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
+class JobDescriptionViewSet(PermissionBaseViewSet):
     """CRUD for JobDescription. Scoped by user/company. Filters: lead_id, job_type, job_location, status."""
 
     queryset = JobDescription.objects.none()
@@ -87,6 +87,19 @@ class JobDescriptionViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
     search_fields = SEARCH_FIELDS
     ordering_fields = ORDERING_FIELDS
     ordering = ["-created_at"]
+    permission_basename = "job"
+    permission_action_overrides = {
+        "stats": "job.read",
+        "location_options": "job.read",
+        "parse_jd": "job.create",
+        "parse_jd_text": "job.create",
+        "best_match_counts": "job.read",
+        "jd_file": "job.read",
+        "archive": "job.archive",
+        "restore": "job.archive",
+        "restore_deleted": "job.archive",
+        "remove_from_shortlist": "job.update",
+    }
 
     def get_queryset(self):
         company_id = self.request.headers.get("X-Company-Id") or None

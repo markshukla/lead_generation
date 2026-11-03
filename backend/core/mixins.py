@@ -95,6 +95,15 @@ class PermissionBaseViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
     """
     permission_classes = [HasCompanyPermission]
     permission_basename = None
+    permission_action_map = {
+        "list": "read",
+        "retrieve": "read",
+        "create": "create",
+        "update": "update",
+        "partial_update": "update",
+        "destroy": "delete",
+    }
+    permission_action_overrides = {}
 
     def get_required_permission(self):
         """Map standard ViewSet actions to our custom PermissionCodenames."""
@@ -102,15 +111,15 @@ class PermissionBaseViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet)
             # If not defined, fallback to None (which allows access if HasCompanyPermission
             # isn't explicitly enforcing a code, but typically you want this set)
             return None
-            
-        if self.action in ["list", "retrieve"]:
-            return f"{self.permission_basename}.read"
-        elif self.action in ["update", "partial_update"]:
-            return f"{self.permission_basename}.update"
-        elif self.action == "destroy":
-            return f"{self.permission_basename}.delete"
-        # Defaults to create for POST actions
-        return f"{self.permission_basename}.create"
+
+        override = self.permission_action_overrides.get(self.action)
+        if override:
+            return override
+
+        action_suffix = self.permission_action_map.get(self.action)
+        if not action_suffix:
+            return None
+        return f"{self.permission_basename}.{action_suffix}"
 
 
 # ---------------------------------------------------------------------------

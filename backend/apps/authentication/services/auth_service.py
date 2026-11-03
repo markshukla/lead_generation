@@ -15,7 +15,12 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.authentication import selectors as auth_selectors
 from apps.authentication.models import Session, User
-from apps.companies import selectors as company_selectors
+from apps.authentication.role_display import resolve_membership_role_name
+from apps.companies.login_payload import (
+    build_client_organizations_payload,
+    build_companies_login_payload,
+)
+from apps.companies.external_roles import resolve_external_role
 from core.validations import CustomValidationError
 
 logger = logging.getLogger(__name__)
@@ -45,16 +50,12 @@ class UserLoginService:
 
     def get_user_data(self) -> dict:
         """Return the user payload embedded in login responses."""
-        members = company_selectors.get_active_memberships_for_user(user=self.user)
-        companies_data = [
-            {
-                "id": str(m.company.id),
-                "name": m.company.name,
-                "domain": m.company.domain,
-                "role": m.role.name,
-            }
-            for m in members
-        ]
+        companies_data = build_companies_login_payload(user=self.user)
+
+        role_label = resolve_membership_role_name(user=self.user)
+        if self.user.account_kind == "external_client":
+            ext = resolve_external_role(self.user)
+            role_label = ext.name if ext else role_label
 
         return {
             "id": self.user.id,
@@ -62,8 +63,13 @@ class UserLoginService:
             "last_name": self.user.last_name,
             "email": self.user.email,
             "phone": self.user.phone,
-            "role": self.user.role,
+            "account_kind": self.user.account_kind,
+            "role": role_label,
+            "legacy_user_role": self.user.role,
+            "is_superuser": self.user.is_superuser,
+            "is_staff": self.user.is_staff,
             "companies": companies_data,
+            "client_organizations": build_client_organizations_payload(user=self.user),
         }
 
     def get_token_data(self) -> dict:

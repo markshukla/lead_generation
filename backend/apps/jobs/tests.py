@@ -20,14 +20,21 @@ from apps.jobs.job_refer_link_validation import (
 from apps.jobs.models import JobDescription
 from apps.leads.models import Lead
 from apps.companies.models import Company, CompanyMember, Role
+from apps.candidates.tests.rbac_helpers import grant_system_internal_role
 from core.filters.filter_options import dedupe_filter_options
+
+
+def _job_api_user(**kwargs):
+    user = get_user_model().objects.create_user(**kwargs)
+    grant_system_internal_role(user)
+    return user
 
 
 class JobDescriptionListJdUrlTests(APITestCase):
     """List API returns the same presigned/absolute JD URL strategy as resume."""
 
     def setUp(self):
-        user = get_user_model().objects.create_user(
+        user = _job_api_user(
             email="jdlist@example.com",
             password="testpass123",
         )
@@ -75,9 +82,8 @@ class JobLeadAuthorizationTests(APITestCase):
     """Users cannot attach another user's lead when creating or updating jobs."""
 
     def setUp(self):
-        User = get_user_model()
-        self.user = User.objects.create_user(email="job-owner@example.com", password="testpass123")
-        self.other_user = User.objects.create_user(email="job-other@example.com", password="testpass123")
+        self.user = _job_api_user(email="job-owner@example.com", password="testpass123")
+        self.other_user = _job_api_user(email="job-other@example.com", password="testpass123")
         self.client.force_authenticate(user=self.user)
         self.own_lead = Lead.objects.create(
             owner=self.user,
@@ -125,7 +131,7 @@ class JobDescriptionJdFileApiTests(APITestCase):
     """GET .../jd-file/ streams the JD inline for authenticated preview fetch."""
 
     def setUp(self):
-        self.user = get_user_model().objects.create_user(
+        self.user = _job_api_user(
             email="jdfile@example.com",
             password="testpass123",
         )
@@ -243,7 +249,7 @@ class JobDescriptionJdFileApiTests(APITestCase):
 
 class JobDescriptionParseApiTests(APITestCase):
     def setUp(self):
-        self.user = get_user_model().objects.create_user(
+        self.user = _job_api_user(
             email="jobs@example.com",
             password="testpass123",
         )
@@ -466,7 +472,7 @@ class JobDescriptionParseDocumentUploadTests(APITestCase):
     ]
 
     def setUp(self):
-        self.user = get_user_model().objects.create_user(
+        self.user = _job_api_user(
             email="jd-doc@example.com",
             password="testpass123",
         )
@@ -623,7 +629,7 @@ class JobDescriptionClientJobIdApiTests(APITestCase):
     """client_job_id is optional; auto-allocated per client company on create; unique within company scope."""
 
     def setUp(self):
-        self.user = get_user_model().objects.create_user(
+        self.user = _job_api_user(
             email="jobref@example.com",
             password="testpass123",
         )
@@ -759,7 +765,7 @@ class JobDescriptionClientJobIdApiTests(APITestCase):
 
 class JobDescriptionStructuredFieldsApiTests(APITestCase):
     def setUp(self):
-        self.user = get_user_model().objects.create_user(
+        self.user = _job_api_user(
             email="structured-jd@example.com",
             password="testpass123",
         )
@@ -866,7 +872,7 @@ class JobDescriptionStructuredFieldsApiTests(APITestCase):
 
 class JobDescriptionWorkspaceNotesApiTests(APITestCase):
     def setUp(self):
-        self.user = get_user_model().objects.create_user(
+        self.user = _job_api_user(
             email="workspace-notes@example.com",
             password="testpass123",
         )
@@ -1057,7 +1063,7 @@ class JobReferLinkValidationUnitTests(TestCase):
         self.assertEqual(job.job_refer_links, ["https://example.com/jobs/1"])
 
     def lead_placeholder(self):
-        user = get_user_model().objects.create_user(
+        user = _job_api_user(
             email="model-clean@example.com",
             password="testpass123",
         )
@@ -1072,7 +1078,7 @@ class JobReferLinkValidationUnitTests(TestCase):
 
 class JobReferLinksApiTests(APITestCase):
     def setUp(self):
-        self.user = get_user_model().objects.create_user(
+        self.user = _job_api_user(
             email="refer-links@example.com",
             password="testpass123",
         )
@@ -1281,7 +1287,7 @@ class JobReferLinksApiTests(APITestCase):
         )
 
     def test_outsider_cannot_patch_job_refer_links(self):
-        outsider = get_user_model().objects.create_user(
+        outsider = _job_api_user(
             email="refer-outsider@example.com",
             password="testpass123",
         )
@@ -1431,7 +1437,7 @@ class JobArchiveApiTests(APITestCase):
     """Phase 1 job archive: persist on job_descriptions, list filters, restore."""
 
     def setUp(self):
-        self.user = get_user_model().objects.create_user(
+        self.user = _job_api_user(
             email="archive-jobs@example.com",
             password="testpass123",
         )
@@ -1534,7 +1540,7 @@ class JobDeleteApiTests(APITestCase):
     """DELETE /jobs/job-descriptions/{id}/ soft-deletes job; JD file preserved for restore."""
 
     def setUp(self):
-        self.user = get_user_model().objects.create_user(
+        self.user = _job_api_user(
             email="delete-jobs@example.com",
             password="testpass123",
         )
@@ -1675,7 +1681,7 @@ class JobRestoreDeletedApiTests(APITestCase):
     """POST /jobs/job-descriptions/{id}/restore-deleted/ restores soft-deleted jobs."""
 
     def setUp(self):
-        self.user = get_user_model().objects.create_user(
+        self.user = _job_api_user(
             email="restore-jobs@example.com",
             password="testpass123",
         )
@@ -1762,7 +1768,7 @@ class JobRetentionPurgeTests(APITestCase):
     """Retention purge permanently deletes expired soft-deleted jobs and JD files."""
 
     def setUp(self):
-        self.user = get_user_model().objects.create_user(
+        self.user = _job_api_user(
             email="purge-jobs@example.com",
             password="testpass123",
         )
@@ -1806,20 +1812,19 @@ class JobOwnerApiTests(APITestCase):
     """Job owner assignment, defaults, validation, and API serialization."""
 
     def setUp(self):
-        User = get_user_model()
-        self.user = User.objects.create_user(
+        self.user = _job_api_user(
             email="job-owner-primary@example.com",
             password="testpass123",
             first_name="Primary",
             last_name="Recruiter",
         )
-        self.other_member = User.objects.create_user(
+        self.other_member = _job_api_user(
             email="job-owner-member@example.com",
             password="testpass123",
             first_name="Team",
             last_name="Member",
         )
-        self.outsider = User.objects.create_user(
+        self.outsider = get_user_model().objects.create_user(
             email="job-owner-outsider@example.com",
             password="testpass123",
         )
@@ -2056,7 +2061,7 @@ class JobLocationFilterOptionsApiTests(APITestCase):
     """GET /jobs/job-descriptions/location-options/ returns deduplicated locations."""
 
     def setUp(self):
-        self.user = get_user_model().objects.create_user(
+        self.user = _job_api_user(
             email="job-locations@example.com",
             password="testpass123",
         )
@@ -2107,7 +2112,7 @@ class JobLocationFilterOptionsApiTests(APITestCase):
         self.assertEqual(locations, ["Bangalore", "Bengaluru", "Delhi"])
 
     def test_location_options_excludes_other_users_jobs(self):
-        other_user = get_user_model().objects.create_user(
+        other_user = _job_api_user(
             email="job-locations-other@example.com",
             password="testpass123",
         )

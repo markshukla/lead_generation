@@ -26,7 +26,7 @@ def assert_user_can_archive_jobs(
 
     Solo recruiters (no ``X-Company-Id``) remain governed by queryset ownership checks.
     """
-    if getattr(user, "is_superuser", False) or getattr(user, "is_staff", False):
+    if getattr(user, "is_superuser", False):
         return
 
     if not company_id:

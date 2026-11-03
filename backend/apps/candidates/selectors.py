@@ -18,11 +18,12 @@ from typing import Any
 from django.conf import settings
 from django.contrib.postgres.search import TrigramSimilarity
 from django.db import connection
-from django.db.models import Count, OuterRef, Q, QuerySet, Subquery, Case, When, Value, IntegerField, Prefetch
+from django.db.models import Count, Exists, OuterRef, Q, QuerySet, Subquery, Case, When, Value, IntegerField, Prefetch
 from django.db.models.functions import Coalesce, Lower, Trim
 from django.utils.dateparse import parse_date
 
-from apps.candidates.choices import CandidateJobLinkSource, CandidateJobStage
+from apps.companies import selectors as company_selectors
+from apps.candidates.choices import CandidateJobLinkSource, CandidateJobStage, CandidateStatus
 from apps.candidates.models import Candidate
 from apps.candidates.models.candidate_job_corelation_model import CandidateJobCorelation
 from apps.event_calendar.models import CalendarEvent
@@ -31,14 +32,68 @@ from apps.event_calendar.models import CalendarEvent
 from apps.candidates.ats.selectors import annotate_job_ats_for_queryset  # noqa: F401
 
 
-def apply_user_visibility(qs: QuerySet[Candidate], user) -> QuerySet[Candidate]:
-    """Restrict queryset to candidates visible to the recruiter (non-staff)."""
-    if user and not (getattr(user, "is_staff", False) or getattr(user, "is_superuser", False)):
+def apply_candidate_company_scope(
+    qs: QuerySet[Candidate],
+    *,
+    user,
+    company_id: str | None = None,
+) -> QuerySet[Candidate]:
+    """Restrict candidates to rows belonging to the authorized company scope."""
+    from apps.companies.data_scope import apply_phase1_business_scope, uses_internal_role_data_scope
+
+    if not user or getattr(user, "is_superuser", False):
+        return qs
+
+    from apps.companies.client_scope import apply_candidate_client_scope, user_requires_client_scope
+
+    if user_requires_client_scope(user):
+        return apply_candidate_client_scope(qs, user=user)
+
+    if uses_internal_role_data_scope(user):
+        qs = apply_phase1_business_scope(qs, user=user)
+    elif not company_id:
+        qs = qs
+    else:
+
+        membership = company_selectors.get_active_membership(user=user, company_id=str(company_id))
+        if membership is None:
+            qs = qs.none()
+        else:
+            member_user_ids = company_selectors.get_active_member_user_ids(company_id=str(company_id))
+            if not member_user_ids:
+                qs = qs.none()
+            else:
+                linked_for_company = CandidateJobCorelation.objects.filter(
+                    candidate_id=OuterRef("pk"),
+                ).filter(
+                    Q(job_description__lead__owner_id__in=member_user_ids)
+                    | Q(candidate_coordinator_id__in=member_user_ids)
+                )
+                qs = qs.filter(
+                    Q(user_id__in=member_user_ids) | Exists(linked_for_company)
+                )
+
+    return qs
+
+
+def apply_user_visibility(
+    qs: QuerySet[Candidate],
+    user,
+    *,
+    company_id: str | None = None,
+) -> QuerySet[Candidate]:
+    """Restrict queryset to candidates visible to the authenticated user."""
+    from apps.companies.data_scope import uses_internal_role_data_scope
+
+    if user and not getattr(user, "is_superuser", False):
+        qs = apply_candidate_company_scope(qs, user=user, company_id=company_id)
+        if company_id or uses_internal_role_data_scope(user):
+            return qs
         return qs.filter(Q(user=user) | Q(user__isnull=True))
     return qs
 
 
-def get_candidate_list_queryset(*, user=None) -> QuerySet[Candidate]:
+def get_candidate_list_queryset(*, user=None, company_id: str | None = None) -> QuerySet[Candidate]:
     """
     Annotated queryset for table rows (interview counts, next interview).
     Used for list, export, and other bulk reads that need these fields.
@@ -48,20 +103,29 @@ def get_candidate_list_queryset(*, user=None) -> QuerySet[Candidate]:
         .order_by("start_at")
         .values("start_at")[:1]
     )
+    event_count_subq = (
+        CalendarEvent.objects.filter(candidate_id=OuterRef("pk"))
+        .values("candidate_id")
+        .annotate(_cnt=Count("id"))
+        .values("_cnt")[:1]
+    )
     qs = (
-        Candidate.objects.select_related("user", "linkedin_raw_data")
+        Candidate.objects.select_related("user")
+        .defer("resume_raw_text", "resume_ai_recovery_text")
         .annotate(
-            calendar_events_count=Count("calendar_events"),
+            calendar_events_count=Coalesce(
+                Subquery(event_count_subq, output_field=IntegerField()),
+                Value(0),
+            ),
             next_interview_start_at=Subquery(next_event_start),
         )
     )
-    qs = apply_user_visibility(qs, user)
+    qs = apply_user_visibility(qs, user, company_id=company_id)
     return qs.order_by("-created_at")
 
 
-_DETAIL_LINK_PREFETCH = Prefetch(
-    "job_description_links",
-    queryset=(
+def _base_linked_job_correlation_queryset():
+    return (
         CandidateJobCorelation.objects.filter(
             is_active=True,
             source__in=(
@@ -72,15 +136,30 @@ _DETAIL_LINK_PREFETCH = Prefetch(
         .exclude(stage=CandidateJobStage.WITHDRAWN)
         .select_related("job_description", "job_description__lead", "candidate_coordinator")
         .order_by("job_description_id")
-    ),
-    to_attr="prefetched_linked_job_postings",
-)
+    )
 
 
-def get_candidate_detail_queryset(*, user=None) -> QuerySet[Candidate]:
+def linked_job_correlations_queryset_for_user(*, user):
+    """Job links visible on candidate detail — scoped for external client users."""
+    from apps.companies.client_scope import filter_job_correlations_for_client_scope
+
+    return filter_job_correlations_for_client_scope(_base_linked_job_correlation_queryset(), user=user)
+
+
+def get_candidate_detail_queryset(*, user=None, company_id: str | None = None) -> QuerySet[Candidate]:
     """Retrieve queryset with linked-job prefetch to avoid detail-time extra queries."""
-    qs = Candidate.objects.select_related("user", "linkedin_raw_data").prefetch_related(_DETAIL_LINK_PREFETCH)
-    return apply_user_visibility(qs, user)
+    link_prefetch = Prefetch(
+        "job_description_links",
+        queryset=linked_job_correlations_queryset_for_user(user=user),
+        to_attr="prefetched_linked_job_postings",
+    )
+    qs = Candidate.objects.select_related("user", "linkedin_raw_data").prefetch_related(link_prefetch)
+    return apply_user_visibility(qs, user, company_id=company_id)
+
+
+def get_candidate_write_queryset(*, user=None, company_id: str | None = None) -> QuerySet[Candidate]:
+    """Visibility-scoped candidates without list annotations or detail prefetches."""
+    return apply_user_visibility(Candidate.objects.all(), user, company_id=company_id)
 
 
 def _decimal_or_none(value: Any) -> Decimal | None:
@@ -159,6 +238,33 @@ def _designation_search_variants(designation: str) -> list[str]:
             alt = re.sub(pattern, repl, d, count=1, flags=re.IGNORECASE)
             add(alt)
     return variants
+
+
+def _status_filter_values(params) -> list[str]:
+    """Normalized status values from list query params (lowercase), or empty if unset/all."""
+    st = _get_param(params, "status")
+    if not st or st.lower() in ("all", "all status", ""):
+        return []
+    if "," in st:
+        return [part.strip().lower() for part in st.split(",") if part.strip()]
+    return [st.lower()]
+
+
+def apply_candidate_list_base_scope(
+    qs: QuerySet[Candidate],
+    params,
+) -> QuerySet[Candidate]:
+    """
+    Default Candidates table scope: active rows only; hide rejected unless the
+    client explicitly filters by rejected status.
+    """
+    qs = qs.filter(is_active=True)
+    status_values = _status_filter_values(params)
+    if status_values:
+        if CandidateStatus.REJECTED.value in status_values:
+            return qs
+        return qs.exclude(status=CandidateStatus.REJECTED)
+    return qs.exclude(status=CandidateStatus.REJECTED)
 
 
 def _designation_fuzzy_enabled(params) -> bool:
@@ -313,10 +419,12 @@ def apply_candidate_filters(
         except (TypeError, ValueError):
             pass
         else:
-            qs = qs.filter(
-                candidate_job_links__candidate_coordinator_id=coord_id,
-                candidate_job_links__is_active=True,
-            ).distinct()
+            coord_link = CandidateJobCorelation.objects.filter(
+                candidate_id=OuterRef("pk"),
+                candidate_coordinator_id=coord_id,
+                is_active=True,
+            )
+            qs = qs.filter(Exists(coord_link))
 
     return qs
 
@@ -375,10 +483,10 @@ def _apply_skill_substring_filter(qs: QuerySet[Candidate], term: str) -> QuerySe
     )
 
 
-def get_candidate_visibility_queryset(*, user=None) -> QuerySet[Candidate]:
+def get_candidate_visibility_queryset(*, user=None, company_id: str | None = None) -> QuerySet[Candidate]:
     """Lightweight queryset (no annotations) for autosuggest."""
     qs = Candidate.objects.all()
-    return apply_user_visibility(qs, user)
+    return apply_user_visibility(qs, user, company_id=company_id)
 
 
 def get_candidate_suggestions(
@@ -387,6 +495,7 @@ def get_candidate_suggestions(
     field: str,
     q: str,
     limit: int = 10,
+    company_id: str | None = None,
 ) -> list[str]:
     """
     Return up to `limit` distinct string suggestions for autosuggest.
@@ -397,7 +506,7 @@ def get_candidate_suggestions(
         return []
 
     lim = max(1, min(int(limit), 25))
-    base = get_candidate_visibility_queryset(user=user)
+    base = get_candidate_visibility_queryset(user=user, company_id=company_id)
 
     if field == "full_name":
         rows = (
@@ -445,36 +554,31 @@ def get_candidate_suggestions(
         return list(rows)
 
     if field == "skill":
-        return _get_skill_suggestions_sql(user=user, q=q, limit=lim)
+        return _get_skill_suggestions_sql(user=user, q=q, limit=lim, company_id=company_id)
 
     return []
 
 
-def _get_skill_suggestions_sql(*, user, q: str, limit: int) -> list[str]:
+def _get_skill_suggestions_sql(*, user, q: str, limit: int, company_id: str | None = None) -> list[str]:
     """Distinct skill tokens from visible candidates, ILIKE match."""
+    scoped_ids = list(
+        get_candidate_visibility_queryset(user=user, company_id=company_id)
+        .values_list("pk", flat=True)
+    )
+    if not scoped_ids:
+        return []
+
     like = f"%{q}%"
-    if user and not (getattr(user, "is_staff", False) or getattr(user, "is_superuser", False)):
-        uid = user.pk
-        sql = """
-            SELECT DISTINCT trim(both FROM x) AS s
-            FROM candidate, unnest(candidate.skills) AS x
-            WHERE candidate.is_active = TRUE
-              AND (candidate.user_id = %s OR candidate.user_id IS NULL)
-              AND trim(both FROM x::text) ILIKE %s
-            ORDER BY 1
-            LIMIT %s
-        """
-        params = [uid, like, limit]
-    else:
-        sql = """
-            SELECT DISTINCT trim(both FROM x) AS s
-            FROM candidate, unnest(candidate.skills) AS x
-            WHERE candidate.is_active = TRUE
-              AND trim(both FROM x::text) ILIKE %s
-            ORDER BY 1
-            LIMIT %s
-        """
-        params = [like, limit]
+    sql = """
+        SELECT DISTINCT trim(both FROM x) AS s
+        FROM candidate, unnest(candidate.skills) AS x
+        WHERE candidate.id = ANY(%s)
+          AND candidate.is_active = TRUE
+          AND trim(both FROM x::text) ILIKE %s
+        ORDER BY 1
+        LIMIT %s
+    """
+    params = [scoped_ids, like, limit]
 
     with connection.cursor() as cursor:
         cursor.execute(sql, params)
@@ -517,8 +621,8 @@ def apply_candidate_list_ordering(qs: QuerySet[Candidate], ordering: str | None)
 
 
 # Backwards compatibility: visible candidates without list annotations (counts, simple lookups)
-def get_candidate_queryset(*, user=None) -> QuerySet[Candidate]:
-    return get_candidate_visibility_queryset(user=user)
+def get_candidate_queryset(*, user=None, company_id: str | None = None) -> QuerySet[Candidate]:
+    return get_candidate_visibility_queryset(user=user, company_id=company_id)
 
 
 def candidate_primary_email_exists(*, email: str, exclude_pk: int | None = None) -> bool:

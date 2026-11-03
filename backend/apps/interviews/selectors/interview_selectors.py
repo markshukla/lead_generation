@@ -28,15 +28,15 @@ def get_visible_job_or_404(*, user, job_id: int, company_id: Optional[str] = Non
     return job
 
 
-def get_visible_candidate_queryset(*, user):
+def get_visible_candidate_queryset(*, user, company_id: Optional[str] = None):
     """Reuse candidate visibility rules used by candidate list/best-match."""
-    return candidate_selectors.get_candidate_list_queryset(user=user)
+    return candidate_selectors.get_candidate_list_queryset(user=user, company_id=company_id)
 
 
-def get_best_match_candidates_for_job(*, user, job: JobDescription) -> QuerySet:
+def get_best_match_candidates_for_job(*, user, job: JobDescription, company_id: Optional[str] = None) -> QuerySet:
     """Return visible candidates relevant to a job using the same matching rules as jobs/candidates."""
     return combined_best_match_queryset(
-        get_visible_candidate_queryset(user=user),
+        get_visible_candidate_queryset(user=user, company_id=company_id),
         job,
         query_params_after_ordering=None,
     ).order_by("full_name", "id")
@@ -54,7 +54,7 @@ def get_interview_qna_queryset(
 ) -> QuerySet[InterviewQnA]:
     """Return InterviewQnA rows scoped by visible jobs and candidates."""
     visible_jobs = job_selectors.get_job_queryset_for_user(user=user, company_id=company_id)
-    visible_candidates = get_visible_candidate_queryset(user=user)
+    visible_candidates = get_visible_candidate_queryset(user=user, company_id=company_id)
     qs = (
         InterviewQnA.objects.select_related("candidate", "job", "lead")
         .filter(job_id__in=visible_jobs.values("id"), candidate_id__in=visible_candidates.values("id"))

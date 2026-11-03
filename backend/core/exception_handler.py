@@ -17,11 +17,18 @@ Register in settings:
 
 import logging
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework.response import Response
 from rest_framework.views import exception_handler
 from rest_framework import status as http_status
 
+from core.django_validation import django_validation_error_message
 from core.storage_errors import StorageConfigurationError
+
+try:
+    from apps.companies.messages import PERMISSION_DENIED_USER_MESSAGE
+except ImportError:  # pragma: no cover — app load order in minimal tests
+    PERMISSION_DENIED_USER_MESSAGE = "You don't have permission to perform this action."
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +91,26 @@ def _validation_summary(fields: dict[str, str], fallback: str) -> str:
 
 
 def custom_exception_handler(exc, context):
+    if isinstance(exc, DjangoValidationError):
+        payload = django_validation_error_message(exc)
+        if isinstance(payload, dict):
+            fields_flat = {key: _first_message(val) for key, val in payload.items()}
+            summary = _validation_summary(fields_flat, "Validation failed.")
+        else:
+            fields_flat = {}
+            summary = str(payload) if payload else "Validation failed."
+        return Response(
+            {
+                "success": False,
+                "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": summary,
+                    "fields": fields_flat,
+                },
+            },
+            status=http_status.HTTP_400_BAD_REQUEST,
+        )
+
     if isinstance(exc, StorageConfigurationError):
         message = str(exc) or "File storage is unavailable."
         return Response(
@@ -109,6 +136,8 @@ def custom_exception_handler(exc, context):
     if isinstance(raw, dict):
         if "detail" in raw and len(raw) == 1:
             detail_only = _first_message(raw["detail"])
+            if response.status_code == http_status.HTTP_403_FORBIDDEN and code == "PERMISSION_DENIED":
+                detail_only = PERMISSION_DENIED_USER_MESSAGE
             payload = {
                 "success": False,
                 "error": {
