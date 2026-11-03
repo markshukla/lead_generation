@@ -116,3 +116,4 @@ scripts/backup/logs/*.log
 
 # Project docs (local policy / diagrams)
 docs/
+.worktrees/
