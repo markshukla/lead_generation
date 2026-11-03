@@ -40,6 +40,44 @@ const RESUME_WARNING_AI_ASSISTANCE_USED = 'AI assistance was used to complete mi
 const RESUME_WARNING_AI_UNAVAILABLE_PREFIX = 'AI assistance was attempted but returned no result';
 const SHOW_AI_ASSISTANCE_BANNER_LINE = process.env.NEXT_PUBLIC_SHOW_RESUME_AI_ASSISTANCE_BANNER === 'true';
 
+/** Shown when resume autofill Gemini fallback hits quota / HTTP 429 (structured diagnostics only). */
+export const GEMINI_API_LIMIT_EXCEEDED_MESSAGE =
+    'Gemini API limit exceeded. Please enter candidate details manually and continue.';
+
+function isGeminiQuotaOrRateLimitError(diagnostics?: ResumeAutofillResult['diagnostics']): boolean {
+    const err = diagnostics?.llm?.error;
+    if (!err) return false;
+
+    const code = (err.code || '').toUpperCase();
+    if (code === 'QUOTA_EXCEEDED' || code === 'RESOURCE_EXHAUSTED') return true;
+
+    const title = (err.title || '').toLowerCase();
+    if (title.includes('quota exceeded')) return true;
+
+    const message = (err.message || '').toLowerCase();
+    if (message.includes('quota is exhausted') || message.includes('gemini api quota')) return true;
+
+    const detail = (err.detail || '').toUpperCase();
+    return (
+        detail.includes('429') ||
+        detail.includes('RESOURCE_EXHAUSTED') ||
+        detail.includes('EXCEEDED YOUR CURRENT QUOTA')
+    );
+}
+
+function autofillBannerErrorMessage(result: ResumeAutofillResult): string {
+    if (isGeminiQuotaOrRateLimitError(result.diagnostics)) {
+        return GEMINI_API_LIMIT_EXCEEDED_MESSAGE;
+    }
+
+    const diagnostics = result.diagnostics;
+    return (
+        diagnostics?.user_message?.trim() ||
+        result.warnings.find((warning) => !isNonBlockingAiWarning(warning, result)) ||
+        'Name could not be extracted. AI fallback failed — check Gemini configuration.'
+    );
+}
+
 export function isBlankAutofillValue(value: unknown): boolean {
     if (value === undefined || value === null) return true;
     if (typeof value === 'string') return value.trim() === '';
@@ -117,6 +155,9 @@ export function buildResumeAutofillInfo(result: ResumeAutofillResult): string | 
     const diagnostics = result.diagnostics;
     const userMessage = diagnostics?.user_message?.trim() ?? '';
     if (userMessage && !/partial parse completed|review missing fields/i.test(userMessage)) {
+        if (isGeminiQuotaOrRateLimitError(diagnostics)) {
+            return GEMINI_API_LIMIT_EXCEEDED_MESSAGE;
+        }
         return userMessage;
     }
 
@@ -150,11 +191,7 @@ export function resolveResumeAutofillBanners(result: ResumeAutofillResult): {
     const llmFailed = Boolean(diagnostics?.llm?.attempted && !diagnostics?.llm?.succeeded);
 
     if (missingName && llmFailed) {
-        const errorMessage =
-            diagnostics?.user_message?.trim() ||
-            result.warnings.find((warning) => !isNonBlockingAiWarning(warning, result)) ||
-            'Name could not be extracted. AI fallback failed — check Gemini configuration.';
-        return { info: null, error: errorMessage };
+        return { info: null, error: autofillBannerErrorMessage(result) };
     }
 
     return { info: buildResumeAutofillInfo(result), error: null };

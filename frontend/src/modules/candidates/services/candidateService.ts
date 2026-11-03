@@ -3,6 +3,10 @@ import { API_ROUTES } from '@/services/apiRoutes';
 import { unwrapApiResponse, getApiError } from '@/lib/apiUtils';
 import type { JobOwner } from '@/modules/jobs/services/jobsService';
 
+/** Resume parse + server-side text sync (PDF extract, optional Gemini) can exceed the default 30s API timeout. */
+const CANDIDATE_RESUME_PARSE_TIMEOUT_MS = 90_000;
+const CANDIDATE_MULTIPART_WRITE_TIMEOUT_MS = 120_000;
+
 /** Only these keys may be sent as form/JSON fields. Excludes file URLs (`resume` / `offer_letter`) so multipart PATCH does not send strings where DRF expects files. */
 const CANDIDATE_WRITABLE_KEYS: (keyof CreateCandidatePayload)[] = [
     'full_name',
@@ -140,7 +144,9 @@ async function patchCandidateWithFiles(
 ): Promise<Candidate> {
     const fd = buildCandidateFormData(payload);
     appendCandidateFiles(fd, files);
-    const response = await apiClient.patch(path, fd);
+    const response = await apiClient.patch(path, fd, {
+        timeout: CANDIDATE_MULTIPART_WRITE_TIMEOUT_MS,
+    });
     return normalizeCandidate(unwrapApiResponse<Candidate>(response.data));
 }
 
@@ -527,7 +533,7 @@ export const candidateService = {
         fd.append('resume', file);
         const response = await apiClient.post(API_ROUTES.candidates.parseResume, fd, {
             signal: config?.signal,
-            timeout: 90_000,
+            timeout: CANDIDATE_RESUME_PARSE_TIMEOUT_MS,
         });
         const data = unwrapApiResponse<{
             fields?: ResumeAutofillApiFields;
@@ -553,6 +559,7 @@ export const candidateService = {
         }
         const response = await apiClient.post(API_ROUTES.candidates.parseResumesBulk, fd, {
             signal: config?.signal,
+            timeout: CANDIDATE_RESUME_PARSE_TIMEOUT_MS,
         });
         const envelope = unwrapApiResponse<{ results?: BulkParseResumeResultRow[] }>(response.data);
         const raw = Array.isArray(envelope.results) ? envelope.results : [];
@@ -582,7 +589,9 @@ export const candidateService = {
 
         const fd = buildCandidateFormData(payload);
         appendCandidateFiles(fd, files!);
-        const response = await apiClient.post(API_ROUTES.candidates.list, fd);
+        const response = await apiClient.post(API_ROUTES.candidates.list, fd, {
+            timeout: CANDIDATE_MULTIPART_WRITE_TIMEOUT_MS,
+        });
         const created = normalizeCandidate(unwrapApiResponse<Candidate>(response.data));
 
         if (jobLinks !== undefined) {

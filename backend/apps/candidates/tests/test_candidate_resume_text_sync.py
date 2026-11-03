@@ -103,7 +103,10 @@ class CandidateResumeTextSyncTests(TestCase):
         mock_grounded_ai,
         _mock_dispatch,
     ):
-        from apps.candidates.ats.text_sources import AI_RECOVERY_MARKER
+        from apps.candidates.ats.text_sources import (
+            AI_RECOVERY_MARKER,
+            complete_deferred_candidate_resume_ai_recovery,
+        )
 
         tiny = "short"
         narrative = f"{AI_RECOVERY_MARKER}\nSkills: short"
@@ -111,17 +114,23 @@ class CandidateResumeTextSyncTests(TestCase):
             narrative,
             {"ai_recovery_source": "grounded_llm_on_resume_raw_text"},
         )
-        candidate = candidate_service.create_candidate(
-            {
-                "primary_email": "ai-recovery@example.com",
-                "full_name": "AI Recovery",
-                "current_title": "Engineer",
-                "resume": self._txt_file("tiny.txt", tiny),
-            }
-        )
+        with mock.patch(
+            "apps.candidates.ats.text_sources.dispatch_candidate_resume_ai_recovery",
+        ):
+            candidate = candidate_service.create_candidate(
+                {
+                    "primary_email": "ai-recovery@example.com",
+                    "full_name": "AI Recovery",
+                    "current_title": "Engineer",
+                    "resume": self._txt_file("tiny.txt", tiny),
+                }
+            )
         candidate.refresh_from_db()
         self.assertEqual((candidate.resume_raw_text or "").strip(), tiny)
         self.assertNotIn("Invented", candidate.resume_raw_text or "")
+        self.assertFalse((candidate.resume_ai_recovery_text or "").strip())
+        complete_deferred_candidate_resume_ai_recovery(candidate, trigger="test")
+        candidate.refresh_from_db()
         self.assertIn(AI_RECOVERY_MARKER, candidate.resume_ai_recovery_text or "")
         mock_grounded_ai.assert_called_once_with(tiny)
 

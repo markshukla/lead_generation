@@ -8,8 +8,10 @@ Three-tier serializer strategy:
 """
 
 import re
+from collections import OrderedDict
 
 from rest_framework import serializers
+from rest_framework.fields import SkipField
 from apps.candidates import candidate_validation
 from apps.candidates.choices import BulkImportState, CandidateJobLinkSource, CandidateJobStage
 from apps.candidates.models import Candidate
@@ -350,6 +352,35 @@ class CandidateCreateUpdateSerializer(CandidateProfileWriteValidationMixin, seri
         links_field = self.fields.get("candidate_job_links")
         if links_field is not None:
             links_field.child.context["existing_recruiter_job_ids"] = self._existing_recruiter_job_ids()
+
+    def to_representation(self, instance):
+        """
+        POST/PATCH responses must not call raw ``FieldFile.url`` on private storage.
+
+        DRF's default FileField representation can raise or misbehave for S3/Supabase
+        after a successful save; use the same presigned URL helper as detail/list reads.
+        """
+        request = self.context.get("request")
+        ret = OrderedDict()
+        for field in self._readable_fields:
+            try:
+                if field.field_name in ("resume", "offer_letter"):
+                    file_obj = getattr(instance, field.field_name, None)
+                    if not file_obj:
+                        ret[field.field_name] = None
+                    else:
+                        try:
+                            ret[field.field_name] = build_private_file_url(
+                                file_obj, request=request
+                            )
+                        except Exception:
+                            ret[field.field_name] = None
+                    continue
+                attribute = field.get_attribute(instance)
+                ret[field.field_name] = field.to_representation(attribute)
+            except SkipField:
+                continue
+        return ret
 
     def validate_primary_email(self, value: str) -> str:
         """

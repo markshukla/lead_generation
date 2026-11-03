@@ -195,16 +195,36 @@ def create_candidate(validated_data: dict, owner=None) -> Candidate:
         if is_storage_configuration_error(exc):
             raise StorageConfigurationError() from exc
         raise
+    resume_ai_recovery_deferred = False
     if candidate.resume:
-        from apps.candidates.ats.text_sources import sync_candidate_resume_text
+        from apps.candidates.ats.text_sources import (
+            dispatch_candidate_resume_ai_recovery,
+            sync_candidate_resume_text,
+        )
 
-        sync_candidate_resume_text(candidate, force_from_file=True)
+        try:
+            sync_outcome = sync_candidate_resume_text(
+                candidate,
+                force_from_file=True,
+                defer_ai_recovery=True,
+            )
+            if sync_outcome.get("ai_recovery_deferred"):
+                resume_ai_recovery_deferred = True
+                dispatch_candidate_resume_ai_recovery(
+                    candidate.pk,
+                    trigger="create_candidate",
+                )
+        except Exception:
+            logger.exception(
+                "resume_text_sync_failed candidate_id=%s during create_candidate",
+                candidate.pk,
+            )
     from apps.candidates.services.candidate_short_summary import (
         dispatch_refresh_candidate_short_summary,
         has_short_summary_inputs,
     )
 
-    if has_short_summary_inputs(candidate):
+    if has_short_summary_inputs(candidate) and not resume_ai_recovery_deferred:
         dispatch_refresh_candidate_short_summary(candidate.pk, trigger="create_candidate")
     return candidate
 
@@ -234,13 +254,34 @@ def update_candidate(
         if file_fields_updated and is_storage_configuration_error(exc):
             raise StorageConfigurationError() from exc
         raise
+    resume_ai_recovery_deferred = False
     if resume_updated:
-        from apps.candidates.ats.text_sources import clear_resume_derived_text, sync_candidate_resume_text
+        from apps.candidates.ats.text_sources import (
+            clear_resume_derived_text,
+            dispatch_candidate_resume_ai_recovery,
+            sync_candidate_resume_text,
+        )
 
         if resume_cleared or not instance.resume:
             clear_resume_derived_text(instance)
         else:
-            sync_candidate_resume_text(instance, force_from_file=True)
+            try:
+                sync_outcome = sync_candidate_resume_text(
+                    instance,
+                    force_from_file=True,
+                    defer_ai_recovery=True,
+                )
+                if sync_outcome.get("ai_recovery_deferred"):
+                    resume_ai_recovery_deferred = True
+                    dispatch_candidate_resume_ai_recovery(
+                        instance.pk,
+                        trigger="update_candidate",
+                    )
+            except Exception:
+                logger.exception(
+                    "resume_text_sync_failed candidate_id=%s during update_candidate",
+                    instance.pk,
+                )
     from apps.candidates.services.candidate_short_summary import (
         dispatch_refresh_candidate_short_summary,
         summary_inputs_changed_on_update,
@@ -249,7 +290,7 @@ def update_candidate(
     if summary_inputs_changed_on_update(
         {field: validated_data[field] for field in changed_fields},
         resume_updated=resume_updated,
-    ):
+    ) and not resume_ai_recovery_deferred:
         dispatch_refresh_candidate_short_summary(instance.pk, trigger="update_candidate")
     if dispatch_job_scores and changed_fields & _JOB_SCORE_INPUT_FIELDS:
         dispatch_refresh_candidate_job_scores(instance.pk, trigger="update_candidate")

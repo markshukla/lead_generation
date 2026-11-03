@@ -214,7 +214,12 @@ def clear_resume_derived_text(candidate: "Candidate") -> None:
         candidate.save(update_fields=updates)
 
 
-def sync_candidate_resume_text(candidate: "Candidate", *, force_from_file: bool = False) -> dict[str, Any]:
+def sync_candidate_resume_text(
+    candidate: "Candidate",
+    *,
+    force_from_file: bool = False,
+    defer_ai_recovery: bool = False,
+) -> dict[str, Any]:
     """
     Extract document text from the stored resume file and persist layers appropriately.
 
@@ -279,6 +284,16 @@ def sync_candidate_resume_text(candidate: "Candidate", *, force_from_file: bool 
         )
         return outcome
 
+    if defer_ai_recovery:
+        outcome["status"] = "ai_recovery_deferred"
+        outcome["ai_recovery_deferred"] = True
+        logger.info(
+            "resume_ai_recovery_deferred candidate_id=%s rules_reason=%s",
+            outcome["candidate_id"],
+            rules_reason,
+        )
+        return outcome
+
     narrative, ai_details = _attempt_grounded_ai_recovery_from_resume_raw_text(stored_raw)
     outcome.update(ai_details)
 
@@ -304,6 +319,62 @@ def sync_candidate_resume_text(candidate: "Candidate", *, force_from_file: bool 
         outcome.get("ai_recovery_error"),
     )
     return outcome
+
+
+def complete_deferred_candidate_resume_ai_recovery(
+    candidate: "Candidate",
+    *,
+    trigger: str = "deferred_ai_recovery",
+) -> dict[str, Any]:
+    """Run grounded AI recovery using persisted ``resume_raw_text`` (post-commit worker)."""
+    outcome: dict[str, Any] = {"candidate_id": getattr(candidate, "pk", None), "trigger": trigger}
+    stored_raw = (candidate.resume_raw_text or "").strip()
+    if not stored_raw:
+        outcome["status"] = "no_resume_raw_text"
+        return outcome
+
+    rules_ok, rules_reason = rules_extraction_is_sufficient(stored_raw)
+    outcome["rules_sufficient"] = rules_ok
+    outcome["rules_reason"] = rules_reason
+    if rules_ok:
+        outcome["status"] = "rules_sufficient_skip_ai"
+        return outcome
+
+    narrative, ai_details = _attempt_grounded_ai_recovery_from_resume_raw_text(stored_raw)
+    outcome.update(ai_details)
+
+    if narrative:
+        persist_resume_ai_recovery_text(candidate, narrative)
+        outcome["status"] = "ai_recovery_ok"
+        outcome["ai_recovery_persisted"] = True
+    else:
+        candidate.resume_ai_recovery_text = None
+        if candidate.pk:
+            candidate.save(update_fields=["resume_ai_recovery_text", "updated_at"])
+        outcome["status"] = "document_only_rules_weak"
+
+    from apps.candidates.services.candidate_short_summary import (
+        dispatch_refresh_candidate_short_summary,
+        has_short_summary_inputs,
+    )
+
+    if has_short_summary_inputs(candidate):
+        dispatch_refresh_candidate_short_summary(candidate.pk, trigger=trigger)
+    return outcome
+
+
+def dispatch_candidate_resume_ai_recovery(candidate_id: int, *, trigger: str) -> None:
+    from apps.candidates.task_dispatch import dispatch_task_after_commit
+    from apps.candidates.tasks import complete_candidate_resume_ai_recovery_task
+
+    dispatch_task_after_commit(
+        complete_candidate_resume_ai_recovery_task,
+        args=(candidate_id,),
+        kwargs={"trigger": trigger},
+        logger=logger,
+        failure_event="failed_to_dispatch_candidate_resume_ai_recovery",
+        context={"candidate_id": candidate_id, "trigger": trigger},
+    )
 
 
 def _extract_text_from_file_field(
