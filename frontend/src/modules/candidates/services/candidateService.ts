@@ -187,7 +187,7 @@ export interface Candidate {
     interview_schedule?: string;
     created_at?: string;
     updated_at?: string;
-    /** File URL from detail API (relative or absolute); omitted on list — use has_resume + resumeFile route. */
+    /** File URL from detail API (relative or absolute); omitted on list — use `resolveCandidateResumeDocumentLinks()`. */
     resume?: string | null;
     offer_letter?: string | null;
     has_resume?: boolean;

@@ -35,7 +35,7 @@ import {
 } from '@/shared/table/tableStyles';
 import { AddCandidateModal } from './AddCandidateModal';
 import { DocumentOpenButton } from '@/modules/candidates/components/DocumentOpenButton';
-import { API_ROUTES } from '@/services/apiRoutes';
+import { resolveCandidateResumeDocumentLinks } from '@/modules/candidates/utils/candidateResumeDocument';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BulkImportModal } from '@/modules/candidates/bulk';
 import { useResumeUploadLimits } from '@/hooks/useResumeUploadLimits';
@@ -1135,17 +1135,11 @@ function CandidatesPageInner() {
                                                 {/* Resume */}
                                                 <td className={`${CP} text-center`} onClick={(e) => e.stopPropagation()}>
                                                     <DocumentOpenButton
-                                                        href={
-                                                            candidate.has_resume || candidate.resume
-                                                                ? API_ROUTES.candidates.resumeFile(candidate.id)
-                                                                : null
-                                                        }
-                                                        savedHref={candidate.resume}
-                                                        previewFetchHref={
-                                                            candidate.has_resume || candidate.resume
-                                                                ? API_ROUTES.candidates.resumeFile(candidate.id)
-                                                                : null
-                                                        }
+                                                        {...resolveCandidateResumeDocumentLinks({
+                                                            id: candidate.id,
+                                                            has_resume: candidate.has_resume,
+                                                            resume: candidate.resume,
+                                                        })}
                                                         resourceName="resume"
                                                         title="View Resume"
                                                         unavailableTitle="Resume unavailable"

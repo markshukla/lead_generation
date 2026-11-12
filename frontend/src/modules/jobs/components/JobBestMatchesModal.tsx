@@ -11,6 +11,7 @@ import {
 } from '@/modules/candidates/services/candidateService';
 import { toDateInputValue } from '@/modules/candidates/candidateFormUtils';
 import { DocumentOpenButton } from '@/modules/candidates/components/DocumentOpenButton';
+import { resolveCandidateResumeDocumentLinks } from '@/modules/candidates/utils/candidateResumeDocument';
 import { usePatchCandidate } from '@/modules/candidates/hooks/usePatchCandidate';
 import { cn } from '@/lib/utils';
 import type { Job, JobOwner } from '@/modules/jobs/services/jobsService';
@@ -3165,13 +3166,11 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                             </td>
                                             <td className={cn(BEST_MATCH_TD, 'text-center group-hover:bg-purple-50')} onClick={(e) => e.stopPropagation()}>
                                                 <DocumentOpenButton
-                                                    href={c.resume}
-                                                    savedHref={c.resume}
-                                                    previewFetchHref={
-                                                        c.id != null
-                                                            ? API_ROUTES.candidates.resumeFile(c.id)
-                                                            : undefined
-                                                    }
+                                                    {...resolveCandidateResumeDocumentLinks({
+                                                        id: c.id,
+                                                        has_resume: c.has_resume,
+                                                        resume: c.resume,
+                                                    })}
                                                     resourceName="resume"
                                                     title="View Resume"
                                                     unavailableTitle="Resume unavailable"
