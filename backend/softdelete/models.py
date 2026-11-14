@@ -1,5 +1,6 @@
 from __future__ import unicode_literals
 
+import logging
 from collections import Counter
 from operator import attrgetter
 
@@ -8,6 +9,9 @@ from django.contrib.admin.utils import NestedObjects
 from django.core.exceptions import FieldDoesNotExist
 from django.db import models, router, transaction
 from django.db.models import signals, sql
+
+
+logger = logging.getLogger(__name__)
 
 
 class SoftDeleteHelper:
@@ -62,8 +66,12 @@ class SoftDeleteHelper:
         )
 
     def sql_hard_delete(self, model, instances):
-        query = sql.DeleteQuery(model)
-        query.delete_batch([obj.pk for obj in instances], self.using)
+        logger.warning(
+            "Hard delete suppressed by preservation policy: model=%s count=%s",
+            model._meta.label,
+            len(instances),
+        )
+        return 0
 
     def send_signal(self, model, instances, signal_type):
         """
@@ -80,6 +88,15 @@ class SoftDeleteHelper:
                         sender=model, instance=obj, using=self.using
                     )
 
+    def skip_non_softdelete_related_model(self, model, instances):
+        logger.warning(
+            "Skipping physical delete for related model without soft-delete support "
+            "during %s: model=%s count=%s",
+            self.delete_type,
+            model._meta.label,
+            len(instances),
+        )
+
     @transaction.atomic
     def do_work(self, objs):
         """
@@ -89,15 +106,19 @@ class SoftDeleteHelper:
         if not objs:
             # no object to delete/undelete
             return None
+        if self.delete_type == "hard_delete":
+            logger.warning(
+                "Hard delete request suppressed by preservation policy; "
+                "falling back to soft delete."
+            )
+            self.delete_type = "soft_delete"
         # collect all related objects
         collector = self.collect_objects(objs)
         # sort collected objects
         self.sort_all_objects(collector)
 
         deleted_counter = Counter()
-        # soft/hard-delete all nested instnaces in batch - model-wise
-        if self.delete_type == "hard_delete":
-            return collector.delete()
+        # soft-delete/undelete all nested instances in batch - model-wise
         for model, instances in six.iteritems(collector.data):
             # send pre-delete signals
             if self.delete_type == "soft_delete":
@@ -111,10 +132,10 @@ class SoftDeleteHelper:
                     self.sql_model_wise_batch_update(model, instances, is_active=True)
                 deleted_counter[model._meta.model_name] += len(instances)
             except FieldDoesNotExist:
-                # hard-delete instnaces of those model that are not made to
-                # soft-delete
-                self.sql_hard_delete(model, instances)
-                deleted_counter[model._meta.model_name] += len(instances)
+                # Preservation policy: never physically delete related rows as a
+                # fallback when the parent operation was only a soft delete or restore.
+                self.skip_non_softdelete_related_model(model, instances)
+                continue
 
             # send post-delete signals
             if self.delete_type == "soft_delete":
@@ -166,6 +187,7 @@ class SoftDeleteQuerySet(models.QuerySet):
 
     @transaction.atomic
     def hard_delete(self, using=None):
+        """Preservation policy: degrade hard-delete requests to soft delete."""
         using = using or "default"
 
         assert self.query.can_filter(), "Cannot use 'limit' or 'offset' with delete."
@@ -252,8 +274,7 @@ class SoftDeleteModel(models.Model):
 
     @transaction.atomic
     def hard_delete(self, using=None):
-        """setting deleted attribtue to False of current object and all its
-        related objects if they are on delete cascade"""
+        """Preservation policy: degrade hard-delete requests to soft delete."""
         using = using or router.db_for_write(self.__class__, instance=self)
         helper = SoftDeleteHelper(using=using, delete_type="hard_delete")
         return helper.do_work([self])

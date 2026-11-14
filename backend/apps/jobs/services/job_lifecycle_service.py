@@ -4,6 +4,7 @@ Job lifecycle: archive, soft delete, restore, and retention purge.
 
 from __future__ import annotations
 
+import logging
 from datetime import timedelta
 from typing import Optional
 
@@ -14,7 +15,8 @@ from django.utils import timezone
 from apps.jobs.constants.retention import get_job_soft_delete_retention_days
 from apps.jobs.models import JobDescription
 from apps.jobs.services.restore_service import RestoreService
-from apps.jobs.services.storage_cleanup_service import StorageCleanupService
+
+logger = logging.getLogger(__name__)
 
 
 @transaction.atomic
@@ -69,13 +71,12 @@ def restore_deleted_job(*, instance: JobDescription) -> JobDescription:
 @transaction.atomic
 def hard_delete_job(*, instance: JobDescription) -> None:
     """
-    Permanently remove a job, its related rows, and its JD file from storage.
+    Hard delete is disabled by preservation policy.
 
-    Intended for retention purge — not for user-facing Delete.
+    Jobs remain soft-deleted unless an explicitly approved manual database
+    operation is performed outside the application.
     """
-    jd_file = instance.jd_description
-    instance.hard_delete()
-    StorageCleanupService.delete_file(jd_file)
+    logger.warning("Job hard delete suppressed by preservation policy job_id=%s", instance.pk)
 
 
 def job_soft_delete_retention_cutoff() -> timezone.datetime | None:
@@ -97,15 +98,17 @@ def queryset_expired_soft_deleted_jobs():
 @transaction.atomic
 def purge_expired_soft_deleted_jobs(*, limit: Optional[int] = None) -> int:
     """
-    Permanently delete soft-deleted jobs past retention.
+    Permanent job purge is disabled by preservation policy.
 
-    Returns the number of jobs purged. Reusable from management commands / Celery.
+    Returns 0 so callers preserve their existing API contract without deleting rows.
     """
     qs = queryset_expired_soft_deleted_jobs().order_by("deleted_at")
     if limit is not None:
         qs = qs[:limit]
-    purged = 0
-    for job in qs:
-        hard_delete_job(instance=job)
-        purged += 1
-    return purged
+    suppressed = qs.count()
+    if suppressed:
+        logger.warning(
+            "Job retention purge suppressed by preservation policy count=%s",
+            suppressed,
+        )
+    return 0

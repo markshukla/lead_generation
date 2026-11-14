@@ -301,6 +301,12 @@ class CandidateJobLinkingTests(APITestCase):
             ).exists()
         )
         self.assertEqual(_active_manual_import_links(cid).count(), 1)
+        previous = CandidateJobCorelation.all_objects.get(
+            candidate_id=cid,
+            job_description_id=self.job_a.pk,
+            source=CandidateJobLinkSource.MANUAL,
+        )
+        self.assertFalse(previous.is_active)
 
     def test_foreign_job_blocked_by_serializer_and_service(self):
         r = self.client.post(

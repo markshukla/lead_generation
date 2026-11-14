@@ -1,6 +1,7 @@
 import tempfile
 from datetime import timedelta
 from io import StringIO
+from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
@@ -116,6 +117,13 @@ class JobRetentionPolicyTests(SimpleTestCase):
         self.assertIn("Nothing purged", out.getvalue())
         self.assertIn("NEVER", out.getvalue())
 
+    @override_settings(JOB_SOFT_DELETE_RETENTION_POLICY=JobSoftDeleteRetentionPolicy.DAYS_30.value)
+    def test_purge_command_is_disabled_by_preservation_policy(self):
+        out = StringIO()
+        call_command("purge_expired_deleted_jobs", stdout=out)
+        self.assertIn("disabled by preservation policy", out.getvalue())
+        self.assertIn("Nothing purged", out.getvalue())
+
     def test_policy_enum_values(self):
         self.assertEqual(JobSoftDeleteRetentionPolicy.DAYS_30.value, "30_days")
         self.assertEqual(JobSoftDeleteRetentionPolicy.default(), JobSoftDeleteRetentionPolicy.NEVER)
@@ -129,7 +137,7 @@ class JobRetentionPolicyTests(SimpleTestCase):
     JOB_SOFT_DELETE_RETENTION_DAYS=30,
 )
 class JobRetentionPurgeCustomPolicyTests(APITestCase):
-    """CUSTOM policy purge uses JOB_SOFT_DELETE_RETENTION_DAYS."""
+    """CUSTOM policy no longer purges jobs; expired rows remain soft-deleted."""
 
     def setUp(self):
         self.user = get_user_model().objects.create_user(
@@ -155,7 +163,7 @@ class JobRetentionPurgeCustomPolicyTests(APITestCase):
         )
         self.jd_path = self.job.jd_description.name
 
-    def test_custom_policy_purge_removes_expired_job(self):
+    def test_custom_policy_purge_retains_expired_job_file(self):
         from apps.jobs.services.job_service import delete_job, purge_expired_soft_deleted_jobs
 
         delete_job(instance=self.job, user=self.user)
@@ -166,7 +174,45 @@ class JobRetentionPurgeCustomPolicyTests(APITestCase):
         storage = self.job.jd_description.storage
         self.assertTrue(storage.exists(self.jd_path))
 
-        purged = purge_expired_soft_deleted_jobs()
-        self.assertEqual(purged, 1)
-        self.assertFalse(JobDescription.all_objects.filter(pk=self.job.pk).exists())
-        self.assertFalse(storage.exists(self.jd_path))
+        with mock.patch.object(storage, "delete") as delete:
+            with self.captureOnCommitCallbacks(execute=True):
+                purged = purge_expired_soft_deleted_jobs()
+        self.assertEqual(purged, 0)
+        self.assertTrue(JobDescription.all_objects.filter(pk=self.job.pk).exists())
+        self.assertTrue(storage.exists(self.jd_path))
+        delete.assert_not_called()
+
+    def test_custom_policy_purge_keeps_shared_jd_object_for_other_job(self):
+        from apps.jobs.services.job_service import delete_job, purge_expired_soft_deleted_jobs
+
+        shared_path = self.job.jd_description.storage.save(
+            "jd_descriptions/shared-legacy.txt",
+            ContentFile(b"shared legacy jd"),
+        )
+        self.job.jd_description.name = shared_path
+        self.job.save(update_fields=["jd_description", "updated_at"])
+
+        other_job = JobDescription.objects.create(
+            lead=self.lead,
+            client_job_id=2,
+            industry_designation="Shared Survivor",
+        )
+        other_job.jd_description.name = shared_path
+        other_job.save(update_fields=["jd_description", "updated_at"])
+
+        delete_job(instance=self.job, user=self.user)
+        JobDescription.all_objects.filter(pk=self.job.pk).update(
+            deleted_at=timezone.now() - timedelta(days=31),
+        )
+
+        storage = self.job.jd_description.storage
+        self.assertTrue(storage.exists(shared_path))
+
+        with mock.patch.object(storage, "delete") as delete:
+            with self.captureOnCommitCallbacks(execute=True):
+                purged = purge_expired_soft_deleted_jobs()
+        self.assertEqual(purged, 0)
+        self.assertTrue(JobDescription.all_objects.filter(pk=self.job.pk).exists())
+        self.assertTrue(storage.exists(shared_path))
+        self.assertTrue(JobDescription.objects.filter(pk=other_job.pk).exists())
+        delete.assert_not_called()
