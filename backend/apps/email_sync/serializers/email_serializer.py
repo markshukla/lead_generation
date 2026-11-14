@@ -13,8 +13,9 @@ from apps.authentication.serializers import UserSerializer
 
 
 class EmailLogSerializer(serializers.ModelSerializer):
-    lead              = LeadListSerializer(read_only=True)
-    user              = UserSerializer(read_only=True)
+    # API field `client`; ORM FK remains EmailLog.lead until a schema rename ships.
+    client = LeadListSerializer(source="lead", read_only=True)
+    user = UserSerializer(read_only=True)
     workflow_status   = serializers.SerializerMethodField()
     recipients_list   = serializers.SerializerMethodField()
     has_attachments   = serializers.SerializerMethodField()
@@ -79,8 +80,14 @@ class EmailLogListSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_lead_name(self, obj):
-        lead = getattr(obj, "client", None)
-        return getattr(lead, "company_name", None) or getattr(lead, "email", None) or str(lead) if lead else None
+        linked = getattr(obj, "lead", None)
+        if not linked:
+            return None
+        return (
+            getattr(linked, "company_name", None)
+            or getattr(linked, "email", None)
+            or str(linked)
+        )
 
     def get_recruiter_name(self, obj):
         user = getattr(obj, "user", None)

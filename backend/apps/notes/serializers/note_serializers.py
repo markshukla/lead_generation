@@ -8,6 +8,7 @@ from rest_framework import serializers
 from apps.candidates import selectors as candidate_selectors
 from apps.jobs import selectors as job_selectors
 from apps.leads import selectors as lead_selectors
+from apps.leads.models import Client
 from apps.notes.models import Note
 
 
@@ -66,6 +67,7 @@ class NoteListSerializer(serializers.ModelSerializer):
     """Read-only list/retrieve serializer."""
 
     user = serializers.PrimaryKeyRelatedField(read_only=True)
+    client = serializers.PrimaryKeyRelatedField(source="lead", read_only=True)
 
     class Meta:
         model  = Note
@@ -86,6 +88,12 @@ class NoteCreateSerializer(serializers.ModelSerializer):
     """Write serializer for creating notes. User injected from view."""
 
     user = serializers.PrimaryKeyRelatedField(read_only=True)
+    client = serializers.PrimaryKeyRelatedField(
+        source="lead",
+        queryset=Client.objects.all(),
+        allow_null=True,
+        required=False,
+    )
 
     class Meta:
         model  = Note

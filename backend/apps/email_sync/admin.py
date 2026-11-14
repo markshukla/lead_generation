@@ -41,7 +41,7 @@ class EmailSyncStateAdmin(admin.ModelAdmin):
 class EmailLogAdmin(admin.ModelAdmin):
     list_display = ['id', 'subject', 'sender', 'recipient', 'lead_link', 'direction', 'email_status', 'sent_at']
     list_filter = ['direction', 'email_status', 'sent_at']
-    search_fields = ['subject', 'sender', 'recipient', 'client__company_name', 'lead__email']
+    search_fields = ['subject', 'sender', 'recipient', 'lead__company_name', 'lead__email']
     
     readonly_fields = [
         'message_id', 'sent_at', 'created_at', 'updated_at', 
