@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import tempfile
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
@@ -21,7 +22,12 @@ from apps.whatsapp.meta_helpers import (
     upload_bytes_to_meta,
 )
 from apps.whatsapp.models import WhatsAppContact, WhatsAppConversation, WhatsAppMessage, WhatsAppTemplate
-from apps.whatsapp.template_services import build_meta_template_components
+from apps.whatsapp.template_services import (
+    TEMP_UPLOAD_PREFIX,
+    TEMP_UPLOAD_SUFFIX,
+    _cleanup_generated_temp_file,
+    build_meta_template_components,
+)
 from apps.whatsapp.tasks import (
     download_whatsapp_media,
     process_bulk_whatsapp_messages,
@@ -230,6 +236,33 @@ class WhatsAppMetaHelperTaskTests(TestCase):
         with patch("apps.whatsapp.meta_helpers.safe_group_send") as send:
             broadcast_message_status(msg)
         send.assert_called_once()
+
+    def test_cleanup_generated_temp_file_removes_only_app_generated_file(self):
+        with tempfile.NamedTemporaryFile(
+            delete=False,
+            dir=tempfile.gettempdir(),
+            prefix=TEMP_UPLOAD_PREFIX,
+            suffix=TEMP_UPLOAD_SUFFIX,
+        ) as tmp:
+            tmp.write(b"temp")
+            tmp_path = tmp.name
+
+        self.assertTrue(os.path.exists(tmp_path))
+        _cleanup_generated_temp_file(tmp_path)
+        self.assertFalse(os.path.exists(tmp_path))
+
+    def test_cleanup_generated_temp_file_refuses_unverified_path(self):
+        with tempfile.NamedTemporaryFile(delete=False, suffix=TEMP_UPLOAD_SUFFIX) as tmp:
+            tmp.write(b"temp")
+            tmp_path = tmp.name
+
+        try:
+            self.assertTrue(os.path.exists(tmp_path))
+            _cleanup_generated_temp_file(tmp_path)
+            self.assertTrue(os.path.exists(tmp_path))
+        finally:
+            if os.path.exists(tmp_path):
+                os.unlink(tmp_path)
 
 
 @override_settings(

@@ -3,6 +3,7 @@ import logging
 import mimetypes
 import os
 import uuid
+from types import SimpleNamespace
 
 import requests
 from celery import shared_task
@@ -14,6 +15,7 @@ from django.utils import timezone
 from datetime import timedelta
 
 from apps.candidates.models import Candidate
+from apps.authentication.helpers import safe_delete_file
 
 from .meta_helpers import (
     apply_meta_send_response,
@@ -491,4 +493,4 @@ def process_bulk_whatsapp_messages(
         send_whatsapp_template.delay(msg.id, template_name, language_code, candidate_components)
 
     if temp_file_path and default_storage.exists(temp_file_path):
-        default_storage.delete(temp_file_path)
+        safe_delete_file(SimpleNamespace(name=temp_file_path, storage=default_storage))

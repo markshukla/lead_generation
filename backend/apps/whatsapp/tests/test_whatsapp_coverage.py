@@ -297,17 +297,19 @@ class WhatsAppTaskCoverageTests(TestCase):
             phone="919800800800",
         )
         temp_path = default_storage.save("whatsapp_media_temp/header.pdf", ContentFile(b"%PDF"))
-        with patch("apps.whatsapp.tasks.send_whatsapp_template.delay") as delay:
-            process_bulk_whatsapp_messages(
-                [candidate.id],
-                "hello",
-                "en",
-                [],
-                temp_path,
-                "header.pdf",
-            )
+        with patch.object(default_storage, "delete") as delete_storage:
+            with patch("apps.whatsapp.tasks.send_whatsapp_template.delay") as delay:
+                process_bulk_whatsapp_messages(
+                    [candidate.id],
+                    "hello",
+                    "en",
+                    [],
+                    temp_path,
+                    "header.pdf",
+                )
         delay.assert_called_once()
-        self.assertFalse(default_storage.exists(temp_path))
+        self.assertTrue(default_storage.exists(temp_path))
+        delete_storage.assert_not_called()
 
     def test_send_whatsapp_text_max_retries(self):
         contact = WhatsAppContact.objects.create(phone_number="919666666666", name="TextRetry")

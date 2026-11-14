@@ -12,6 +12,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
+from apps.authentication.helpers import safe_delete_file
 from apps.authentication.models import User
 from apps.email_sync.models import BulkEmailBatch, BulkEmailCustomAttachment
 from apps.email_sync.services.bulk_email_logging import log_bulk_email_event
@@ -88,7 +89,7 @@ def cleanup_orphaned_uploads(*, user: User | None = None) -> int:
         qs = qs.filter(uploaded_by=user)
     deleted = 0
     for row in qs.iterator():
-        row.file.delete(save=False)
+        safe_delete_file(row.file)
         row.delete()
         deleted += 1
     return deleted
@@ -98,7 +99,7 @@ def cleanup_batch_custom_attachments(*, batch_id: int) -> int:
     qs = BulkEmailCustomAttachment.objects.filter(batch_id=batch_id)
     deleted = 0
     for row in qs.iterator():
-        row.file.delete(save=False)
+        safe_delete_file(row.file)
         row.delete()
         deleted += 1
     return deleted
@@ -187,7 +188,7 @@ class BulkEmailCustomAttachmentService:
         )
         if row is None:
             raise ValidationError("Attachment not found or already linked to a batch.")
-        row.file.delete(save=False)
+        safe_delete_file(row.file)
         row.delete()
         log_bulk_email_event(
             logging.INFO,

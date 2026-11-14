@@ -45,18 +45,18 @@ class SupabaseHelperTests(SimpleTestCase):
         bucket.upload.assert_called_once_with(
             encode_object_key_for_api("resumes/test.pdf"),
             b"%PDF-1.4",
-            file_options={"content-type": "application/pdf", "upsert": "true"},
+            file_options={"content-type": "application/pdf", "upsert": "false"},
         )
 
     @mock.patch("core.supabase_helper.SyncStorageClient")
-    def test_delete_file_uses_bucket_root_object_key(self, mock_storage_client):
+    def test_delete_file_is_a_no_op(self, mock_storage_client):
         client, bucket = self._build_client_and_bucket()
         mock_storage_client.return_value = client
 
         deleted = supabase_helper.delete_file("resumes/delete-me.pdf")
 
-        self.assertTrue(deleted)
-        bucket.remove.assert_called_once_with([encode_object_key_for_api("resumes/delete-me.pdf")])
+        self.assertFalse(deleted)
+        bucket.remove.assert_not_called()
 
     @mock.patch("core.supabase_helper.SyncStorageClient")
     def test_exists_checks_storage_list_result(self, mock_storage_client):
@@ -112,6 +112,10 @@ class SupabaseHelperTests(SimpleTestCase):
         self.assertEqual(saved, "attachments/2026/08/19/abcd1234_report.pdf")
         build_path.assert_called_once_with("attachments", "report.pdf")
         bucket.upload.assert_called_once()
+        self.assertEqual(
+            bucket.upload.call_args.kwargs["file_options"]["upsert"],
+            "false",
+        )
 
     @override_settings(SUPABASE_URL="", SUPABASE_SERVICE_ROLE_KEY="", SUPABASE_STORAGE_BUCKET="")
     def test_missing_configuration_raises_storage_configuration_error(self):
@@ -201,7 +205,7 @@ class SupabaseLegacyMediaPrefixTests(SimpleTestCase):
         bucket.upload.assert_called_once_with(
             encode_object_key_for_api("media/resumes/test.pdf"),
             b"hello",
-            file_options={"content-type": "application/octet-stream", "upsert": "true"},
+            file_options={"content-type": "application/octet-stream", "upsert": "false"},
         )
 
 

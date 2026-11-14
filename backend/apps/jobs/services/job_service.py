@@ -32,6 +32,7 @@ from apps.jobs.services.job_lifecycle_service import (
     soft_delete_job,
 )
 from apps.leads.models import Lead
+from core.storage_errors import StorageConfigurationError, is_storage_configuration_error
 from core.utils import update_instance
 
 
@@ -93,7 +94,12 @@ def create_job(*, validated_data: dict) -> JobDescription:
     lead = validated_data["lead"]
     if validated_data.get("client_job_id") is None:
         validated_data = {**validated_data, "client_job_id": allocate_client_job_id_for_lead(lead)}
-    job = JobDescription.objects.create(**validated_data)
+    try:
+        job = JobDescription.objects.create(**validated_data)
+    except Exception as exc:
+        if "jd_description" in validated_data and is_storage_configuration_error(exc):
+            raise StorageConfigurationError() from exc
+        raise
     if job.jd_description:
         from apps.candidates.ats.text_sources import extract_and_persist_jd_raw_text
 
@@ -105,19 +111,29 @@ def create_job(*, validated_data: dict) -> JobDescription:
 def update_job(instance: JobDescription, validated_data: dict) -> JobDescription:
     if not validated_data:
         return instance
+    validated_data = dict(validated_data)
     prior = {field: getattr(instance, field) for field in validated_data}
     should_refresh_ats = job_update_affects_ats_scoring(instance, validated_data)
-    jd_updated = "jd_description" in validated_data and validated_data.get("jd_description") is not None
-    updated = update_instance(instance, validated_data)
+    jd_updated = "jd_description" in validated_data
+    jd_cleared = jd_updated and validated_data.get("jd_description") is None
+    try:
+        updated = update_instance(instance, validated_data)
+    except Exception as exc:
+        if jd_updated and is_storage_configuration_error(exc):
+            raise StorageConfigurationError() from exc
+        raise
     if any(getattr(updated, field) != prior[field] for field in validated_data):
         from apps.jobs.services.job_activity import touch_job_last_activity
 
         touch_job_last_activity(updated.pk)
         updated.refresh_from_db()
-    if jd_updated and updated.jd_description:
-        from apps.candidates.ats.text_sources import extract_and_persist_jd_raw_text
+    if jd_updated:
+        from apps.candidates.ats.text_sources import clear_jd_raw_text, extract_and_persist_jd_raw_text
 
-        extract_and_persist_jd_raw_text(updated)
+        if jd_cleared or not updated.jd_description:
+            clear_jd_raw_text(updated)
+        else:
+            extract_and_persist_jd_raw_text(updated)
     if should_refresh_ats:
         dispatch_refresh_job_candidate_scores(job_id=updated.pk, trigger="job_update")
     return updated

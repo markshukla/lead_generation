@@ -23,7 +23,29 @@ class SupabaseStorageTests(SimpleTestCase):
             b"resume-bytes",
             "resumes/test.pdf",
             content_type="application/pdf",
-            upsert=True,
+            upsert=False,
+        )
+
+    def test_save_uses_available_name_when_object_exists(self):
+        content = ContentFile(b"resume-bytes")
+        content.content_type = "application/pdf"
+
+        from unittest import mock
+
+        with mock.patch.object(self.storage, "exists", side_effect=[True, False]):
+            with mock.patch(
+                "core.storage.supabase_storage.supabase_helper.upload_bytes",
+                side_effect=lambda data, name, **kwargs: name,
+            ) as upload:
+                saved_name = self.storage.save("resumes/test.pdf", content)
+
+        self.assertNotEqual(saved_name, "resumes/test.pdf")
+        self.assertTrue(saved_name.startswith("resumes/test_"))
+        upload.assert_called_once_with(
+            b"resume-bytes",
+            saved_name,
+            content_type="application/pdf",
+            upsert=False,
         )
 
     def test_open_downloads_bytes_from_supabase_helper(self):
@@ -35,13 +57,13 @@ class SupabaseStorageTests(SimpleTestCase):
         self.assertEqual(opened.read(), b"file-data")
         download.assert_called_once_with("resumes/test.pdf")
 
-    def test_delete_delegates_to_supabase_helper(self):
+    def test_delete_is_a_no_op(self):
         from unittest import mock
 
         with mock.patch("core.storage.supabase_storage.supabase_helper.delete_file", return_value=True) as delete:
             self.storage.delete("resumes/test.pdf")
 
-        delete.assert_called_once_with("resumes/test.pdf")
+        delete.assert_not_called()
 
     def test_exists_delegates_to_supabase_helper(self):
         from unittest import mock

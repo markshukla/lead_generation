@@ -8,16 +8,9 @@ from __future__ import annotations
 
 
 from django.db import transaction
-from django.db.models.fields.files import FieldFile
-
 from apps.benchpool.models import BenchPoolCandidate
-from apps.jobs.services.storage_cleanup_service import StorageCleanupService
 from core.storage_errors import StorageConfigurationError, is_storage_configuration_error
 from core.utils import update_instance
-
-
-def _delete_stored_file(file_field: FieldFile | None) -> None:
-    StorageCleanupService.delete_file(file_field)
 
 
 @transaction.atomic
@@ -43,16 +36,6 @@ def update_benchpool_candidate(
 ) -> BenchPoolCandidate:
     payload = dict(validated_data)
 
-    if "resume" in payload:
-        new_resume = payload.get("resume")
-        if new_resume is None and instance.resume:
-            _delete_stored_file(instance.resume)
-        elif new_resume is not None and instance.resume and getattr(new_resume, "name", None):
-            old_name = getattr(instance.resume, "name", None)
-            new_name = getattr(new_resume, "name", None)
-            if old_name and new_name and old_name != new_name:
-                _delete_stored_file(instance.resume)
-
     if payload.get("additional_information") is None:
         payload["additional_information"] = {}
 
@@ -73,9 +56,8 @@ def delete_benchpool_candidate(instance: BenchPoolCandidate) -> None:
 
 @transaction.atomic
 def clear_benchpool_resume(instance: BenchPoolCandidate) -> BenchPoolCandidate:
-    """Remove resume file from storage and clear the field."""
+    """Clear the resume field while preserving the stored file."""
     if instance.resume:
-        _delete_stored_file(instance.resume)
         instance.resume = None
         instance.save(update_fields=["resume", "updated_at"])
     return instance

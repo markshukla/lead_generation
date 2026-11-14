@@ -5,6 +5,7 @@ Bench Pool API and resume lifecycle tests.
 from __future__ import annotations
 
 import tempfile
+from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -304,14 +305,21 @@ class BenchPoolResumeTests(APITestCase):
             format="multipart",
         )
         self.assertEqual(first.status_code, status.HTTP_200_OK)
-        second = self.client.patch(
-            f"{self.list_url}{row.id}/",
-            {"resume": _txt_resume("second.txt", b"second")},
-            format="multipart",
-        )
+        row.refresh_from_db()
+        original_path = row.resume.name
+        storage = row.resume.storage
+        with mock.patch.object(storage, "delete") as delete:
+            second = self.client.patch(
+                f"{self.list_url}{row.id}/",
+                {"resume": _txt_resume("second.txt", b"second")},
+                format="multipart",
+            )
         self.assertEqual(second.status_code, status.HTTP_200_OK)
         row.refresh_from_db()
         self.assertTrue(row.resume.name.endswith("second.txt"))
+        self.assertTrue(storage.exists(original_path))
+        self.assertTrue(storage.exists(row.resume.name))
+        delete.assert_not_called()
 
     def test_resume_preview_stream(self):
         row = BenchPoolCandidate.objects.create(
@@ -367,13 +375,18 @@ class BenchPoolResumeTests(APITestCase):
         )
         row.resume = _txt_resume()
         row.save(update_fields=["resume", "updated_at"])
+        original_path = row.resume.name
+        storage = row.resume.storage
 
-        response = self.client.delete(f"{self.list_url}{row.id}/resume/")
+        with mock.patch.object(storage, "delete") as delete:
+            response = self.client.delete(f"{self.list_url}{row.id}/resume/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         payload = self._unwrap(response)
         self.assertIsNone(payload["resume"])
         row.refresh_from_db()
         self.assertFalse(row.resume)
+        self.assertTrue(storage.exists(original_path))
+        delete.assert_not_called()
 
     def test_resume_delete_via_patch_null(self):
         row = BenchPoolCandidate.objects.create(
@@ -383,15 +396,20 @@ class BenchPoolResumeTests(APITestCase):
         )
         row.resume = _txt_resume()
         row.save(update_fields=["resume", "updated_at"])
+        original_path = row.resume.name
+        storage = row.resume.storage
 
-        response = self.client.patch(
-            f"{self.list_url}{row.id}/",
-            {"resume": None},
-            format="json",
-        )
+        with mock.patch.object(storage, "delete") as delete:
+            response = self.client.patch(
+                f"{self.list_url}{row.id}/",
+                {"resume": None},
+                format="json",
+            )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         row.refresh_from_db()
         self.assertFalse(row.resume)
+        self.assertTrue(storage.exists(original_path))
+        delete.assert_not_called()
 
     def test_invalid_resume_extension_rejected(self):
         bad = SimpleUploadedFile("resume.exe", b"bad", content_type="application/octet-stream")

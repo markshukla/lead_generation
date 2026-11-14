@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import tempfile
+from pathlib import Path
 from typing import Any
 
 import requests
@@ -15,6 +16,8 @@ from .models import WhatsAppTemplate
 from .tasks import upload_media_to_meta_resumable
 
 logger = logging.getLogger(__name__)
+TEMP_UPLOAD_PREFIX = "wa_tpl_"
+TEMP_UPLOAD_SUFFIX = ".upload"
 
 STATUS_PENDING_APPROVAL = "Pending Approval"
 STATUS_APPROVED = "Approved"
@@ -106,7 +109,12 @@ def _build_media_header_example(data: dict[str, Any], request) -> dict[str, Any]
     uploaded_file = request.FILES["file"]
     tmp_path = None
     try:
-        with tempfile.NamedTemporaryFile(delete=False) as tmp:
+        with tempfile.NamedTemporaryFile(
+            delete=False,
+            dir=tempfile.gettempdir(),
+            prefix=TEMP_UPLOAD_PREFIX,
+            suffix=TEMP_UPLOAD_SUFFIX,
+        ) as tmp:
             tmp.write(uploaded_file.read())
             tmp_path = tmp.name
         handle = upload_media_to_meta_resumable(tmp_path, uploaded_file.content_type)
@@ -118,8 +126,30 @@ def _build_media_header_example(data: dict[str, Any], request) -> dict[str, Any]
     except Exception as exc:
         raise ValidationError(f"Error uploading media: {exc}") from exc
     finally:
-        if tmp_path and os.path.exists(tmp_path):
-            os.unlink(tmp_path)
+        _cleanup_generated_temp_file(tmp_path)
+
+
+def _cleanup_generated_temp_file(tmp_path: str | None) -> None:
+    """Delete only application-generated local temp files for WhatsApp uploads."""
+    if not tmp_path:
+        return
+
+    candidate = Path(tmp_path)
+    temp_root = Path(tempfile.gettempdir()).resolve()
+    resolved = candidate.resolve(strict=False)
+
+    if (
+        resolved.parent != temp_root
+        or not resolved.name.startswith(TEMP_UPLOAD_PREFIX)
+        or resolved.suffix != TEMP_UPLOAD_SUFFIX
+    ):
+        logger.warning("Refusing unsafe WhatsApp temp cleanup path=%s", tmp_path)
+        return
+
+    if not resolved.exists():
+        return
+
+    os.unlink(resolved)
 
 
 def _append_body_footer_buttons(data: dict[str, Any], components: list[dict[str, Any]]) -> list[dict[str, Any]]:

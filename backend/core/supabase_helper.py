@@ -284,7 +284,7 @@ def upload_bytes(
     name: str,
     *,
     content_type: str | None = None,
-    upsert: bool = True,
+    upsert: bool = False,
 ) -> str:
     relative_key = strip_public_media_prefix(name)
     object_key = build_object_key(relative_key)
@@ -334,7 +334,7 @@ def upload_attachment_to_supabase(
                 len(file_bytes),
                 attempt,
             )
-            return upload_bytes(file_bytes, relative_key, content_type=content_type, upsert=True)
+            return upload_bytes(file_bytes, relative_key, content_type=content_type, upsert=False)
         except StorageConfigurationError:
             raise
         except Exception as exc:
@@ -352,16 +352,13 @@ def delete_file(file_or_path) -> bool:
     if not relative_key:
         return False
     object_key = build_object_key(relative_key)
-    try:
-        _storage_bucket().remove([_api_object_key(object_key)])
-        return True
-    except Exception as exc:
-        if _is_supabase_not_found_error(exc):
-            return False
-        mapped = _map_supabase_exception(exc)
-        if isinstance(mapped, StorageConfigurationError):
-            raise mapped from exc
-        raise
+    logger.warning(
+        "Supabase physical delete suppressed by preservation policy "
+        "storage_key=%s object_key=%s",
+        relative_key,
+        object_key,
+    )
+    return False
 
 
 def storage_file_exists(file_or_path) -> bool:

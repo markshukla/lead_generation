@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 from datetime import timedelta
@@ -21,6 +22,16 @@ from apps.jobs.models import JobDescription
 from apps.leads.models import Lead
 from apps.companies.models import Company, CompanyMember, Role
 from core.filters.filter_options import dedupe_filter_options
+from core.storage_errors import STORAGE_CONFIGURATION_DEFAULT_MESSAGE
+
+
+def _client_error(code: str):
+    from botocore.exceptions import ClientError
+
+    return ClientError(
+        {"Error": {"Code": code, "Message": "test"}},
+        "PutObject",
+    )
 
 
 class JobDescriptionListJdUrlTests(APITestCase):
@@ -239,6 +250,196 @@ class JobDescriptionJdFileApiTests(APITestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("jd_description", response.data["error"]["fields"])
+
+
+@override_settings(
+    USE_S3=False,
+    DEFAULT_FILE_STORAGE="django.core.files.storage.FileSystemStorage",
+    MEDIA_ROOT=tempfile.mkdtemp(prefix="job-jd-lifecycle-media-"),
+)
+class JobDescriptionStorageLifecycleApiTests(APITestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            email="jd-lifecycle@example.com",
+            password="testpass123",
+        )
+        self.client.force_authenticate(user=self.user)
+        self.lead = Lead.objects.create(
+            owner=self.user,
+            first_name="Lifecycle",
+            last_name="Client",
+            email="lifecycle@example.com",
+            company_name="Lifecycle Co",
+        )
+
+    def _create_job(self, *, title: str = "Lifecycle Role") -> JobDescription:
+        return JobDescription.objects.create(
+            lead=self.lead,
+            owner=self.user,
+            client_job_designation=title,
+        )
+
+    def test_patch_replacing_unique_jd_retains_old_file_and_skips_storage_delete(self):
+        job = self._create_job(title="Replace Unique")
+        job.jd_description.save("original.txt", ContentFile(b"old jd"), save=True)
+        old_path = job.jd_description.name
+        storage = job.jd_description.storage
+        self.assertTrue(storage.exists(old_path))
+
+        with mock.patch.object(storage, "delete") as delete:
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.client.patch(
+                    f"/jobs/job-descriptions/{job.pk}/",
+                    {
+                        "jd_description": SimpleUploadedFile(
+                            "updated.txt",
+                            b"new jd",
+                            content_type="text/plain",
+                        )
+                    },
+                    format="multipart",
+                )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        job.refresh_from_db()
+        self.assertNotEqual(job.jd_description.name, old_path)
+        self.assertTrue(storage.exists(old_path))
+        self.assertTrue(storage.exists(job.jd_description.name))
+        delete.assert_not_called()
+
+    def test_two_jobs_upload_same_filename_get_unique_paths(self):
+        first = self._create_job(title="Same Name A")
+        second = self._create_job(title="Same Name B")
+
+        response_one = self.client.patch(
+            f"/jobs/job-descriptions/{first.pk}/",
+            {
+                "jd_description": SimpleUploadedFile(
+                    "shared-name.txt",
+                    b"first jd",
+                    content_type="text/plain",
+                )
+            },
+            format="multipart",
+        )
+        response_two = self.client.patch(
+            f"/jobs/job-descriptions/{second.pk}/",
+            {
+                "jd_description": SimpleUploadedFile(
+                    "shared-name.txt",
+                    b"second jd",
+                    content_type="text/plain",
+                )
+            },
+            format="multipart",
+        )
+        self.assertEqual(response_one.status_code, status.HTTP_200_OK)
+        self.assertEqual(response_two.status_code, status.HTTP_200_OK)
+
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertNotEqual(first.jd_description.name, second.jd_description.name)
+        self.assertTrue(first.jd_description.storage.exists(first.jd_description.name))
+        self.assertTrue(second.jd_description.storage.exists(second.jd_description.name))
+
+    def test_patch_clearing_unique_jd_retains_old_file_and_clears_jd_text(self):
+        job = self._create_job(title="Clear Unique")
+        job.jd_description.save("original.txt", ContentFile(b"old jd"), save=True)
+        job.jd_raw_text = "Persisted JD text"
+        job.save(update_fields=["jd_raw_text", "updated_at"])
+        old_path = job.jd_description.name
+        storage = job.jd_description.storage
+        self.assertTrue(storage.exists(old_path))
+
+        with mock.patch.object(storage, "delete") as delete:
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.client.patch(
+                    f"/jobs/job-descriptions/{job.pk}/",
+                    {"jd_description": None},
+                    format="json",
+                )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        job.refresh_from_db()
+        self.assertFalse(job.jd_description)
+        self.assertEqual(job.jd_raw_text, "")
+        self.assertTrue(storage.exists(old_path))
+        delete.assert_not_called()
+
+    def test_patch_replacing_shared_legacy_jd_keeps_shared_object(self):
+        shared_path = default_storage.save(
+            "jd_descriptions/pasted-job-description.txt",
+            ContentFile(b"shared legacy jd"),
+        )
+        job_a = self._create_job(title="Shared A")
+        job_b = self._create_job(title="Shared B")
+        job_a.jd_description.name = shared_path
+        job_b.jd_description.name = shared_path
+        job_a.save(update_fields=["jd_description", "updated_at"])
+        job_b.save(update_fields=["jd_description", "updated_at"])
+
+        with mock.patch.object(default_storage, "delete") as delete:
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.client.patch(
+                    f"/jobs/job-descriptions/{job_a.pk}/",
+                    {
+                        "jd_description": SimpleUploadedFile(
+                            "replacement.txt",
+                            b"replacement jd",
+                            content_type="text/plain",
+                        )
+                    },
+                    format="multipart",
+                )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        job_a.refresh_from_db()
+        self.assertNotEqual(job_a.jd_description.name, shared_path)
+        self.assertTrue(default_storage.exists(shared_path))
+        delete.assert_not_called()
+
+        shared_response = self.client.get(f"/jobs/job-descriptions/{job_b.pk}/jd-file/")
+        self.assertEqual(shared_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(b"".join(shared_response.streaming_content), b"shared legacy jd")
+
+    def test_jd_file_supports_existing_legacy_flat_path_when_object_exists(self):
+        legacy_path = default_storage.save(
+            "jd_descriptions/legacy-flat.txt",
+            ContentFile(b"legacy flat jd"),
+        )
+        job = self._create_job(title="Legacy Flat")
+        job.jd_description.name = legacy_path
+        job.save(update_fields=["jd_description", "updated_at"])
+
+        response = self.client.get(f"/jobs/job-descriptions/{job.pk}/jd-file/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(b"".join(response.streaming_content), b"legacy flat jd")
+
+    def test_patch_job_with_jd_storage_failure_returns_503_and_keeps_old_file(self):
+        job = self._create_job(title="Storage Failure")
+        job.jd_description.save("original.txt", ContentFile(b"old jd"), save=True)
+        old_path = job.jd_description.name
+
+        with mock.patch.object(default_storage, "save", side_effect=_client_error("NotSignedUp")):
+            response = self.client.patch(
+                f"/jobs/job-descriptions/{job.pk}/",
+                {
+                    "client_job_designation": "Should Not Persist",
+                    "jd_description": SimpleUploadedFile(
+                        "broken.txt",
+                        b"broken",
+                        content_type="text/plain",
+                    ),
+                },
+                format="multipart",
+            )
+
+        self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+        self.assertFalse(response.data["success"])
+        self.assertEqual(response.data["error"]["message"], STORAGE_CONFIGURATION_DEFAULT_MESSAGE)
+        job.refresh_from_db()
+        self.assertEqual(job.client_job_designation, "Storage Failure")
+        self.assertEqual(job.jd_description.name, old_path)
 
 
 class JobDescriptionParseApiTests(APITestCase):
@@ -1579,9 +1780,11 @@ class JobDeleteApiTests(APITestCase):
         storage = self.job.jd_description.storage
         self.assertTrue(storage.exists(self.jd_path))
 
-        response = self.client.delete(f"/jobs/job-descriptions/{self.job.pk}/")
+        with mock.patch.object(storage, "delete") as delete:
+            response = self.client.delete(f"/jobs/job-descriptions/{self.job.pk}/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertTrue(storage.exists(self.jd_path))
+        delete.assert_not_called()
 
         row = JobDescription.all_objects.get(pk=self.job.pk)
         self.assertFalse(row.is_active)
@@ -1759,7 +1962,7 @@ class JobRestoreDeletedApiTests(APITestCase):
     JOB_SOFT_DELETE_RETENTION_POLICY=JobSoftDeleteRetentionPolicy.DAYS_30.value,
 )
 class JobRetentionPurgeTests(APITestCase):
-    """Retention purge permanently deletes expired soft-deleted jobs and JD files."""
+    """Retention purge is disabled; expired soft-deleted jobs and JD files remain."""
 
     def setUp(self):
         self.user = get_user_model().objects.create_user(
@@ -1785,7 +1988,7 @@ class JobRetentionPurgeTests(APITestCase):
         )
         self.jd_path = self.job.jd_description.name
 
-    def test_purge_expired_soft_deleted_job_removes_storage(self):
+    def test_purge_expired_soft_deleted_job_retains_storage(self):
         from apps.jobs.services.job_service import delete_job, purge_expired_soft_deleted_jobs
 
         delete_job(instance=self.job, user=self.user)
@@ -1796,10 +1999,20 @@ class JobRetentionPurgeTests(APITestCase):
         storage = self.job.jd_description.storage
         self.assertTrue(storage.exists(self.jd_path))
 
-        purged = purge_expired_soft_deleted_jobs()
-        self.assertEqual(purged, 1)
-        self.assertFalse(JobDescription.all_objects.filter(pk=self.job.pk).exists())
-        self.assertFalse(storage.exists(self.jd_path))
+        with mock.patch.object(storage, "delete") as delete:
+            with self.captureOnCommitCallbacks(execute=True):
+                purged = purge_expired_soft_deleted_jobs()
+        self.assertEqual(purged, 0)
+        self.assertTrue(JobDescription.all_objects.filter(pk=self.job.pk).exists())
+        self.assertTrue(storage.exists(self.jd_path))
+        delete.assert_not_called()
+
+    def test_hard_delete_job_is_suppressed(self):
+        from apps.jobs.services.job_lifecycle_service import hard_delete_job
+
+        hard_delete_job(instance=self.job)
+
+        self.assertTrue(JobDescription.all_objects.filter(pk=self.job.pk).exists())
 
 
 class JobOwnerApiTests(APITestCase):

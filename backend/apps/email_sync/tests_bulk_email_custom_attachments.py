@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import tempfile
-from unittest.mock import patch
+from datetime import timedelta
+from unittest.mock import Mock, patch
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -12,14 +13,18 @@ from rest_framework.test import APIClient
 from apps.candidates.models import Candidate
 from apps.email_sync.choices import BulkEmailBatchStatus, BulkEmailErrorCode, BulkEmailRecipientStatus
 from apps.email_sync.models import BulkEmailBatch, BulkEmailCustomAttachment, EmailLog
+from apps.email_sync.models import BulkEmailRecipient
 from apps.email_sync.services.bulk_email_attachment_service import load_attachments_for_recipient
+from apps.email_sync.services.base_service import BaseEmailService
 from apps.email_sync.services.bulk_email_custom_attachment_service import (
     BulkEmailAttachmentLoadError,
     BulkEmailCustomAttachmentService,
     cleanup_batch_custom_attachments,
+    cleanup_orphaned_uploads,
 )
 from apps.email_sync.services.bulk_email_batch_processor import BulkEmailBatchProcessor
 from apps.email_sync.services.bulk_email_batch_service import BulkEmailBatchService
+from apps.email_sync.services.outlook_mail_sender import OutlookMailSender
 from apps.email_sync.services.bulk_email_upload_config import get_bulk_email_upload_config
 from core.enums import DirectionChoice, EmailProviderChoice
 
@@ -181,10 +186,18 @@ class BulkEmailCustomAttachmentTests(TestCase):
         self.assertEqual(response.status_code, 201)
         attachment_id = response.data["data"]["id"]
         self.assertEqual(response.data["data"]["filename"], "offer.docx")
+        row = BulkEmailCustomAttachment.objects.get(pk=attachment_id)
+        storage = row.file.storage
+        stored_path = row.file.name
 
-        delete = self.client.delete(f"/emails/bulk-email/attachments/{attachment_id}/")
+        with patch.object(storage, "delete") as delete_storage:
+            delete = self.client.delete(f"/emails/bulk-email/attachments/{attachment_id}/")
         self.assertEqual(delete.status_code, 200)
         self.assertFalse(BulkEmailCustomAttachment.objects.filter(pk=attachment_id).exists())
+        retained = BulkEmailCustomAttachment.all_objects.get(pk=attachment_id)
+        self.assertFalse(retained.is_active)
+        self.assertTrue(storage.exists(stored_path))
+        delete_storage.assert_not_called()
 
     @patch("apps.email_sync.services.outlook_mail_sender.OutlookMailSender.send_new_to_candidate")
     def test_custom_attachments_merge_into_graph_payload(self, send_mock):
@@ -209,8 +222,115 @@ class BulkEmailCustomAttachmentTests(TestCase):
         self.assertEqual(len(attachments), 1)
         self.assertEqual(attachments[0].name, "portfolio.pdf")
 
-        cleanup_batch_custom_attachments(batch_id=batch.pk)
+        storage = uploaded.file.storage
+        stored_path = uploaded.file.name
+        with patch.object(storage, "delete") as delete_storage:
+            cleanup_batch_custom_attachments(batch_id=batch.pk)
         self.assertFalse(BulkEmailCustomAttachment.objects.filter(batch=batch).exists())
+        self.assertEqual(
+            BulkEmailCustomAttachment.all_objects.filter(batch=batch, is_active=False).count(),
+            1,
+        )
+        self.assertTrue(storage.exists(stored_path))
+        delete_storage.assert_not_called()
+
+    def test_cleanup_orphaned_uploads_preserves_storage_object(self):
+        uploaded = BulkEmailCustomAttachmentService.upload(
+            user=self.user,
+            uploaded_file=SimpleUploadedFile("orphan.pdf", b"orphan", content_type="application/pdf"),
+        )
+        BulkEmailCustomAttachment.objects.filter(pk=uploaded.pk).update(
+            created_at=timezone.now() - timedelta(hours=25),
+        )
+        row = BulkEmailCustomAttachment.objects.get(pk=uploaded.pk)
+        storage = row.file.storage
+        stored_path = row.file.name
+
+        with patch.object(storage, "delete") as delete_storage:
+            deleted = cleanup_orphaned_uploads(user=self.user)
+
+        self.assertEqual(deleted, 1)
+        self.assertFalse(BulkEmailCustomAttachment.objects.filter(pk=uploaded.pk).exists())
+        retained = BulkEmailCustomAttachment.all_objects.get(pk=uploaded.pk)
+        self.assertFalse(retained.is_active)
+        self.assertTrue(storage.exists(stored_path))
+        delete_storage.assert_not_called()
+
+    def test_bulk_delete_by_message_ids_soft_deletes_email_log(self):
+        email_log = EmailLog.objects.create(
+            user=self.user,
+            candidate=self.candidate,
+            provider=EmailProviderChoice.OUTLOOK,
+            direction=DirectionChoice.OUTBOUND,
+            message_id="graph-removed-item",
+            sender="shared@example.com",
+            recipient="candidate@example.com",
+            subject="Subject",
+            body_text="Body",
+            sent_at=timezone.now(),
+            mailbox="shared@example.com",
+        )
+
+        deleted = BaseEmailService().bulk_delete_by_message_ids(["graph-removed-item"])
+
+        self.assertEqual(deleted, 1)
+        self.assertFalse(EmailLog.objects.filter(pk=email_log.pk).exists())
+        retained = EmailLog.all_objects.get(pk=email_log.pk)
+        self.assertFalse(retained.is_active)
+
+    def test_cleanup_pending_email_log_soft_deletes_row(self):
+        batch = BulkEmailBatch.objects.create(
+            created_by=self.user,
+            subject_template="Subject",
+            body_html_template="<p>Body</p>",
+            status="processing",
+            request_key="cleanup-pending-email-log",
+        )
+        email_log = EmailLog.objects.create(
+            user=self.user,
+            candidate=self.candidate,
+            provider=EmailProviderChoice.OUTLOOK,
+            direction=DirectionChoice.OUTBOUND,
+            message_id="pending-log",
+            sender="shared@example.com",
+            recipient="candidate@example.com",
+            subject="Pending",
+            body_text="Pending body",
+            sent_at=timezone.now(),
+            mailbox="shared@example.com",
+            metadata={"bulk_email_dispatch_state": "pre_send"},
+        )
+        recipient = BulkEmailRecipient.objects.create(
+            batch=batch,
+            candidate=self.candidate,
+            resolved_to_email=self.candidate.primary_email,
+            email_log=email_log,
+        )
+
+        BulkEmailBatchProcessor(user=self.user)._cleanup_pending_email_log(recipient)
+
+        recipient.refresh_from_db()
+        self.assertIsNone(recipient.email_log_id)
+        self.assertFalse(EmailLog.objects.filter(pk=email_log.pk).exists())
+        retained = EmailLog.all_objects.get(pk=email_log.pk)
+        self.assertFalse(retained.is_active)
+
+    def test_outlook_send_failure_soft_deletes_created_email_log(self):
+        client = Mock()
+        client.mailbox = "shared@example.com"
+        client.send_mail.side_effect = RuntimeError("graph down")
+
+        with self.assertRaises(RuntimeError):
+            OutlookMailSender(user=self.user, client=client).send_new_to_candidate(
+                candidate=self.candidate,
+                subject="Subject",
+                body_html="<p>Body</p>",
+                to_addresses=[self.candidate.primary_email],
+            )
+
+        self.assertEqual(EmailLog.objects.count(), 0)
+        retained = EmailLog.all_objects.get(message_id__startswith=f"sent-{self.candidate.pk}-")
+        self.assertFalse(retained.is_active)
 
     def test_multiple_custom_attachments_load_together(self):
         first = BulkEmailCustomAttachmentService.upload(
@@ -253,8 +373,9 @@ class BulkEmailCustomAttachmentTests(TestCase):
             request_key="missing-custom-file",
         )
         BulkEmailCustomAttachment.objects.filter(pk=uploaded.pk).update(batch=batch)
-        row = BulkEmailCustomAttachment.objects.get(pk=uploaded.pk)
-        row.file.delete(save=False)
+        BulkEmailCustomAttachment.objects.filter(pk=uploaded.pk).update(
+            file="bulk_email_custom_attachments/missing.pdf"
+        )
 
         attachments, skip_reason = load_attachments_for_recipient(
             candidate=self.candidate,

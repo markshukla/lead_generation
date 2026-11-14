@@ -655,6 +655,16 @@ def persist_jd_raw_text(job: JobDescription, text: str) -> None:
     job.save(update_fields=["jd_raw_text", "updated_at"])
 
 
+def clear_jd_raw_text(job: JobDescription) -> None:
+    """Clear persisted JD text when the source file is removed."""
+    if not (job.jd_raw_text or "").strip():
+        return
+    job.jd_raw_text = ""
+    if not job.pk:
+        return
+    job.save(update_fields=["jd_raw_text", "updated_at"])
+
+
 def extract_and_persist_resume_raw_text(
     candidate: Candidate,
     *,
