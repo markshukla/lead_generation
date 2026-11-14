@@ -30,7 +30,7 @@ def reset_password(*, token: str, new_password: str, email: str = None, phone: s
 
     On success:
       - updates the user's password
-      - deletes the verification record
+      - invalidates the verification record
       - invalidates all active sessions
     """
     if not email and not phone:
@@ -55,7 +55,7 @@ def reset_password(*, token: str, new_password: str, email: str = None, phone: s
     user.save(update_fields=["password"])
 
     # Invalidate verification record + all active sessions.
-    verification.delete()
+    verification.mark_consumed(reason="password_reset_completed")
     auth_selectors.get_active_sessions_queryset(user=user).update(end_time=timezone.now())
 
     return {"message": "Password reset successfully."}
@@ -82,7 +82,7 @@ def update_email_with_token(user: User, token: str, new_email: str) -> dict:
 
     user.email = new_email
     user.save(update_fields=["email"])
-    verification.delete()
+    verification.mark_consumed(reason="email_updated")
 
     return {"message": "Email updated successfully.", "email": user.email}
 
@@ -104,7 +104,7 @@ def update_phone_with_token(user: User, token: str, new_phone: str) -> dict:
 
     user.phone = new_phone
     user.save(update_fields=["phone"])
-    verification.delete()
+    verification.mark_consumed(reason="phone_updated")
 
     return {"message": "Phone updated successfully.", "phone": user.phone}
 

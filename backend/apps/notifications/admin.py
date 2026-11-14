@@ -33,3 +33,11 @@ class NotificationAdmin(admin.ModelAdmin):
             read_at=timezone.now(),
         )
         self.message_user(request, f"{updated} notifications marked as read.")
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        actions.pop("delete_selected", None)
+        return actions

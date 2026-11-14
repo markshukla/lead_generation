@@ -126,6 +126,9 @@ class TestPasswordResetAPIViews:
         # Verify it actually changed
         self.user.refresh_from_db()
         assert self.user.check_password("NewSecurePassword123!")
+        record.refresh_from_db()
+        assert record.is_active is False
+        assert record.consumed_at is not None
 
 
 @pytest.mark.django_db
@@ -165,6 +168,9 @@ class TestRegistrationAPIViews:
         
         from apps.authentication.models import User
         assert User.objects.filter(email="newuser@example.com").exists()
+        verification = EmailPhoneVerification.objects.get(email="newuser@example.com", temp_token=temp_token)
+        assert verification.is_active is False
+        assert verification.consumed_at is not None
 
 
 @pytest.mark.django_db
@@ -252,6 +258,9 @@ class TestContactAPIViews:
 
         self.user.refresh_from_db()
         assert self.user.email == "newemail007@example.com"
+        record.refresh_from_db()
+        assert record.is_active is False
+        assert record.consumed_at is not None
 
 @pytest.mark.django_db
 class TestAccountDeleteAPIViews:

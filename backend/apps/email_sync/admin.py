@@ -251,3 +251,11 @@ class TeamsChannelConfigAdmin(admin.ModelAdmin):
             messages.error(request, f"❌ Failed to send. Check logs/ID.")
             
         return redirect('admin:email_sync_teamschannelconfig_changelist')
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        actions.pop("delete_selected", None)
+        return actions

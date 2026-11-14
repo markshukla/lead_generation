@@ -58,17 +58,13 @@ def validate_email_or_phone_exist(data: dict) -> dict:
 
 def safe_delete_file(file_field) -> None:
     """
-    Delete a stored file safely (local/S3/etc).
+    Preserve stored files by disabling automatic physical deletion.
     """
     name = getattr(file_field, "name", None)
     if not name:
         return
 
-    try:
-        file_field.storage.delete(name)
-    except Exception:
-        # keeps traceback for debugging
-        logger.exception("File delete failed for %s", name)
+    logger.info("Automatic storage delete suppressed for %s", name)
 
 
 def handle_file_field_update(instance, field_name: str, validated_data: dict) -> None:
@@ -77,8 +73,8 @@ def handle_file_field_update(instance, field_name: str, validated_data: dict) ->
 
     Behavior:
     - If field not present in request: do nothing.
-    - If field is present and value is None: delete old file and clear field.
-    - If field is present and value is a new file: delete old file (if different) and set new.
+    - If field is present and value is None: clear the field and preserve the old file.
+    - If field is present and value is a new file: preserve the old file and set new.
     """
     if field_name not in validated_data:
         return

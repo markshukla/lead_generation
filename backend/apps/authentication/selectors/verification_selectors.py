@@ -12,7 +12,7 @@ from apps.authentication.models import EmailPhoneVerification
 def get_verification_by_lookup(*, email: str | None = None, phone: str | None = None) -> EmailPhoneVerification | None:
     """Return a verification record by email or phone."""
     lookup = {"email": email} if email else {"phone": phone}
-    return EmailPhoneVerification.objects.filter(**lookup).first()
+    return EmailPhoneVerification.objects.filter(is_active=True, **lookup).first()
 
 
 def get_verification_by_temp_token(
@@ -24,6 +24,7 @@ def get_verification_by_temp_token(
 ) -> EmailPhoneVerification | None:
     """Return a non-expired verification record by temp token and optional identity."""
     lookup: dict[str, object] = {
+        "is_active": True,
         "temp_token": token,
         "temp_token_expiry__gte": timezone.now(),
     }

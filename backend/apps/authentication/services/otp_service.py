@@ -38,6 +38,48 @@ def _otp_expiry(minutes: int = 10):
     return timezone.now() + timedelta(minutes=minutes)
 
 
+def _invalidate_active_verifications(*, email: str | None = None, phone: str | None = None, reason: str) -> None:
+    filters: dict[str, object] = {"is_active": True}
+    if email:
+        filters["email"] = email
+    if phone:
+        filters["phone"] = phone
+    if len(filters) == 1:
+        return
+
+    now = timezone.now()
+    EmailPhoneVerification.objects.filter(**filters).update(
+        is_active=False,
+        invalidated_at=now,
+        invalidation_reason=reason[:64],
+        temp_token=None,
+        temp_token_expiry=None,
+        updated_at=now,
+    )
+
+
+def _create_verification_record(
+    *,
+    email: str | None = None,
+    phone: str | None = None,
+    otp: str,
+    expiry,
+) -> EmailPhoneVerification:
+    return EmailPhoneVerification.objects.create(
+        email=email,
+        phone=phone,
+        otp=otp,
+        otp_expiry=expiry,
+        is_verified=False,
+        temp_token=None,
+        temp_token_expiry=None,
+        is_active=True,
+        invalidated_at=None,
+        invalidation_reason="",
+        consumed_at=None,
+    )
+
+
 def _get_otp_email_template() -> str:
     return os.path.join(settings.BASE_DIR, "core", "templates", "otp.html")
 
@@ -56,16 +98,8 @@ def generate_email_otp(email: str) -> dict:
     otp = _generate_otp()
     expiry = _otp_expiry(minutes=10)
 
-    EmailPhoneVerification.objects.update_or_create(
-        email=email,
-        defaults={
-            "otp": otp,
-            "otp_expiry": expiry,
-            "is_verified": False,
-            "temp_token": None,
-            "temp_token_expiry": None,
-        },
-    )
+    _invalidate_active_verifications(email=email, reason="superseded_by_resend")
+    _create_verification_record(email=email, otp=otp, expiry=expiry)
 
     send_mail_func(
         to=[email],
@@ -84,16 +118,8 @@ def generate_phone_otp(phone: str) -> dict:
     otp = _generate_otp()
     expiry = _otp_expiry(minutes=10)
 
-    EmailPhoneVerification.objects.update_or_create(
-        phone=phone,
-        defaults={
-            "otp": otp,
-            "otp_expiry": expiry,
-            "is_verified": False,
-            "temp_token": None,
-            "temp_token_expiry": None,
-        },
-    )
+    _invalidate_active_verifications(phone=phone, reason="superseded_by_resend")
+    _create_verification_record(phone=phone, otp=otp, expiry=expiry)
 
     send_sms_func(phone_number=phone, body=f"Your OTP is {otp}")
     return {"message": OTP_SENT_SUCCESSFULLY}
@@ -161,9 +187,7 @@ def validate_and_register_user(validated_data: dict, token: str) -> dict:
         raise CustomValidationError({"message": "OTP not verified."})
 
     # Invalidate token after use (single-use).
-    verification.temp_token = None
-    verification.temp_token_expiry = None
-    verification.save(update_fields=["temp_token", "temp_token_expiry"])
+    verification.mark_consumed(reason="registration_completed")
 
     return {"message": "Verification successful."}
 
@@ -187,11 +211,12 @@ def send_password_reset_otp(email: str = None, phone: str = None) -> dict:
     otp = _generate_otp()
     expiry = _otp_expiry(minutes=5)
 
-    EmailPhoneVerification.objects.update_or_create(
+    _invalidate_active_verifications(
         email=email,
         phone=phone,
-        defaults={"otp": otp, "otp_expiry": expiry, "is_verified": False},
+        reason="password_reset_resend",
     )
+    _create_verification_record(email=email, phone=phone, otp=otp, expiry=expiry)
 
     if email:
         send_mail_func(

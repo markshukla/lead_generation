@@ -79,16 +79,40 @@ class UserAdmin(BaseUserAdmin):
         if groups:
             user.groups.set(groups)
 
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        actions.pop("delete_selected", None)
+        return actions
+
 
 class SessionAdmin(admin.ModelAdmin):
     list_display  = ("user", "start_time", "end_time", "login_method")
     readonly_fields = ("start_time",)
     list_filter   = ("login_method_id",)
 
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        actions.pop("delete_selected", None)
+        return actions
+
 
 class EmailPhoneVerificationAdmin(admin.ModelAdmin):
     list_display  = ("id", "email", "phone", "otp", "is_verified", "temp_token")
     readonly_fields = ("email", "phone", "otp", "temp_token")
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        actions.pop("delete_selected", None)
+        return actions
 
 
 # ---------------------------------------------------------------------------
