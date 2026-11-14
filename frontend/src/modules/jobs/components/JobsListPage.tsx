@@ -1510,7 +1510,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
         links: string[];
     } | null>(null);
     const [companyGroups, setCompanyGroups] = useState<JobCompanyGroup[] | null>(null);
-    const [tableGroupBy, setTableGroupBy] = useState<JobsTableGroupBy>('company');
+    const [tableGroupBy, setTableGroupBy] = useState<JobsTableGroupBy>('job_title');
     const [columnSort, setColumnSort] = useState<TableSortState>({
         key: JOBS_LIST_ACTIVITY_SORT_KEY,
         direction: 'desc',
