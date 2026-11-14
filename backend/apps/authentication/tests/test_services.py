@@ -5,7 +5,7 @@ from datetime import timedelta
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
-from apps.authentication.models import EmailPhoneVerification
+from apps.authentication.models import EmailPhoneVerification, Session
 from apps.authentication.services.profile_service import reset_password, update_email_with_token
 from apps.authentication.services.profile_service import update_profile_picture
 from apps.authentication.services.auth_service import UserLoginService, save_session, extend_session_end_time
