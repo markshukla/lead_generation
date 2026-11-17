@@ -15,7 +15,7 @@ class NoteAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at", "updated_at")
     fieldsets       = (
         (None,         {"fields": ("user", "note")}),
-        ("Target",     {"fields": ("client", "candidate", "job_description")}),
+        ("Target",     {"fields": ("lead", "candidate", "job_description")}),
         ("Timestamps", {"fields": ("created_at", "updated_at")}),
     )
 

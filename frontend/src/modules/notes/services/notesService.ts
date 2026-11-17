@@ -6,6 +6,7 @@ export type EntityNote = {
     id: number;
     user: number;
     lead: number | null;
+    client?: number | null;
     candidate: number | null;
     job_description: number | null;
     note: string;

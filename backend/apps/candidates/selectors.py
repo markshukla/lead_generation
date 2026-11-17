@@ -25,20 +25,36 @@ from django.utils.dateparse import parse_date
 from apps.candidates.choices import CandidateJobLinkSource, CandidateJobStage
 from apps.candidates.models import Candidate
 from apps.candidates.models.candidate_job_corelation_model import CandidateJobCorelation
+from apps.companies import selectors as company_selectors
 from apps.event_calendar.models import CalendarEvent
 
 # Re-export for views that import from apps.candidates.selectors
 from apps.candidates.ats.selectors import annotate_job_ats_for_queryset  # noqa: F401
 
 
-def apply_user_visibility(qs: QuerySet[Candidate], user) -> QuerySet[Candidate]:
+def apply_user_visibility(
+    qs: QuerySet[Candidate],
+    user,
+    company_id: str | None = None,
+) -> QuerySet[Candidate]:
     """Restrict queryset to candidates visible to the recruiter (non-staff)."""
     if user and not (getattr(user, "is_staff", False) or getattr(user, "is_superuser", False)):
+        if company_id:
+            membership = company_selectors.get_active_membership(
+                user=user,
+                company_id=str(company_id),
+            )
+            if membership:
+                member_user_ids = company_selectors.get_active_member_user_ids(
+                    company_id=str(company_id)
+                )
+                if member_user_ids:
+                    return qs.filter(Q(user_id__in=member_user_ids) | Q(user__isnull=True))
         return qs.filter(Q(user=user) | Q(user__isnull=True))
     return qs
 
 
-def get_candidate_list_queryset(*, user=None) -> QuerySet[Candidate]:
+def get_candidate_list_queryset(*, user=None, company_id: str | None = None) -> QuerySet[Candidate]:
     """
     Annotated queryset for table rows (interview counts, next interview).
     Used for list, export, and other bulk reads that need these fields.
@@ -55,7 +71,7 @@ def get_candidate_list_queryset(*, user=None) -> QuerySet[Candidate]:
             next_interview_start_at=Subquery(next_event_start),
         )
     )
-    qs = apply_user_visibility(qs, user)
+    qs = apply_user_visibility(qs, user, company_id=company_id)
     return qs.order_by("-created_at")
 
 
@@ -375,10 +391,14 @@ def _apply_skill_substring_filter(qs: QuerySet[Candidate], term: str) -> QuerySe
     )
 
 
-def get_candidate_visibility_queryset(*, user=None) -> QuerySet[Candidate]:
+def get_candidate_visibility_queryset(
+    *,
+    user=None,
+    company_id: str | None = None,
+) -> QuerySet[Candidate]:
     """Lightweight queryset (no annotations) for autosuggest."""
     qs = Candidate.objects.all()
-    return apply_user_visibility(qs, user)
+    return apply_user_visibility(qs, user, company_id=company_id)
 
 
 def get_candidate_suggestions(
@@ -517,8 +537,8 @@ def apply_candidate_list_ordering(qs: QuerySet[Candidate], ordering: str | None)
 
 
 # Backwards compatibility: visible candidates without list annotations (counts, simple lookups)
-def get_candidate_queryset(*, user=None) -> QuerySet[Candidate]:
-    return get_candidate_visibility_queryset(user=user)
+def get_candidate_queryset(*, user=None, company_id: str | None = None) -> QuerySet[Candidate]:
+    return get_candidate_visibility_queryset(user=user, company_id=company_id)
 
 
 def candidate_primary_email_exists(*, email: str, exclude_pk: int | None = None) -> bool:

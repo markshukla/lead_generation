@@ -1,10 +1,13 @@
+from django.contrib import admin
 from django.contrib.auth import get_user_model
+from django.test import RequestFactory, TestCase
 from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.candidates.models import Candidate
 from apps.jobs.models import JobDescription
 from apps.leads.models import Lead
+from apps.notes.admin import NoteAdmin
 from apps.notes.models import Note
 
 User = get_user_model()
@@ -53,6 +56,19 @@ class NoteApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         payload = self._unwrap(response)
         self.assertEqual(payload["lead"], self.lead.id)
+        self.assertIsNone(payload["candidate"])
+        self.assertIsNone(payload["job_description"])
+
+    def test_create_lead_note_accepts_client_alias(self):
+        response = self.client.post(
+            self.list_url,
+            {"client": self.lead.id, "note": "Lead alias follow-up"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        payload = self._unwrap(response)
+        self.assertEqual(payload["lead"], self.lead.id)
+        self.assertEqual(payload["client"], self.lead.id)
         self.assertIsNone(payload["candidate"])
         self.assertIsNone(payload["job_description"])
 
@@ -128,8 +144,67 @@ class NoteApiTests(APITestCase):
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
+        payload = self._unwrap(response)
+        self.assertEqual(payload["id"], note.id)
+        self.assertEqual(payload["job_description"], self.job.id)
+        self.assertEqual(payload["lead"], None)
+        self.assertEqual(payload["client"], None)
+        self.assertEqual(payload["candidate"], None)
+        self.assertEqual(payload["note"], "Updated job note")
         note.refresh_from_db()
         self.assertEqual(note.note, "Updated job note")
+
+    def test_update_candidate_note_returns_full_payload(self):
+        note = Note.objects.create(
+            user=self.user,
+            candidate=self.candidate,
+            note="Candidate original",
+        )
+        response = self.client.patch(
+            f"{self.list_url}{note.id}/",
+            {"note": "Candidate updated"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        payload = self._unwrap(response)
+        self.assertEqual(payload["id"], note.id)
+        self.assertEqual(payload["candidate"], self.candidate.id)
+        self.assertEqual(payload["lead"], None)
+        self.assertEqual(payload["client"], None)
+        self.assertEqual(payload["job_description"], None)
+        self.assertEqual(payload["note"], "Candidate updated")
+        note.refresh_from_db()
+        self.assertEqual(note.note, "Candidate updated")
+
+    def test_retrieve_lead_note_returns_compatible_fields(self):
+        note = Note.objects.create(
+            user=self.user,
+            lead=self.lead,
+            note="Lead detail",
+        )
+        response = self.client.get(f"{self.list_url}{note.id}/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        payload = self._unwrap(response)
+        self.assertEqual(payload["id"], note.id)
+        self.assertEqual(payload["lead"], self.lead.id)
+        self.assertEqual(payload["client"], self.lead.id)
+        self.assertIsNone(payload["candidate"])
+        self.assertIsNone(payload["job_description"])
+
+    def test_reject_conflicting_lead_and_client_targets(self):
+        other_lead = Lead.objects.create(
+            owner=self.user,
+            first_name="Other",
+            last_name="Alias",
+            email="other.alias@example.com",
+            company_name="Alias Corp",
+        )
+        response = self.client.post(
+            self.list_url,
+            {"lead": self.lead.id, "client": other_lead.id, "note": "Conflict"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_delete_job_note(self):
         note = Note.objects.create(
@@ -252,3 +327,25 @@ class NoteApiTests(APITestCase):
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class NoteAdminTests(TestCase):
+    def test_note_admin_form_builds_with_actual_target_fields(self):
+        user = User.objects.create_user(
+            email="notes-admin@example.com",
+            password="testpass123",
+            is_staff=True,
+            is_superuser=True,
+        )
+        request = RequestFactory().get("/admin/notes/note/add/")
+        request.user = user
+
+        note_admin = admin.site._registry.get(Note)
+        self.assertIsInstance(note_admin, NoteAdmin)
+
+        form_class = note_admin.get_form(request)
+
+        self.assertIn("lead", form_class.base_fields)
+        self.assertIn("candidate", form_class.base_fields)
+        self.assertIn("job_description", form_class.base_fields)
+        self.assertNotIn("client", form_class.base_fields)

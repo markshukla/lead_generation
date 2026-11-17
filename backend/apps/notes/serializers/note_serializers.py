@@ -3,17 +3,26 @@ Note Serializers
 ================
 """
 
+from collections.abc import Mapping
+
 from rest_framework import serializers
 
 from apps.candidates import selectors as candidate_selectors
 from apps.jobs import selectors as job_selectors
 from apps.leads import selectors as lead_selectors
-from apps.leads.models import Client
 from apps.notes.models import Note
 
 
+def _copy_note_input(data):
+    if isinstance(data, Mapping):
+        copied = data.copy()
+    else:
+        copied = dict(data)
+    return copied
+
+
 def _validate_exactly_one_note_target(attrs: dict) -> dict:
-    lead = attrs.get("client")
+    lead = attrs.get("lead")
     candidate = attrs.get("candidate")
     job_description = attrs.get("job_description")
     targets = [bool(lead), bool(candidate), bool(job_description)]
@@ -29,7 +38,7 @@ def _validate_exactly_one_note_target(attrs: dict) -> dict:
 
 
 def _validate_note_target_access(attrs: dict, *, user, company_id: str | None = None) -> dict:
-    lead = attrs.get("client")
+    lead = attrs.get("lead")
     if lead is not None and not lead_selectors.get_lead_queryset(
         user=user,
         company_id=company_id,
@@ -74,6 +83,7 @@ class NoteListSerializer(serializers.ModelSerializer):
         fields = (
             "id",
             "user",
+            "lead",
             "client",
             "candidate",
             "job_description",
@@ -88,19 +98,13 @@ class NoteCreateSerializer(serializers.ModelSerializer):
     """Write serializer for creating notes. User injected from view."""
 
     user = serializers.PrimaryKeyRelatedField(read_only=True)
-    client = serializers.PrimaryKeyRelatedField(
-        source="lead",
-        queryset=Client.objects.all(),
-        allow_null=True,
-        required=False,
-    )
 
     class Meta:
         model  = Note
         fields = (
             "id",
             "user",
-            "client",
+            "lead",
             "candidate",
             "job_description",
             "note",
@@ -108,6 +112,22 @@ class NoteCreateSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = ("id", "user", "created_at", "updated_at")
+
+    def to_internal_value(self, data):
+        raw = _copy_note_input(data)
+        has_lead = raw.get("lead") not in (None, "")
+        has_client = raw.get("client") not in (None, "")
+        if has_lead and has_client and str(raw.get("lead")) != str(raw.get("client")):
+            raise serializers.ValidationError(
+                {"non_field_errors": ["Send either lead or client, not both."]}
+            )
+        if has_client and not has_lead:
+            raw["lead"] = raw.get("client")
+        raw.pop("client", None)
+        return super().to_internal_value(raw)
+
+    def to_representation(self, instance):
+        return NoteListSerializer(instance, context=self.context).data
 
     def validate(self, attrs):
         attrs = _validate_exactly_one_note_target(attrs)
@@ -130,3 +150,6 @@ class NoteUpdateSerializer(serializers.ModelSerializer):
         if "note" in attrs and not str(attrs["note"]).strip():
             raise serializers.ValidationError({"note": ["Note cannot be blank."]})
         return attrs
+
+    def to_representation(self, instance):
+        return NoteListSerializer(instance, context=self.context).data

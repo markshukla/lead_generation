@@ -47,7 +47,7 @@ class NoteViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
             or self.request.query_params.get("job_description_id")
         )
         candidate_id = self.request.query_params.get("candidate")
-        lead_id = self.request.query_params.get("lead")
+        lead_id = self.request.query_params.get("lead") or self.request.query_params.get("client")
 
         job_description_ids = None
         candidate_ids = None
@@ -60,6 +60,8 @@ class NoteViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
             candidate_ids = self._parse_id_list(self.request, "candidate", "candidate__in")
         if not lead_id:
             lead_ids = self._parse_id_list(self.request, "lead", "lead__in")
+            if not lead_ids:
+                lead_ids = self._parse_id_list(self.request, "client", "client__in")
 
         return note_selectors.get_note_queryset(
             user=self.request.user,
