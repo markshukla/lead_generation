@@ -1,17 +1,21 @@
 import { cn } from '@/lib/utils';
 import { ShortlistReportCandidateSummaryBody } from '@/modules/jobs/components/shortlist-report/ShortlistReportCandidateSummaryBody';
+import { ShortlistReportCandidateSummaryExtras } from '@/modules/jobs/components/shortlist-report/ShortlistReportCandidateSummaryExtras';
 import {
     buildShortlistReportCandidateSummaryContent,
     SHORTLIST_CANDIDATE_SUMMARY_UNAVAILABLE,
     type ShortlistReportCandidateRow,
+    type ShortlistReportSummaryOptionId,
 } from '@/modules/jobs/utils/shortlistReport';
 
 type Props = {
     candidates: ShortlistReportCandidateRow[];
     className?: string;
+    /** Extra details (Notes / Screening) to show under each candidate. */
+    summaryOptionIds?: ShortlistReportSummaryOptionId[];
 };
 
-export function ShortlistReportCandidateSummarySection({ candidates, className }: Props) {
+export function ShortlistReportCandidateSummarySection({ candidates, className, summaryOptionIds = [] }: Props) {
     return (
         <section
             className={cn('shortlist-report-summary-section', className)}
@@ -31,6 +35,7 @@ export function ShortlistReportCandidateSummarySection({ candidates, className }
                                     {SHORTLIST_CANDIDATE_SUMMARY_UNAVAILABLE}
                                 </p>
                             )}
+                            <ShortlistReportCandidateSummaryExtras row={row} summaryOptionIds={summaryOptionIds} />
                         </article>
                     );
                 })}

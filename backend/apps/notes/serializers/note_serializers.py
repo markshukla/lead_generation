@@ -13,7 +13,7 @@ from apps.notes.models import Note
 
 
 def _validate_exactly_one_note_target(attrs: dict) -> dict:
-    lead = attrs.get("client")
+    lead = attrs.get("lead")  # the `client` field writes to `lead` (source="lead")
     candidate = attrs.get("candidate")
     job_description = attrs.get("job_description")
     targets = [bool(lead), bool(candidate), bool(job_description)]
@@ -29,7 +29,7 @@ def _validate_exactly_one_note_target(attrs: dict) -> dict:
 
 
 def _validate_note_target_access(attrs: dict, *, user, company_id: str | None = None) -> dict:
-    lead = attrs.get("client")
+    lead = attrs.get("lead")  # the `client` field writes to `lead` (source="lead")
     if lead is not None and not lead_selectors.get_lead_queryset(
         user=user,
         company_id=company_id,
@@ -130,3 +130,8 @@ class NoteUpdateSerializer(serializers.ModelSerializer):
         if "note" in attrs and not str(attrs["note"]).strip():
             raise serializers.ValidationError({"note": ["Note cannot be blank."]})
         return attrs
+
+    def to_representation(self, instance):
+        # Return the full note (id, timestamps, target) so clients can merge
+        # the edit into their cached list instead of receiving just the text.
+        return NoteListSerializer(instance, context=self.context).data

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildNotesPreviewMap, latestNotePreview } from '@/modules/notes/utils/notesPreviewUtils';
+import { buildNotesHistoryMap, buildNotesPreviewMap, latestNotePreview } from '@/modules/notes/utils/notesPreviewUtils';
 import type { EntityNote } from '@/modules/notes/services/notesService';
 
 const note = (partial: Partial<EntityNote>): EntityNote => ({
@@ -33,5 +33,19 @@ describe('notes preview utils', () => {
         );
         expect(map.get('10')).toBe('Job 10 note');
         expect(map.get('20')).toBe('Job 20 note');
+    });
+
+    it('groups every note per id newest first, skipping blanks', () => {
+        const map = buildNotesHistoryMap(
+            [
+                note({ id: 1, candidate: 5, note: 'Old', created_at: '2026-01-01T00:00:00Z' }),
+                note({ id: 2, candidate: 5, note: '   ', created_at: '2026-01-02T00:00:00Z' }),
+                note({ id: 3, candidate: 5, note: 'New', created_at: '2026-01-03T00:00:00Z' }),
+                note({ id: 4, candidate: 6, note: 'Other' }),
+            ],
+            'candidate',
+        );
+        expect(map.get('5')?.map((n) => n.note)).toEqual(['New', 'Old']);
+        expect(map.get('6')?.map((n) => n.note)).toEqual(['Other']);
     });
 });

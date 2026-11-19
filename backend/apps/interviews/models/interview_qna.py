@@ -41,10 +41,9 @@ class InterviewQnA(BaseModel):
     )
     interview_round = models.CharField(
         max_length=50,
-        choices=InterviewRound.choices,
         default=InterviewRound.HR,
         db_index=True,
-        help_text="Interview round (HR, L1, L2, Manager, Final).",
+        help_text="Interview round: Recruiter, HR, L1, L2, Manager, Final, or a custom round name.",
     )
     interview_status = models.CharField(
         max_length=50,

@@ -588,6 +588,50 @@ export const SHORTLIST_REPORT_STYLES = `
     margin-bottom: 0;
 }
 
+.shortlist-report-summary-extras {
+    margin-top: 0.5rem;
+}
+
+.shortlist-report-summary-note {
+    white-space: pre-wrap;
+}
+
+.shortlist-report-summary-screening-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.25rem;
+    margin: 0 0 0.35rem;
+}
+
+.shortlist-report-summary-screening-list {
+    list-style-type: decimal;
+}
+
+.shortlist-report-summary-screening-item {
+    margin-bottom: 0.45rem;
+    break-inside: avoid;
+}
+
+.shortlist-report-summary-screening-question {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.shortlist-report-summary-screening-score {
+    flex-shrink: 0;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    color: #6d28d9;
+    white-space: nowrap;
+}
+
+.shortlist-report-summary-screening-answer {
+    display: block;
+    white-space: pre-wrap;
+}
+
 .shortlist-report-summary-project-list .shortlist-report-summary-project {
     margin-bottom: 0.55rem;
 }

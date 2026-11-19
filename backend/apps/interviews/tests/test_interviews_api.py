@@ -12,7 +12,7 @@ from apps.candidates.models import Candidate
 from apps.companies.choices import PermissionCodename
 from apps.companies.models import Company, CompanyMember, Permission, Role
 from apps.candidates.models.candidate_job_corelation_model import CandidateJobCorelation
-from apps.interviews.models import InterviewQnA
+from apps.interviews.models import InterviewQnA, ScreeningDefaultQuestions
 from apps.jobs.models import JobDescription
 from apps.leads.models import Lead
 
@@ -35,23 +35,23 @@ class InterviewsApiTests(APITestCase):
         self.company = Company.objects.create(name="Interview Scope Co", created_by=self.user)
         self.role = Role.objects.create(name="Interview Recruiter", company=self.company, is_editable=False)
         for code, name in (
-            (PermissionCodename.CANDIDATE_READ, "View Candidates"),
-            (PermissionCodename.JOB_READ, "View Jobs"),
-            (PermissionCodename.INTERVIEW_CREATE, "Create Interview Records"),
-            (PermissionCodename.INTERVIEW_READ, "View Interview Records"),
-            (PermissionCodename.INTERVIEW_UPDATE, "Update Interview Records"),
-            (PermissionCodename.INTERVIEW_DELETE, "Delete Interview Records"),
+            (PermissionCodename.CANDIDATE_VIEW, "View Candidates"),
+            ("job.read", "View Jobs"),
+            ("interview.create", "Create Interview Records"),
+            ("interview.read", "View Interview Records"),
+            ("interview.update", "Update Interview Records"),
+            ("interview.delete", "Delete Interview Records"),
         ):
             Permission.objects.get_or_create(code=code, defaults={"name": name})
         self.role.permissions.add(
             *Permission.objects.filter(
                 code__in=[
-                    PermissionCodename.CANDIDATE_READ,
-                    PermissionCodename.JOB_READ,
-                    PermissionCodename.INTERVIEW_CREATE,
-                    PermissionCodename.INTERVIEW_READ,
-                    PermissionCodename.INTERVIEW_UPDATE,
-                    PermissionCodename.INTERVIEW_DELETE,
+                    PermissionCodename.CANDIDATE_VIEW,
+                    "job.read",
+                    "interview.create",
+                    "interview.read",
+                    "interview.update",
+                    "interview.delete",
                 ]
             )
         )
@@ -112,6 +112,65 @@ class InterviewsApiTests(APITestCase):
                 "rating": 5,
             },
         ]
+
+    def test_create_accepts_custom_interview_round(self):
+        response = self.client.post(
+            "/interviews/qna/",
+            {
+                "candidate": self.candidate.pk,
+                "job": self.job.pk,
+                "candidate_answer": self._answers(),
+                "interview_round": "  Culture Fit ",
+                "interview_status": "scheduled",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["data"]["interview_round"], "Culture Fit")
+        self.assertEqual(InterviewQnA.objects.get(pk=response.data["data"]["id"]).interview_round, "Culture Fit")
+
+    def test_create_accepts_half_point_rating(self):
+        response = self.client.post(
+            "/interviews/qna/",
+            {
+                "candidate": self.candidate.pk,
+                "job": self.job.pk,
+                "candidate_answer": [{"question": "Communication?", "answer": "Clear", "rating": 3.5}],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        stored = InterviewQnA.objects.get(pk=response.data["data"]["id"]).candidate_answer
+        self.assertEqual(stored[0]["rating"], 3.5)
+
+    def test_create_rejects_rating_that_is_not_a_half_point(self):
+        for bad in (3.3, True, "4"):
+            response = self.client.post(
+                "/interviews/qna/",
+                {
+                    "candidate": self.candidate.pk,
+                    "job": self.job.pk,
+                    "candidate_answer": [{"question": "Q", "answer": "A", "rating": bad}],
+                },
+                format="json",
+            )
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, bad)
+
+    def test_create_rejects_interview_round_over_50_chars(self):
+        response = self.client.post(
+            "/interviews/qna/",
+            {
+                "candidate": self.candidate.pk,
+                "job": self.job.pk,
+                "candidate_answer": self._answers(),
+                "interview_round": "x" * 51,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_create_update_and_list_interview_qna(self):
         create = self.client.post(
@@ -197,6 +256,43 @@ class InterviewsApiTests(APITestCase):
         self.assertEqual(rows[0]["notice_period"], "30 days")
         self.assertEqual(rows[0]["current_designation"], "Software Engineer")
         self.assertEqual(rows[0]["current_location"], "Bengaluru")
+        self.assertEqual([item["id"] for item in rows[0]["interviews"]], [qna.pk])
+
+    def test_screening_overview_returns_every_saved_round(self):
+        CandidateJobCorelation.objects.create(
+            candidate=self.candidate,
+            job_description=self.job,
+            lead=self.lead,
+            stage=CandidateJobStage.MATCHED,
+            source=CandidateJobLinkSource.MANUAL,
+        )
+        recruiter = InterviewQnA.objects.create(
+            candidate=self.candidate,
+            job=self.job,
+            lead=self.lead,
+            candidate_answer=[{"question": "Telugu fluency", "answer": "Good", "rating": 7}],
+            interview_round="Recruiter",
+        )
+        l1 = InterviewQnA.objects.create(
+            candidate=self.candidate,
+            job=self.job,
+            lead=self.lead,
+            candidate_answer=[{"question": "System design", "answer": "Solid", "rating": 8.5}],
+            interview_round="L1",
+        )
+
+        response = self.client.get(f"/interviews/jobs/{self.job.pk}/screening-overview/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        row = response.data["data"]["rows"][0]
+        rounds = {item["interview_round"]: item for item in row["interviews"]}
+        self.assertEqual(set(rounds), {"Recruiter", "L1"})
+        self.assertEqual(rounds["Recruiter"]["id"], recruiter.pk)
+        self.assertEqual(rounds["Recruiter"]["candidate_answer"][0]["answer"], "Good")
+        self.assertEqual(rounds["L1"]["candidate_answer"][0]["rating"], 8.5)
+        self.assertEqual(rounds["L1"]["updated_at"], l1.updated_at.isoformat())
+        # The single-round fields still describe the newest round.
+        self.assertEqual(row["interview_detail"]["id"], l1.pk)
         self.assertEqual(rows[0]["candidate_answer"][0]["question"], "Explain your recent Python project.")
         self.assertEqual(rows[0]["interview_detail"]["id"], qna.pk)
         self.assertEqual(rows[0]["questions"][0]["question"], "Explain your recent Python project.")
@@ -388,3 +484,47 @@ class InterviewsApiTests(APITestCase):
             format="json",
         )
         self.assertEqual(create.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_save_and_list_default_questions_per_round(self):
+        url = f"/interviews/jobs/{self.job.pk}/default-questions/"
+
+        empty = self.client.get(url)
+        self.assertEqual(empty.status_code, status.HTTP_200_OK)
+        self.assertEqual(empty.data["data"]["results"], [])
+
+        saved = self.client.put(
+            url,
+            {"interview_round": " Recruiter ", "questions": [" Telugu fluency ", "", "Expected salary"]},
+            format="json",
+        )
+        self.assertEqual(saved.status_code, status.HTTP_200_OK)
+        self.assertEqual(saved.data["data"]["interview_round"], "Recruiter")
+        self.assertEqual(saved.data["data"]["questions"], ["Telugu fluency", "Expected salary"])
+
+        # Saving again replaces the round's list instead of adding a second row.
+        self.client.put(url, {"interview_round": "Recruiter", "questions": ["Notice period"]}, format="json")
+        self.client.put(url, {"interview_round": "L1", "questions": ["System design"]}, format="json")
+        self.assertEqual(ScreeningDefaultQuestions.objects.filter(job=self.job).count(), 2)
+
+        listed = self.client.get(url)
+        self.assertEqual(
+            [(row["interview_round"], row["questions"]) for row in listed.data["data"]["results"]],
+            [("L1", ["System design"]), ("Recruiter", ["Notice period"])],
+        )
+        self.assertEqual(
+            ScreeningDefaultQuestions.objects.get(job=self.job, interview_round="Recruiter").updated_by,
+            self.user,
+        )
+
+    def test_default_questions_require_access_to_the_job(self):
+        url = f"/interviews/jobs/{self.other_job.pk}/default-questions/"
+        self.assertEqual(self.client.get(url).status_code, status.HTTP_404_NOT_FOUND)
+        response = self.client.put(url, {"interview_round": "Recruiter", "questions": ["Q"]}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertFalse(ScreeningDefaultQuestions.objects.exists())
+
+    def test_default_questions_validate_round(self):
+        url = f"/interviews/jobs/{self.job.pk}/default-questions/"
+        for payload in ({"questions": ["Q"]}, {"interview_round": "x" * 51, "questions": ["Q"]}):
+            response = self.client.put(url, payload, format="json")
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, payload)

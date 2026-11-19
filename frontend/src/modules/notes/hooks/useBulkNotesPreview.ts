@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { notesKeys } from '@/modules/notes/queryKeys';
 import { notesService } from '@/modules/notes/services/notesService';
-import { buildNotesPreviewMap } from '@/modules/notes/utils/notesPreviewUtils';
+import { buildNotesHistoryMap, buildNotesPreviewMap } from '@/modules/notes/utils/notesPreviewUtils';
 
 type BulkScope = 'job_description' | 'candidate';
 
@@ -27,8 +27,14 @@ export function useBulkNotesPreview(scope: BulkScope, ids: Array<number | string
         [query.data, scope],
     );
 
+    const notesById = useMemo(
+        () => buildNotesHistoryMap(query.data ?? [], scope),
+        [query.data, scope],
+    );
+
     return {
         previewById,
+        notesById,
         isLoading: query.isLoading,
         isFetching: query.isFetching,
     };

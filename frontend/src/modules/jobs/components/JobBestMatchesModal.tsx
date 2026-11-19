@@ -1,9 +1,9 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { X, Loader2, ChevronDown, ChevronLeft, ChevronRight, Plus, Share2, Check, FileText, FileEdit, Info, UserMinus, BarChart2, Save, Trash2, Download, ArrowUp, ArrowDown, ArrowUpDown, Building2, MapPin, UserRound, CalendarDays, ClipboardList, History, Mail, Pencil } from 'lucide-react';
+import { X, Loader2, ChevronLeft, ChevronRight, Plus, Share2, Check, FileText, Info, UserMinus, BarChart2, Download, ArrowUp, ArrowDown, ArrowUpDown, Building2, MapPin, UserRound, CalendarDays, ClipboardList, History, Mail, Pencil } from 'lucide-react';
 import {
     candidateService,
     type Candidate,
@@ -17,19 +17,6 @@ import { cn } from '@/lib/utils';
 import type { Job, JobOwner } from '@/modules/jobs/services/jobsService';
 import { getJobOwnerDisplayFromJob } from '@/modules/jobs/jobOwnerDisplay';
 import { jobsService } from '@/modules/jobs/services/jobsService';
-import {
-    fetchInterviewStageChoices,
-    fetchJobScreeningOverview,
-    saveInterviewQna,
-    type InterviewStageChoice,
-} from '@/modules/jobs/services/screeningService';
-import type { ScreeningOverviewRow } from '@/modules/jobs/types/jobScreening';
-import {
-    rowToScreeningWorksheet,
-    screeningWorksheetHasContent,
-    screeningWorksheetToQuestions,
-    type ScreeningWorksheet,
-} from '@/modules/jobs/screeningWorksheetUtils';
 import { getApiError, isAbortError } from '@/lib/apiUtils';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -37,17 +24,13 @@ import { SendChannelMenu } from '@/components/SendChannelMenu';
 import { FormActionFooter } from '@/components/ui/FormActionFooter';
 import { TextOverflowTooltip } from '@/components/ui/TextOverflowTooltip';
 import { API_ROUTES } from '@/services/apiRoutes';
-import type { SaveStatus } from '@/components/ui/SaveStatusIndicator';
 import { CandidateStatusSelect } from '@/modules/candidates/components/CandidateStatusSelect';
 import {
     CandidateJobCoordinatorSelect,
     patchCandidateCoordinatorInList,
 } from '@/modules/candidates/components/CandidateJobCoordinatorSelect';
-import {
-    CandidateNotesPanel,
-    type NotesPanelFooterState,
-} from '@/modules/candidates/components/CandidateNotesPanel';
 import { BestMatchNotesCell } from '@/modules/jobs/components/BestMatchNotesCell';
+import { QuickAddNoteDialog } from '@/modules/notes/components/QuickAddNoteDialog';
 import { useBulkNotesPreview } from '@/modules/notes/hooks/useBulkNotesPreview';
 import { candidateKeys, invalidateCandidatePipelineCaches } from '@/modules/candidates/queryKeys';
 import { PHONE_EXAMPLE_PLACEHOLDER } from '@/modules/candidates/validation/candidateValidation';
@@ -88,16 +71,16 @@ import {
     createLaunchConfig,
     recipientInputsFromCandidates,
 } from '@/modules/bulk-email/utils/recipients';
+import { JobScreeningOverviewModal } from '@/modules/jobs/components/JobScreeningOverviewModal';
 import { ShortlistStatusReportModal } from '@/modules/jobs/components/ShortlistStatusReportModal';
 import { SHORTLIST_EXCLUDED_CANDIDATE_STATUS_VALUES } from '@/modules/jobs/constants/shortlistCandidateStatuses';
 import {
     buildShortlistStatusReportModel,
     resolveShortlistReportCandidates,
 } from '@/modules/jobs/utils/shortlistReport';
+import { fetchShortlistReportSummaryExtras } from '@/modules/jobs/utils/shortlistReportSummaryExtras';
 
 const PAGE_SIZE = 10;
-const INTERVIEW_ROUNDS = ['', 'HR', 'L1', 'L2', 'Manager', 'Final'] as const;
-const INTERVIEW_STATUSES = ['', 'scheduled', 'completed', 'rejected', 'selected'] as const;
 type SortKey =
     | 'expected_ctc'
     | 'expected_joining'
@@ -107,7 +90,6 @@ type SortKey =
     | 'years_of_experience'
     | 'updated_at';
 type SortState = { key: SortKey; direction: 'asc' | 'desc' } | null;
-type ExpandedDetailTab = 'screening' | 'notes';
 type DragPosition = { x: number; y: number };
 type WindowRect = { x: number; y: number; width: number; height: number };
 type ResizeHandle = 'left' | 'right' | 'bottom' | 'bottom-left' | 'bottom-right' | 'top-left' | 'top-right';
@@ -229,13 +211,13 @@ const BEST_MATCH_INLINE_INPUT =
     'h-9 w-full min-w-0 max-w-full rounded-lg border border-purple-200 bg-white px-3 text-[13px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400';
 const BEST_MATCH_EDITABLE_CELL = 'cursor-text min-w-0';
 const BEST_MATCH_COLUMNS = [
-    { width: '1%' }, // expand
-    { width: '1%' }, // checkbox
+    { width: '40px' }, // checkbox (20px left offset + the box itself)
     { width: '10%' }, // name + email
     { width: '4.5%' }, // phone
     { width: '5%' }, // status
-    { width: '9.5%' }, // candidate coordinator
+    { width: '8.5%' }, // candidate coordinator
     { width: '3.5%' }, // ATS
+    { width: '5.25%' }, // notes
     { width: '5%' }, // title
     { width: '5.5%' }, // exp. salary
     { width: '8.5%' }, // joining
@@ -244,18 +226,15 @@ const BEST_MATCH_COLUMNS = [
     { width: '7%' }, // designation
     { width: '6.5%' }, // location
     { width: '3%' }, // yrs exp
-    { width: '5.25%' }, // notes
     { width: '3%' }, // resume
     { width: '6%' }, // updated
     { width: '4.25%' }, // actions
 ] as const;
 const BEST_MATCH_TABLE = 'w-full table-fixed border-collapse text-[13px] leading-normal';
 const BEST_MATCH_TH = TABLE_HEAD_CELL_COMPACT_CLASS;
-const BEST_MATCH_TH_COMPACT = cn(BEST_MATCH_TH, 'px-0');
 const BEST_MATCH_TH_NAME = cn(BEST_MATCH_TH, 'pl-9 pr-2 text-left');
 const BEST_MATCH_TD =
     'h-[60px] max-h-[64px] px-1.5 py-2 align-middle text-[13px] text-gray-600 overflow-hidden';
-const BEST_MATCH_TD_COMPACT = cn(BEST_MATCH_TD, 'px-0');
 const BEST_MATCH_TD_NAME = cn(BEST_MATCH_TD, 'min-w-0 pl-9 pr-2 text-left');
 const BEST_MATCH_TD_NAME_LINE = 'block truncate text-[14px] font-semibold leading-5 text-gray-900';
 const BEST_MATCH_TD_EMAIL_LINE = 'block truncate text-[12px] font-normal leading-5 text-gray-600';
@@ -464,474 +443,6 @@ function rememberCandidateShareLabel(labelMap: Map<number, string>, c: Candidate
     const name = c.full_name?.trim() || `Candidate ${id}`;
     const email = c.primary_email?.trim();
     labelMap.set(id, email ? `${name} — ${email}` : name);
-}
-
-function emptyInterviewDetail() {
-    return {
-        id: null,
-        interview_round: '',
-        interview_status: '',
-        candidate_answer: [],
-    };
-}
-
-const SCREENING_FIELD_LABEL = 'mb-1.5 block text-[11px] font-medium text-gray-600';
-const SCREENING_INPUT =
-    'h-9 w-full rounded-lg border border-gray-200 bg-white px-3 text-[13px] text-gray-900 focus:outline-none focus:ring-2 focus:ring-purple-400/40';
-const SCREENING_TEXTAREA =
-    'w-full resize-y rounded-[10px] border-0 bg-transparent px-3.5 py-3 text-[13px] leading-[1.55] text-gray-900 placeholder:text-gray-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500/30 min-h-[120px]';
-const EMBEDDED_SECONDARY_BTN =
-    'inline-flex h-8 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-45';
-const EMBEDDED_DELETE_BTN =
-    'inline-flex h-8 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-xs font-semibold text-red-600 shadow-sm transition hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-45';
-const EMBEDDED_SAVE_BTN =
-    'inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#7C3AED] px-3.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#6D28D9] focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-45';
-
-export type ScreeningPanelFooterState = {
-    status: SaveStatus;
-    canSave: boolean;
-    canEdit: boolean;
-    canDelete: boolean;
-    save: () => void;
-    startEdit: () => void;
-    clearWorksheet: () => void;
-};
-
-type CandidateScreeningPanelProps = {
-    row: ScreeningOverviewRow | null;
-    loading: boolean;
-    error: string;
-    stageChoices: InterviewStageChoice[];
-    saving: boolean;
-    saveError: string;
-    dirty: boolean;
-    onDetailChange: (patch: Partial<NonNullable<ScreeningOverviewRow['interview_detail']>>) => void;
-    onWorksheetChange: (patch: Partial<ScreeningWorksheet>) => void;
-    onSave: () => void | Promise<void>;
-    onFooterStateChange?: (state: ScreeningPanelFooterState | null) => void;
-};
-
-function screeningHistoryPreview(
-    detail: NonNullable<ScreeningOverviewRow['interview_detail']>,
-    worksheet: ScreeningWorksheet,
-): string {
-    const parts: string[] = [];
-    if (detail.interview_round) parts.push(detail.interview_round);
-    if (detail.interview_status) parts.push(detail.interview_status);
-    const header = parts.length > 0 ? parts.join(' · ') : 'Interview worksheet';
-    const body = worksheet.questionsDocument.trim() || worksheet.candidateAnswer.trim() || worksheet.remarks.trim();
-    return body ? `${header} — ${body}` : header;
-}
-
-function CandidateScreeningPanel(props: CandidateScreeningPanelProps) {
-    return <CandidateScreeningPanelInner key={props.row?.candidate_id ?? 'none'} {...props} />;
-}
-
-function CandidateScreeningPanelInner({
-    row,
-    loading,
-    error,
-    stageChoices,
-    saving,
-    saveError,
-    dirty,
-    onDetailChange,
-    onWorksheetChange,
-    onSave,
-    onFooterStateChange,
-}: CandidateScreeningPanelProps) {
-    const [screeningMode, setScreeningMode] = useState<'view' | 'edit'>('view');
-    const questionsTextareaRef = useRef<HTMLTextAreaElement>(null);
-
-    const detail = row?.interview_detail ?? emptyInterviewDetail();
-    const worksheet = useMemo(
-        () => (row ? rowToScreeningWorksheet(row.questions) : rowToScreeningWorksheet([])),
-        [row],
-    );
-    const hasContent = row ? hasScreeningContent(row) : false;
-
-    const handlePanelSave = useCallback(async () => {
-        await onSave();
-        setScreeningMode('view');
-    }, [onSave]);
-
-    const startEdit = useCallback(() => {
-        setScreeningMode('edit');
-        requestAnimationFrame(() => questionsTextareaRef.current?.focus());
-    }, []);
-
-    const clearWorksheet = useCallback(() => {
-        if (!window.confirm('Clear this screening worksheet? Unsaved changes will be lost.')) return;
-        onWorksheetChange({
-            questionsDocument: '',
-            candidateAnswer: '',
-            rating: null,
-            stage: '',
-            remarks: '',
-        });
-        onDetailChange({ interview_round: '', interview_status: '' });
-        setScreeningMode('view');
-    }, [onDetailChange, onWorksheetChange]);
-
-    const saveStatus: SaveStatus = saving ? 'saving' : dirty ? 'unsaved' : 'saved';
-    const canSave = screeningMode === 'edit' && dirty && hasContent;
-    const canEdit = hasContent && screeningMode === 'view';
-    const canDelete = hasContent && screeningMode === 'view';
-
-    const onSaveRef = useRef(handlePanelSave);
-    const onFooterStateChangeRef = useRef(onFooterStateChange);
-
-    useEffect(() => {
-        onSaveRef.current = handlePanelSave;
-        onFooterStateChangeRef.current = onFooterStateChange;
-    }, [handlePanelSave, onFooterStateChange]);
-
-    useEffect(() => {
-        onFooterStateChangeRef.current?.({
-            status: saveStatus,
-            canSave,
-            canEdit,
-            canDelete,
-            save: () => onSaveRef.current(),
-            startEdit,
-            clearWorksheet,
-        });
-    }, [canDelete, canEdit, canSave, clearWorksheet, saveStatus, startEdit]);
-
-    const renderEmbeddedActions = () => (
-        <div className="flex flex-wrap items-center justify-end gap-2">
-            <button
-                type="button"
-                disabled={!canEdit || saving}
-                onClick={startEdit}
-                className={EMBEDDED_SECONDARY_BTN}
-                aria-label="Edit screening worksheet"
-            >
-                <FileEdit className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                Edit
-            </button>
-            <button
-                type="button"
-                disabled={!canDelete || saving}
-                onClick={clearWorksheet}
-                className={EMBEDDED_DELETE_BTN}
-                aria-label="Clear screening worksheet"
-            >
-                <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                Delete
-            </button>
-            <button
-                type="button"
-                disabled={!canSave || saving}
-                onClick={() => void handlePanelSave()}
-                className={EMBEDDED_SAVE_BTN}
-                aria-label="Save screening"
-                aria-busy={saving || undefined}
-            >
-                {saving ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-                ) : (
-                    <Save className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                )}
-                Save screening
-            </button>
-        </div>
-    );
-
-    const renderWorksheetEditor = () => (
-        <div className="space-y-3 rounded-xl border border-purple-200 bg-white shadow-sm">
-            <div className="space-y-4 px-3.5 pt-3.5">
-                <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="block min-w-0">
-                        <span className={SCREENING_FIELD_LABEL}>Interview Round</span>
-                        <select
-                            className={SCREENING_INPUT}
-                            value={detail.interview_round}
-                            onChange={(e) => onDetailChange({ interview_round: e.target.value })}
-                        >
-                            {INTERVIEW_ROUNDS.map((v) => (
-                                <option key={v || 'none'} value={v}>
-                                    {v || '— Select —'}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                    <label className="block min-w-0">
-                        <span className={SCREENING_FIELD_LABEL}>Interview Status</span>
-                        <select
-                            className={SCREENING_INPUT}
-                            value={detail.interview_status}
-                            onChange={(e) => onDetailChange({ interview_status: e.target.value })}
-                        >
-                            {INTERVIEW_STATUSES.map((v) => (
-                                <option key={v || 'none'} value={v}>
-                                    {v || '— Select —'}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                </div>
-
-                <label className="block">
-                    <span className={SCREENING_FIELD_LABEL}>Screening Questions</span>
-                    <div className="rounded-xl border border-gray-100 bg-white shadow-[inset_0_0_0_1px_rgba(15,23,42,0.06)]">
-                        <textarea
-                            ref={questionsTextareaRef}
-                            id={row ? `screening-questions-${row.candidate_id}` : undefined}
-                            value={worksheet.questionsDocument}
-                            onChange={(e) => onWorksheetChange({ questionsDocument: e.target.value })}
-                            rows={6}
-                            spellCheck
-                            className={cn(SCREENING_TEXTAREA, 'min-h-[140px]')}
-                        />
-                    </div>
-                </label>
-
-                <label className="block">
-                    <span className={SCREENING_FIELD_LABEL}>Candidate Answer</span>
-                    <div className="rounded-xl border border-gray-100 bg-white shadow-[inset_0_0_0_1px_rgba(15,23,42,0.06)]">
-                        <textarea
-                            value={worksheet.candidateAnswer}
-                            onChange={(e) => onWorksheetChange({ candidateAnswer: e.target.value })}
-                            placeholder="Record the candidate's responses during the interview…"
-                            rows={5}
-                            spellCheck
-                            className={cn(SCREENING_TEXTAREA, 'min-h-[120px]')}
-                        />
-                    </div>
-                </label>
-
-                <div className="grid gap-3 sm:grid-cols-[6rem_minmax(0,1fr)]">
-                    <label className="block min-w-0">
-                        <span className={SCREENING_FIELD_LABEL}>Overall Rating</span>
-                        <input
-                            type="number"
-                            min={1}
-                            max={10}
-                            value={worksheet.rating ?? ''}
-                            placeholder="—"
-                            onChange={(e) => {
-                                const raw = e.target.value;
-                                const n = raw === '' ? null : Number(raw);
-                                onWorksheetChange({
-                                    rating: n !== null && Number.isFinite(n) ? n : null,
-                                });
-                            }}
-                            className={SCREENING_INPUT}
-                        />
-                    </label>
-                    <label className="block min-w-0">
-                        <span className={SCREENING_FIELD_LABEL}>Interview Stage</span>
-                        <select
-                            value={worksheet.stage}
-                            onChange={(e) => onWorksheetChange({ stage: e.target.value })}
-                            className={SCREENING_INPUT}
-                        >
-                            <option value="">— Select —</option>
-                            {stageChoices.map((choice) => (
-                                <option key={choice.value} value={choice.value}>
-                                    {choice.label}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                </div>
-
-                <label className="block">
-                    <span className={SCREENING_FIELD_LABEL}>Overall Remarks</span>
-                    <div className="rounded-xl border border-gray-100 bg-white shadow-[inset_0_0_0_1px_rgba(15,23,42,0.06)]">
-                        <textarea
-                            value={worksheet.remarks}
-                            onChange={(e) => onWorksheetChange({ remarks: e.target.value })}
-                            placeholder="Internal notes, follow-ups, or interviewer remarks for this interview…"
-                            rows={3}
-                            spellCheck
-                            className={cn(SCREENING_TEXTAREA, 'min-h-[88px]')}
-                        />
-                    </div>
-                </label>
-            </div>
-
-            <div className="px-3.5">{renderEmbeddedActions()}</div>
-            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 pb-3">
-                <span className="text-[11px] text-gray-500">Interview worksheet</span>
-                <span className="text-[11px] text-gray-400">
-                    {dirty ? 'Unsaved changes' : 'Ready to save'}
-                </span>
-            </div>
-            {saveError ? (
-                <p
-                    className="mx-3.5 mb-3 rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-[12px] font-medium text-red-700"
-                    role="alert"
-                >
-                    {saveError}
-                </p>
-            ) : null}
-        </div>
-    );
-
-    const renderEmbeddedComposer = () => {
-        if (screeningMode === 'edit') {
-            return renderWorksheetEditor();
-        }
-
-        if (loading) return null;
-
-        if (!hasContent) {
-            return (
-                <button
-                    type="button"
-                    onClick={startEdit}
-                    className="w-full rounded-xl border border-dashed border-gray-200 bg-gray-50/50 px-4 py-3 text-left text-[12px] text-gray-500 transition hover:border-purple-200 hover:bg-purple-50/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-1"
-                >
-                    No screening worksheet yet.{' '}
-                    <span className="font-semibold text-[#7C3AED]">Click here to create the first screening.</span>
-                </button>
-            );
-        }
-
-        return (
-            <button
-                type="button"
-                onClick={startEdit}
-                className="w-full rounded-xl border border-dashed border-gray-200 bg-gray-50/50 px-4 py-2.5 text-left text-[12px] text-gray-500 transition hover:border-purple-200 hover:bg-purple-50/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-1"
-            >
-                <span className="font-semibold text-[#7C3AED]">Edit screening worksheet</span>
-            </button>
-        );
-    };
-
-    if (error) {
-        return (
-            <div className="rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-[12px] font-medium text-red-700" role="alert">
-                {error}
-            </div>
-        );
-    }
-
-    if (!row && !loading) {
-        return (
-            <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50/50 px-4 py-3 text-[12px] text-gray-500">
-                No screening data found for this candidate.
-            </div>
-        );
-    }
-
-    const historyPreview = screeningHistoryPreview(detail, worksheet);
-
-    return (
-        <div className="flex min-h-0 flex-col gap-3">
-            <div>
-                <div className="mb-2.5 flex items-center justify-between gap-2">
-                    <h5 className="text-[12px] font-semibold uppercase tracking-wide text-gray-500">
-                        Screening History
-                    </h5>
-                    {loading ? <span className="text-[11px] text-gray-400">Loading…</span> : null}
-                </div>
-                {hasContent && screeningMode === 'view' ? (
-                    <div className="mb-3 grid gap-2">
-                        <div
-                            role="button"
-                            tabIndex={0}
-                            onClick={startEdit}
-                            onKeyDown={(e) => {
-                                if (e.key === 'Enter' || e.key === ' ') {
-                                    e.preventDefault();
-                                    startEdit();
-                                }
-                            }}
-                            className="cursor-pointer rounded-lg border border-purple-300 bg-purple-50/70 px-3.5 py-2.5 text-left transition hover:border-purple-300 hover:bg-purple-50/70"
-                        >
-                            <p className="line-clamp-2 text-[13px] font-medium leading-6 text-gray-800">
-                                {historyPreview}
-                            </p>
-                        </div>
-                    </div>
-                ) : null}
-                {renderEmbeddedComposer()}
-            </div>
-            {screeningMode === 'view' ? renderEmbeddedActions() : null}
-            {screeningMode === 'view' && saveError ? (
-                <p
-                    className="rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-[12px] font-medium text-red-700"
-                    role="alert"
-                >
-                    {saveError}
-                </p>
-            ) : null}
-        </div>
-    );
-}
-
-function cloneRow(row: ScreeningOverviewRow): ScreeningOverviewRow {
-    return {
-        ...row,
-        interview_detail: row.interview_detail ? { ...row.interview_detail } : emptyInterviewDetail(),
-        questions: row.questions.map((q) => ({ ...q })),
-    };
-}
-
-function screeningRowFromCandidate(candidate: Candidate): ScreeningOverviewRow | null {
-    const id = candidateNumericId(candidate);
-    if (id === null) return null;
-    return {
-        candidate_id: id,
-        candidate_name: candidate.full_name?.trim() || `Candidate ${id}`,
-        candidate_email: candidate.primary_email?.trim() || null,
-        candidate_status: candidate.status,
-        current_title: candidate.current_title ?? null,
-        years_of_experience: candidate.years_of_experience ?? null,
-        expected_ctc: candidate.expected_ctc ?? null,
-        expected_salary: candidate.expected_salary ?? candidate.expected_ctc ?? null,
-        expected_joining: candidate.expected_joining ?? null,
-        expected_joining_date: candidate.expected_joining_date ?? candidate.expected_joining ?? null,
-        current_ctc: candidate.current_ctc ?? null,
-        notice_period: candidate.notice_period ?? null,
-        current_designation: candidate.current_designation ?? null,
-        current_location: candidate.current_location ?? null,
-        interview_detail: emptyInterviewDetail(),
-        questions: [],
-    };
-}
-
-function hasScreeningContent(row: ScreeningOverviewRow | null): boolean {
-    if (!row) return false;
-    const detail = row.interview_detail;
-    return Boolean(
-        detail?.id ||
-            detail?.interview_round ||
-            detail?.interview_status ||
-            screeningWorksheetHasContent(rowToScreeningWorksheet(row.questions)),
-    );
-}
-
-function screeningWorksheetsEqual(a: ScreeningWorksheet, b: ScreeningWorksheet): boolean {
-    return (
-        a.questionsDocument === b.questionsDocument &&
-        a.candidateAnswer === b.candidateAnswer &&
-        a.remarks === b.remarks &&
-        a.stage === b.stage &&
-        a.rating === b.rating
-    );
-}
-
-function isScreeningRowDirty(
-    draft: ScreeningOverviewRow | null,
-    saved: ScreeningOverviewRow | null | undefined,
-): boolean {
-    if (!draft) return false;
-    if (!saved) return hasScreeningContent(draft);
-    const draftDetail = draft.interview_detail ?? emptyInterviewDetail();
-    const savedDetail = saved.interview_detail ?? emptyInterviewDetail();
-    if (
-        draftDetail.interview_round !== savedDetail.interview_round ||
-        draftDetail.interview_status !== savedDetail.interview_status
-    ) {
-        return true;
-    }
-    const draftWorksheet = rowToScreeningWorksheet(draft.questions);
-    const savedWorksheet = rowToScreeningWorksheet(saved.questions);
-    return !screeningWorksheetsEqual(draftWorksheet, savedWorksheet);
 }
 
 function linesToDraftText(lines: readonly string[]): string {
@@ -1147,12 +658,10 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         ReturnType<typeof buildShortlistStatusReportModel> | null
     >(null);
     const [openingShortlistReport, setOpeningShortlistReport] = useState(false);
-    const [expandedCandidateId, setExpandedCandidateId] = useState<number | null>(null);
-    const [expandedDetailTab, setExpandedDetailTab] = useState<ExpandedDetailTab>('screening');
-    const [draftsByCandidate, setDraftsByCandidate] = useState<Record<number, ScreeningOverviewRow>>({});
-    const [savingCandidateId, setSavingCandidateId] = useState<number | null>(null);
-    const [panelSaveError, setPanelSaveError] = useState('');
-    const [panelSaveMessage, setPanelSaveMessage] = useState('');
+    const [showScreeningOverview, setShowScreeningOverview] = useState(false);
+    const [quickNoteCandidate, setQuickNoteCandidate] = useState<{ id: number | string; name: string } | null>(
+        null,
+    );
     const [sort, setSort] = useState<SortState>(null);
     const [windowRect, setWindowRect] = useState<WindowRect>(() => initialWindowRect());
     const [isDragging, setIsDragging] = useState(false);
@@ -1175,11 +684,6 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     } | null>(null);
     const [inlineDraft, setInlineDraft] = useState<BestMatchInlineDraft | null>(null);
     const [inlineSavingCellKey, setInlineSavingCellKey] = useState<string | null>(null);
-    const [notesFooterState, setNotesFooterState] = useState<NotesPanelFooterState | null>(null);
-    const notesFooterStateRef = useRef<NotesPanelFooterState | null>(null);
-    const [screeningFooterState, setScreeningFooterState] = useState<ScreeningPanelFooterState | null>(null);
-    const screeningFooterStateRef = useRef<ScreeningPanelFooterState | null>(null);
-    const saveScreeningRef = useRef<() => void>(() => {});
     const [removeConfirmCandidate, setRemoveConfirmCandidate] = useState<{ id: number; name: string } | null>(null);
     const [removingCandidateId, setRemovingCandidateId] = useState<number | null>(null);
     const [coordinatorOptions, setCoordinatorOptions] = useState<JobOwner[]>([]);
@@ -1277,8 +781,11 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                 .filter((id): id is number => id !== null),
         [candidates],
     );
-    const { previewById: candidateNotesPreviewById, isLoading: candidateNotesPreviewLoading } =
-        useBulkNotesPreview('candidate', candidateIds);
+    const {
+        previewById: candidateNotesPreviewById,
+        notesById: candidateNotesById,
+        isLoading: candidateNotesPreviewLoading,
+    } = useBulkNotesPreview('candidate', candidateIds);
     const totalCount = listQuery.data?.count ?? 0;
     const loading = listQuery.isLoading || listQuery.isFetching;
     const listFetchError =
@@ -1318,26 +825,6 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         [bestMatchQueryKey, jobIdNum, onPipelineChanged, queryClient],
     );
 
-    const stageChoicesQuery = useQuery({
-        queryKey: ['interviewStageChoices'],
-        enabled: open && expandedCandidateId !== null,
-        staleTime: 5 * 60_000,
-        queryFn: async ({ signal }) => fetchInterviewStageChoices(signal),
-    });
-
-    const screeningQuery = useQuery({
-        queryKey: ['candidateScreening', jobIdNum, expandedCandidateId],
-        enabled: open && Number.isFinite(jobIdNum) && jobIdNum > 0 && expandedCandidateId !== null,
-        staleTime: 60_000,
-        queryFn: async ({ signal }) => {
-            const rows = await fetchJobScreeningOverview(jobIdNum, signal);
-            const apiRow = rows.find((r) => r.candidate_id === expandedCandidateId);
-            if (apiRow) return apiRow;
-            const candidate = candidates.find((c) => candidateNumericId(c) === expandedCandidateId);
-            return candidate ? screeningRowFromCandidate(candidate) : null;
-        },
-    });
-
     useEffect(() => {
         if (!open) {
             setWindowRect(initialWindowRect());
@@ -1351,18 +838,12 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
             setSelectingAllMatches(false);
             setShareFeedback(null);
             setSelectAllError('');
-            setExpandedCandidateId(null);
-            setExpandedDetailTab('screening');
-            setDraftsByCandidate({});
-            setSavingCandidateId(null);
-            setPanelSaveError('');
-            setPanelSaveMessage('');
+            setShowScreeningOverview(false);
+            setQuickNoteCandidate(null);
             setSort(null);
             setInlineEditingCell(null);
             setInlineDraft(null);
             setInlineSavingCellKey(null);
-            setNotesFooterState(null);
-            notesFooterStateRef.current = null;
             selectedCandidateLabelsRef.current.clear();
             setRemoveConfirmCandidate(null);
             setRemovingCandidateId(null);
@@ -1380,18 +861,10 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         setPage(1);
         setShareFeedback(null);
         setSelectAllError('');
-        setExpandedCandidateId(null);
-        setExpandedDetailTab('screening');
-        setDraftsByCandidate({});
-        setSavingCandidateId(null);
-        setPanelSaveError('');
-        setPanelSaveMessage('');
         setSort(null);
         setInlineEditingCell(null);
         setInlineDraft(null);
         setInlineSavingCellKey(null);
-        setNotesFooterState(null);
-        notesFooterStateRef.current = null;
         selectedCandidateLabelsRef.current.clear();
         setStatusFilters([]);
         resetFilters();
@@ -1416,28 +889,6 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         })();
         return () => controller.abort();
     }, [open]);
-
-    const handleNotesFooterStateChange = useCallback((state: NotesPanelFooterState | null) => {
-        notesFooterStateRef.current = state;
-        setNotesFooterState(state);
-    }, []);
-
-    const handleScreeningFooterStateChange = useCallback((state: ScreeningPanelFooterState | null) => {
-        screeningFooterStateRef.current = state;
-        setScreeningFooterState((prev) => {
-            if (!state) return null;
-            if (
-                prev &&
-                prev.status === state.status &&
-                prev.canSave === state.canSave &&
-                prev.canEdit === state.canEdit &&
-                prev.canDelete === state.canDelete
-            ) {
-                return prev;
-            }
-            return state;
-        });
-    }, []);
 
     const startInlineEdit = useCallback((candidate: Candidate, field: BestMatchInlineEditableField) => {
         setInlineEditingCell({ id: String(candidate.id), field });
@@ -1604,6 +1055,16 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         if (!open) return;
         const onKeyDown = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
+                if (quickNoteCandidate) {
+                    event.preventDefault();
+                    setQuickNoteCandidate(null);
+                    return;
+                }
+                if (showScreeningOverview) {
+                    event.preventDefault();
+                    setShowScreeningOverview(false);
+                    return;
+                }
                 if (showShortlistReport) {
                     event.preventDefault();
                     setShowShortlistReport(false);
@@ -1618,44 +1079,18 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                 onClose();
                 return;
             }
-            if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
-                event.preventDefault();
-                const notesState = notesFooterStateRef.current;
-                if (expandedDetailTab === 'notes' && notesState?.canSave) {
-                    notesState.save();
-                    return;
-                }
-                if (expandedDetailTab === 'screening' && expandedCandidateId !== null) {
-                    screeningFooterStateRef.current?.save();
-                }
-            }
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [expandedCandidateId, expandedDetailTab, onClose, open, showBulkEmailModal, showBulkWhatsAppModal, showShortlistReport]);
-
-    useEffect(() => {
-        setExpandedCandidateId(null);
-        setExpandedDetailTab('screening');
-        setDraftsByCandidate({});
-        setPanelSaveError('');
-        setPanelSaveMessage('');
-        setNotesFooterState(null);
-        notesFooterStateRef.current = null;
-        setScreeningFooterState(null);
-        screeningFooterStateRef.current = null;
-    }, [page, ordering]);
-
-    useEffect(() => {
-        if (expandedDetailTab !== 'notes') {
-            setNotesFooterState(null);
-            notesFooterStateRef.current = null;
-        }
-        if (expandedDetailTab !== 'screening') {
-            setScreeningFooterState(null);
-            screeningFooterStateRef.current = null;
-        }
-    }, [expandedDetailTab, expandedCandidateId]);
+    }, [
+        onClose,
+        open,
+        quickNoteCandidate,
+        showBulkEmailModal,
+        showBulkWhatsAppModal,
+        showScreeningOverview,
+        showShortlistReport,
+    ]);
 
     const toggleSort = useCallback((key: SortKey) => {
         setPage(1);
@@ -1785,15 +1220,6 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     }, []);
 
     useEffect(() => {
-        if (expandedCandidateId === null || !screeningQuery.data) return;
-        const row = screeningQuery.data;
-        setDraftsByCandidate((prev) => {
-            if (prev[expandedCandidateId]) return prev;
-            return { ...prev, [expandedCandidateId]: cloneRow(row) };
-        });
-    }, [expandedCandidateId, screeningQuery.data]);
-
-    useEffect(() => {
         for (const c of candidates) {
             rememberCandidateShareLabel(selectedCandidateLabelsRef.current, c);
         }
@@ -1838,152 +1264,12 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         });
     }, []);
 
-    const toggleExpandedCandidate = useCallback(
-        (id: number, tab: ExpandedDetailTab = 'screening') => {
-            const sameCandidate = expandedCandidateId === id;
-            const closing = sameCandidate && tab === expandedDetailTab;
-
-            setPanelSaveError('');
-            setPanelSaveMessage('');
-
-            if (closing) {
-                setExpandedCandidateId(null);
-                setExpandedDetailTab('screening');
-                setDraftsByCandidate((prev) => {
-                    const next = { ...prev };
-                    delete next[id];
-                    return next;
-                });
-                return;
-            }
-
-            if (sameCandidate && tab !== expandedDetailTab) {
-                setExpandedDetailTab(tab);
-                return;
-            }
-
-            setDraftsByCandidate((prev) => {
-                const next = { ...prev };
-                if (expandedCandidateId !== null) delete next[expandedCandidateId];
-                return next;
-            });
-            setExpandedCandidateId(id);
-            setExpandedDetailTab(tab);
-        },
-        [expandedCandidateId, expandedDetailTab],
-    );
-
-    const updateExpandedDetail = useCallback(
-        (patch: Partial<NonNullable<ScreeningOverviewRow['interview_detail']>>) => {
-            if (expandedCandidateId === null) return;
-            setDraftsByCandidate((prev) => {
-                const row = prev[expandedCandidateId];
-                if (!row) return prev;
-                const base = row.interview_detail ?? emptyInterviewDetail();
-                return {
-                    ...prev,
-                    [expandedCandidateId]: {
-                        ...row,
-                        interview_detail: { ...base, ...patch },
-                    },
-                };
-            });
-        },
-        [expandedCandidateId],
-    );
-
-    const updateExpandedWorksheet = useCallback(
-        (patch: Partial<ScreeningWorksheet>) => {
-            if (expandedCandidateId === null) return;
-            setDraftsByCandidate((prev) => {
-                const row = prev[expandedCandidateId];
-                if (!row) return prev;
-                const current = rowToScreeningWorksheet(row.questions);
-                const nextWorksheet = { ...current, ...patch };
-                const questions = screeningWorksheetToQuestions(nextWorksheet, row.questions);
-                return {
-                    ...prev,
-                    [expandedCandidateId]: {
-                        ...row,
-                        questions,
-                    },
-                };
-            });
-        },
-        [expandedCandidateId],
-    );
-
-    const saveExpandedScreening = useCallback(async () => {
-        if (!jobIdNum || expandedCandidateId === null || savingCandidateId !== null) return;
-        const row = draftsByCandidate[expandedCandidateId];
-        if (!row) return;
-
-        const detail = row.interview_detail ?? emptyInterviewDetail();
-        const worksheet = rowToScreeningWorksheet(row.questions);
-        const normalizedWorksheet: ScreeningWorksheet = {
-            ...worksheet,
-            questionsDocument: worksheet.questionsDocument.trim(),
-            candidateAnswer: worksheet.candidateAnswer.trim(),
-            remarks: worksheet.remarks.trim(),
-            stage: worksheet.stage.trim(),
-        };
-        const questions = screeningWorksheetToQuestions(normalizedWorksheet, row.questions);
-
-        const shouldSave = Boolean(detail.id || detail.interview_round || detail.interview_status || questions.length > 0);
-        if (!shouldSave) {
-            setPanelSaveMessage('Nothing to save yet.');
-            return;
-        }
-
-        setSavingCandidateId(expandedCandidateId);
-        setPanelSaveError('');
-        setPanelSaveMessage('');
-        try {
-            const saved = await saveInterviewQna({
-                id: detail.id,
-                candidate: row.candidate_id,
-                job: jobIdNum,
-                interview_round: detail.interview_round || 'HR',
-                interview_status: detail.interview_status || 'scheduled',
-                candidate_answer: questions,
-            });
-
-            const savedRow: ScreeningOverviewRow = {
-                ...row,
-                candidate_status: saved.candidate_status ?? row.candidate_status,
-                interview_detail: saved,
-                questions: saved.candidate_answer,
-            };
-            setDraftsByCandidate((prev) => ({ ...prev, [row.candidate_id]: savedRow }));
-            queryClient.setQueryData(['candidateScreening', jobIdNum, row.candidate_id], savedRow);
-            setPanelSaveMessage('Screening QnA saved.');
-            await invalidateCandidatePipelineCaches(queryClient, { jobId: jobIdNum });
-            onPipelineChanged?.();
-            await listQuery.refetch();
-        } catch (err) {
-            setPanelSaveError(getApiError(err) || 'Failed to save screening QnA.');
-        } finally {
-            setSavingCandidateId(null);
-        }
-    }, [
-        draftsByCandidate,
-        expandedCandidateId,
-        jobIdNum,
-        listQuery,
-        onPipelineChanged,
-        queryClient,
-        savingCandidateId,
-    ]);
-
     const handleConfirmRemoveFromShortlist = useCallback(async () => {
         if (!removeConfirmCandidate || !jobIdNum) return;
         setRemovingCandidateId(removeConfirmCandidate.id);
         try {
             await jobsService.removeFromShortlist(jobIdNum, removeConfirmCandidate.id);
             toast.success('Candidate removed from shortlist.');
-            if (expandedCandidateId === removeConfirmCandidate.id) {
-                setExpandedCandidateId(null);
-            }
             setSelectedIds((prev) => {
                 const next = new Set(prev);
                 next.delete(removeConfirmCandidate.id);
@@ -2002,8 +1288,8 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         } finally {
             setRemovingCandidateId(null);
         }
+
     }, [
-        expandedCandidateId,
         jobIdNum,
         listQuery,
         onPipelineChanged,
@@ -2011,10 +1297,6 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
         queryClient,
         removeConfirmCandidate,
     ]);
-
-    saveScreeningRef.current = () => {
-        screeningFooterStateRef.current?.save();
-    };
 
     const selectAllMatchingCandidates = useCallback(async () => {
         if (!job?.id || totalCount === 0) return;
@@ -2115,11 +1397,16 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                 return;
             }
             const displayJob = jobDetailQuery.data ?? job;
+            const extras = await fetchShortlistReportSummaryExtras({
+                jobId: typeof displayJob.id === 'number' ? displayJob.id : null,
+                candidateIds: reportCandidates.map((c) => c.id),
+            });
             const model = buildShortlistStatusReportModel({
                 job: displayJob,
                 candidates: reportCandidates,
                 selectionMode,
                 selectedCount: selectionMode === 'selected' ? selectedIds.size : null,
+                extras,
             });
             setShortlistReportModel(model);
             setShowShortlistReport(true);
@@ -2191,6 +1478,10 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     if (!open || !job) return null;
 
     const displayJob = jobDetailQuery.data ?? job;
+    // The jobs list sends `has_jd_file` without a presigned `jd_description` URL, so the
+    // modal can open before the detail request fills it in; fall back to the JD file API.
+    const hasJdFile = Boolean(displayJob.jd_description || displayJob.has_jd_file);
+    const jdHref = displayJob.jd_description || (hasJdFile ? API_ROUTES.jobs.jdFile(displayJob.id) : null);
     const activityTimelineLines = displayJob.activity_timeline ?? [];
     const nextActionLines = displayJob.next_actions ?? [];
     const title = formatJobTitle(
@@ -2201,25 +1492,6 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     const showingFrom = totalCount === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
     const showingTo = Math.min(page * PAGE_SIZE, totalCount);
     const allMatchesSelected = totalCount > 0 && selectedIds.size === totalCount;
-
-    const expandedScreeningDraft =
-        expandedCandidateId !== null
-            ? draftsByCandidate[expandedCandidateId] ?? screeningQuery.data ?? null
-            : null;
-    const screeningDirty = isScreeningRowDirty(expandedScreeningDraft, screeningQuery.data ?? undefined);
-    const screeningSaving = savingCandidateId === expandedCandidateId;
-    const notesFooterActive = expandedCandidateId !== null && expandedDetailTab === 'notes';
-    const screeningFooterActive =
-        expandedCandidateId !== null && expandedDetailTab === 'screening' && !screeningQuery.isLoading;
-
-    let footerSaveStatus: SaveStatus = 'saved';
-    if (notesFooterActive && notesFooterState) {
-        footerSaveStatus = notesFooterState.status;
-    } else if (screeningFooterActive && screeningFooterState) {
-        footerSaveStatus = screeningFooterState.status;
-    } else if (screeningFooterActive) {
-        footerSaveStatus = screeningSaving ? 'saving' : screeningDirty ? 'unsaved' : 'saved';
-    }
 
     const paginationLeading =
         totalCount > 0 ? (
@@ -2263,15 +1535,11 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
 
     const footerPrimaryAction = undefined;
 
-    const showFooterStatus = Boolean(
-        (notesFooterActive && notesFooterState) || (screeningFooterActive && screeningFooterState),
-    );
-
     return (
         <div
             className="fixed inset-y-0 left-0 right-0 z-[70] flex items-stretch justify-stretch overflow-hidden bg-black/35 p-0 lg:left-[10.5rem] lg:bg-transparent"
             onClick={() => {
-                if (!showBulkEmailModal) onClose();
+                if (!showBulkEmailModal && !showScreeningOverview && !quickNoteCandidate) onClose();
             }}
         >
             <div
@@ -2299,11 +1567,11 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                     onPointerDown={handleHeaderPointerDown}
                 >
                     <div className="relative flex flex-col lg:pr-[9rem]">
-                        <div className="absolute right-0 top-0 z-10 hidden items-center gap-2 lg:flex">
-                            {displayJob.jd_description && (
-                                <span data-no-drag="true">
+                        <div className="absolute right-0 top-0 z-10 hidden items-center gap-3 lg:flex">
+                            {hasJdFile && (
+                                <span className="mr-2" data-no-drag="true">
                                     <DocumentOpenButton
-                                        href={displayJob.jd_description}
+                                        href={jdHref}
                                         savedHref={displayJob.jd_description}
                                         previewFetchHref={API_ROUTES.jobs.jdFile(displayJob.id)}
                                         prepareDownloadInPreviewTab
@@ -2321,6 +1589,16 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                             <button
                                 type="button"
                                 data-no-drag="true"
+                                onClick={() => setShowScreeningOverview(true)}
+                                className="inline-flex h-6 items-center gap-1 rounded-md border border-purple-200 bg-purple-50 px-2 text-[11px] font-semibold text-purple-700 transition-colors hover:bg-purple-100"
+                                aria-label="Open screening overview"
+                            >
+                                <ClipboardList className="h-3.5 w-3.5" aria-hidden />
+                                <span>Screening</span>
+                            </button>
+                            <button
+                                type="button"
+                                data-no-drag="true"
                                 onClick={onClose}
                                 className="rounded-xl border border-gray-200 bg-white p-2.5 text-gray-400 shadow-sm transition-colors hover:bg-gray-50 hover:text-gray-700"
                                 aria-label="Close"
@@ -2335,10 +1613,10 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                     Short Listed Candidates
                                 </p>
                                 <div className="flex shrink-0 items-center gap-2 lg:hidden">
-                                    {displayJob.jd_description && (
+                                    {hasJdFile && (
                                         <span data-no-drag="true">
                                             <DocumentOpenButton
-                                                href={displayJob.jd_description}
+                                                href={jdHref}
                                                 savedHref={displayJob.jd_description}
                                                 previewFetchHref={API_ROUTES.jobs.jdFile(displayJob.id)}
                                                 prepareDownloadInPreviewTab
@@ -2353,6 +1631,16 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                             </DocumentOpenButton>
                                         </span>
                                     )}
+                                    <button
+                                        type="button"
+                                        data-no-drag="true"
+                                        onClick={() => setShowScreeningOverview(true)}
+                                        className="inline-flex h-6 items-center gap-1 rounded-md border border-purple-200 bg-purple-50 px-2 text-[11px] font-semibold text-purple-700 transition-colors hover:bg-purple-100"
+                                        aria-label="Open screening overview"
+                                    >
+                                        <ClipboardList className="h-3.5 w-3.5" aria-hidden />
+                                        <span>Screening</span>
+                                    </button>
                                     <button
                                         type="button"
                                         data-no-drag="true"
@@ -2644,15 +1932,12 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                     ) : !listQuery.isError && candidates.length === 0 ? (
                         <p className="flex flex-1 items-center justify-center text-sm text-gray-500">No matching candidates in your pool.</p>
                     ) : (
-                        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-0.5 pb-2">
+                        <div className="mt-3 min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-0.5 pb-2">
                         <table className={BEST_MATCH_TABLE}>
                             <BestMatchColGroup />
                             <thead className={cn(TABLE_HEADER_CLASS, 'z-20')}>
                                 <tr className={cn('h-12', TABLE_HEADER_BORDER_CLASS)}>
-                                    <th className={cn(BEST_MATCH_TH_COMPACT, 'text-center')}>
-                                        <span className="sr-only">Expand</span>
-                                    </th>
-                                    <th className={cn(BEST_MATCH_TH_COMPACT, 'text-center')}>
+                                    <th className={cn(BEST_MATCH_TH, 'pl-5 pr-0 text-left')}>
                                         <input
                                             ref={headerCheckboxRef}
                                             type="checkbox"
@@ -2686,6 +1971,14 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                         <PlainHeaderLabel label="Candidate coordinator" />
                                     </th>
                                     <th className={BEST_MATCH_TH}><PlainHeaderLabel label="ATS" /></th>
+                                    <th className={BEST_MATCH_TH}>
+                                        <span className="inline-flex items-center justify-center gap-0.5">
+                                            Notes
+                                            <span title="Latest candidate note preview — double-click a cell to add a note">
+                                                <Info className="h-3 w-3 shrink-0 text-slate-400" aria-hidden />
+                                            </span>
+                                        </span>
+                                    </th>
                                     <th className={cn(BEST_MATCH_TH, 'normal-case')}><PlainHeaderLabel label="Title" /></th>
                                     <th className={cn(BEST_MATCH_TH, 'normal-case')}>
                                         <SortHeader label="Exp. salary" sortKey="expected_ctc" sort={sort} onSort={toggleSort} align="center" />
@@ -2715,14 +2008,6 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                     <th className={BEST_MATCH_TH}>
                                         <SortHeader label="Yrs" sortKey="years_of_experience" sort={sort} onSort={toggleSort} align="center" />
                                     </th>
-                                    <th className={BEST_MATCH_TH}>
-                                        <span className="inline-flex items-center justify-center gap-0.5">
-                                            Notes
-                                            <span title="Latest candidate note preview">
-                                                <Info className="h-3 w-3 shrink-0 text-slate-400" aria-hidden />
-                                            </span>
-                                        </span>
-                                    </th>
                                     <th className={BEST_MATCH_TH}><PlainHeaderLabel label="Resume" /></th>
                                     <th className={cn(BEST_MATCH_TH, 'normal-case')}>
                                         <SortHeader label="Updated" sortKey="updated_at" sort={sort} onSort={toggleSort} align="center" />
@@ -2734,57 +2019,16 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                 {candidates.map((c) => {
                                     const nid = candidateNumericId(c);
                                     const checked = nid !== null && selectedIds.has(nid);
-                                    const isExpanded = nid !== null && expandedCandidateId === nid;
-                                    const activeDraft = nid !== null ? draftsByCandidate[nid] ?? (isExpanded ? screeningQuery.data ?? null : null) : null;
-                                    const panelError =
-                                        isExpanded && screeningQuery.isError && screeningQuery.error
-                                            ? getApiError(screeningQuery.error) || 'Failed to load screening QnA.'
-                                            : '';
                                     const isAnyInlineEditing = inlineEditingCell?.id === String(c.id);
                                     return (
-                                        <Fragment key={String(c.id)}>
                                             <tr
                                                 key={String(c.id)}
                                                 className={cn(
-                                                    'group cursor-pointer border-b border-gray-50 transition hover:bg-purple-50/30',
+                                                    'group border-b border-gray-50 transition hover:bg-purple-50/30',
                                                     isAnyInlineEditing && 'bg-purple-50/50',
                                                 )}
-                                                onClick={() => {
-                                                    if (isAnyInlineEditing) return;
-                                                    if (nid !== null) {
-                                                        toggleExpandedCandidate(
-                                                            nid,
-                                                            isExpanded ? expandedDetailTab : 'screening',
-                                                        );
-                                                    }
-                                                }}
                                             >
-                                                <td className={cn(BEST_MATCH_TD_COMPACT, 'text-center bg-white group-hover:bg-purple-50')}>
-                                                    {nid !== null ? (
-                                                        <button
-                                                            type="button"
-                                                            className="inline-flex h-5 w-5 items-center justify-center rounded text-gray-400 hover:bg-purple-50 hover:text-purple-700 focus:outline-none focus:ring-2 focus:ring-purple-400"
-                                                            aria-expanded={isExpanded}
-                                                            aria-label={`${isExpanded ? 'Collapse' : 'Expand'} screening QnA for ${c.full_name || 'candidate'}`}
-                                                            onClick={(e) => {
-                                                                e.stopPropagation();
-                                                                toggleExpandedCandidate(
-                                                                    nid,
-                                                                    isExpanded ? expandedDetailTab : 'screening',
-                                                                );
-                                                            }}
-                                                        >
-                                                            {isExpanded ? (
-                                                                <ChevronDown className="h-4 w-4" />
-                                                            ) : (
-                                                                <ChevronRight className="h-4 w-4" />
-                                                            )}
-                                                        </button>
-                                                    ) : (
-                                                        <span className="text-gray-300">—</span>
-                                                    )}
-                                                </td>
-                                            <td className={cn(BEST_MATCH_TD_COMPACT, 'text-center bg-white group-hover:bg-purple-50')}>
+                                            <td className={cn(BEST_MATCH_TD, 'pl-5 pr-0 text-left bg-white group-hover:bg-purple-50')}>
                                                 {nid !== null ? (
                                                     <input
                                                         type="checkbox"
@@ -2943,6 +2187,25 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                         </span>
                                                     )}
                                                 </InstantHoverTooltip>
+                                            </td>
+                                            <td
+                                                className={cn(BEST_MATCH_TD, 'bg-slate-50/40 text-center group-hover:bg-purple-50')}
+                                                onClick={(e) => e.stopPropagation()}
+                                                onDoubleClick={(e) => e.stopPropagation()}
+                                            >
+                                                <BestMatchNotesCell
+                                                    candidateId={c.id}
+                                                    candidateName={c.full_name}
+                                                    preview={candidateNotesPreviewById.get(String(c.id)) ?? ''}
+                                                    notes={candidateNotesById.get(String(c.id))}
+                                                    isLoading={candidateNotesPreviewLoading}
+                                                    onQuickAddNote={() =>
+                                                        setQuickNoteCandidate({
+                                                            id: c.id,
+                                                            name: c.full_name ?? '',
+                                                        })
+                                                    }
+                                                />
                                             </td>
                                             <td
                                                 className={cn(BEST_MATCH_TD_TRUNC, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
@@ -3147,23 +2410,6 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                     c.years_of_experience != null ? String(c.years_of_experience) : '—'
                                                 )}
                                             </td>
-                                            <td
-                                                className={cn(BEST_MATCH_TD, 'bg-slate-50/40 text-center group-hover:bg-purple-50')}
-                                                onClick={(e) => e.stopPropagation()}
-                                            >
-                                                <BestMatchNotesCell
-                                                    candidateId={c.id}
-                                                    candidateName={c.full_name}
-                                                    preview={candidateNotesPreviewById.get(String(c.id)) ?? ''}
-                                                    isLoading={candidateNotesPreviewLoading}
-                                                    isNotesExpanded={isExpanded && expandedDetailTab === 'notes'}
-                                                    onOpenNotes={
-                                                        nid !== null
-                                                            ? () => toggleExpandedCandidate(nid, 'notes')
-                                                            : undefined
-                                                    }
-                                                />
-                                            </td>
                                             <td className={cn(BEST_MATCH_TD, 'text-center group-hover:bg-purple-50')} onClick={(e) => e.stopPropagation()}>
                                                 <DocumentOpenButton
                                                     {...resolveCandidateResumeDocumentLinks({
@@ -3214,83 +2460,6 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                 )}
                                             </td>
                                         </tr>
-                                            {isExpanded && (
-                                                <tr key={`${String(c.id)}-screening`} className="border-b border-purple-100 bg-purple-50/20">
-                                                    <td colSpan={19} className="min-w-0 px-3 py-3 sm:px-4">
-                                                        <div className="mb-4 inline-flex rounded-lg border border-purple-100 bg-white p-1 shadow-sm">
-                                                            <button
-                                                                type="button"
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    if (nid !== null) toggleExpandedCandidate(nid, 'screening');
-                                                                }}
-                                                                className={cn(
-                                                                    'rounded-md px-3 py-1.5 text-[11px] font-semibold transition',
-                                                                    expandedDetailTab === 'screening'
-                                                                        ? 'bg-purple-600 text-white shadow-sm'
-                                                                        : 'text-gray-600 hover:bg-purple-50 hover:text-purple-700',
-                                                                )}
-                                                            >
-                                                                Screening
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    if (nid !== null) toggleExpandedCandidate(nid, 'notes');
-                                                                }}
-                                                                className={cn(
-                                                                    'rounded-md px-3 py-1.5 text-[11px] font-semibold transition',
-                                                                    expandedDetailTab === 'notes'
-                                                                        ? 'bg-purple-600 text-white shadow-sm'
-                                                                        : 'text-gray-600 hover:bg-purple-50 hover:text-purple-700',
-                                                                )}
-                                                            >
-                                                                Notes
-                                                            </button>
-                                                        </div>
-                                                        {expandedDetailTab === 'screening' ? (
-                                                            <div className="rounded-xl border border-purple-100 bg-gradient-to-b from-purple-50/30 to-white p-4 sm:p-5">
-                                                                <CandidateScreeningPanel
-                                                                    row={activeDraft}
-                                                                    loading={screeningQuery.isLoading || (screeningQuery.isFetching && !activeDraft)}
-                                                                    error={panelError}
-                                                                    stageChoices={stageChoicesQuery.data ?? []}
-                                                                    saving={savingCandidateId === nid}
-                                                                    saveError={panelSaveError}
-                                                                    dirty={isScreeningRowDirty(
-                                                                        activeDraft,
-                                                                        screeningQuery.data ?? undefined,
-                                                                    )}
-                                                                    onDetailChange={updateExpandedDetail}
-                                                                    onWorksheetChange={updateExpandedWorksheet}
-                                                                    onSave={saveExpandedScreening}
-                                                                    onFooterStateChange={
-                                                                        isExpanded && expandedDetailTab === 'screening'
-                                                                            ? handleScreeningFooterStateChange
-                                                                            : undefined
-                                                                    }
-                                                                />
-                                                            </div>
-                                                        ) : (
-                                                            <div className="rounded-xl border border-purple-100 bg-gradient-to-b from-purple-50/30 to-white p-4 sm:p-5">
-                                                                <CandidateNotesPanel
-                                                                    candidateId={c.id}
-                                                                    compact
-                                                                    textareaId={`best-match-notes-${String(c.id)}`}
-                                                                    actionsPlacement="embedded"
-                                                                    onFooterStateChange={
-                                                                        isExpanded && expandedDetailTab === 'notes'
-                                                                            ? handleNotesFooterStateChange
-                                                                            : undefined
-                                                                    }
-                                                                />
-                                                            </div>
-                                                        )}
-                                                    </td>
-                                                </tr>
-                                            )}
-                                        </Fragment>
                                     );
                                 })}
                             </tbody>
@@ -3304,7 +2473,6 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                     sticky={false}
                     className="shrink-0 px-3 py-2 sm:px-4"
                     leading={paginationLeading}
-                    saveStatus={showFooterStatus ? footerSaveStatus : undefined}
                     secondaryActions={footerSecondaryActions}
                     primaryAction={footerPrimaryAction}
                 />
@@ -3339,6 +2507,19 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                         .filter((c): c is Candidate => c != null)}
                 />
             ) : null}
+            <QuickAddNoteDialog
+                open={quickNoteCandidate !== null}
+                candidateId={quickNoteCandidate?.id ?? null}
+                candidateName={quickNoteCandidate?.name}
+                onClose={() => setQuickNoteCandidate(null)}
+            />
+            <JobScreeningOverviewModal
+                open={showScreeningOverview}
+                jobId={jobIdNum}
+                jobTitle={title}
+                companyName={displayJob.lead?.company_name ?? null}
+                onClose={() => setShowScreeningOverview(false)}
+            />
             <ShortlistStatusReportModal
                 open={showShortlistReport}
                 model={shortlistReportModel}

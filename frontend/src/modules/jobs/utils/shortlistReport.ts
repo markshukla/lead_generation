@@ -137,6 +137,40 @@ export type ShortlistReportCandidateRow = {
     currentTitle: string;
     currentCompany: string;
     yearsOfExperience: number | null;
+    /** Candidate notes, newest first. Shown in the summary when the "Notes" summary option is on. */
+    notes?: string[];
+    /** Saved screening for this job. Shown in the summary when the "Screening" summary option is on. */
+    screening?: ShortlistReportScreening | null;
+};
+
+export type ShortlistReportScreeningItem = {
+    question: string;
+    answer: string;
+    /** e.g. "4 / 5"; null when the question has no score. */
+    score: string | null;
+};
+
+export type ShortlistReportScreening = {
+    round: string | null;
+    /** e.g. "3.5 / 5 (70%)"; null when no total score was recorded. */
+    totalScore: string | null;
+    items: ShortlistReportScreeningItem[];
+};
+
+/** Extra details that can be toggled into the "Candidate Short Summary" section. */
+export type ShortlistReportSummaryOptionId = 'notes' | 'screening';
+
+export const SHORTLIST_REPORT_SUMMARY_OPTIONS: { value: ShortlistReportSummaryOptionId; label: string }[] = [
+    { value: 'notes', label: 'Notes' },
+    { value: 'screening', label: 'Screening' },
+];
+
+export const SHORTLIST_REPORT_DEFAULT_SUMMARY_OPTION_IDS: ShortlistReportSummaryOptionId[] = [];
+
+/** Candidate id (stringified) -> extra summary details. */
+export type ShortlistReportSummaryExtras = {
+    notesById?: ReadonlyMap<string, string[]>;
+    screeningById?: ReadonlyMap<string, ShortlistReportScreening>;
 };
 
 const NOTABLE_PROJECTS_IN_SUMMARY = /notable projects include\s+(.+)$/i;
@@ -504,7 +538,10 @@ function buildScopeLabel(selectionMode: ShortlistReportSelectionMode, selectedCo
     return 'All shortlisted candidates';
 }
 
-export function mapCandidateToReportRow(candidate: Candidate): ShortlistReportCandidateRow | null {
+export function mapCandidateToReportRow(
+    candidate: Candidate,
+    extras: ShortlistReportSummaryExtras = {},
+): ShortlistReportCandidateRow | null {
     if (typeof candidate.id !== 'number') return null;
     return {
         id: candidate.id,
@@ -526,6 +563,8 @@ export function mapCandidateToReportRow(candidate: Candidate): ShortlistReportCa
             const numeric = Number(raw);
             return Number.isFinite(numeric) ? numeric : null;
         })(),
+        ...(extras.notesById ? { notes: extras.notesById.get(String(candidate.id)) ?? [] } : {}),
+        ...(extras.screeningById ? { screening: extras.screeningById.get(String(candidate.id)) ?? null } : {}),
     };
 }
 
@@ -537,7 +576,7 @@ type ReportAggregation = {
     unassignedCoordinators: number;
 };
 
-function aggregateReportData(candidates: Candidate[]): ReportAggregation {
+function aggregateReportData(candidates: Candidate[], extras: ShortlistReportSummaryExtras): ReportAggregation {
     const statusCounts = new Map<string, number>();
     const coordinatorCounts = new Map<string, number>();
     const reportRows: ShortlistReportCandidateRow[] = [];
@@ -545,7 +584,7 @@ function aggregateReportData(candidates: Candidate[]): ReportAggregation {
     let unassignedCoordinators = 0;
 
     for (const candidate of candidates) {
-        const row = mapCandidateToReportRow(candidate);
+        const row = mapCandidateToReportRow(candidate, extras);
         if (!row) continue;
 
         reportRows.push(row);
@@ -589,6 +628,7 @@ export function buildShortlistStatusReportModel(input: {
     selectionMode: ShortlistReportSelectionMode;
     selectedCount?: number | null;
     generatedAt?: Date;
+    extras?: ShortlistReportSummaryExtras;
 }): ShortlistStatusReportModel {
     const generatedAt = input.generatedAt ?? new Date();
     const jobOwner = getJobOwnerDisplayFromJob(input.job);
@@ -597,7 +637,7 @@ export function buildShortlistStatusReportModel(input: {
         .replace(/,\s*$/, '')
         .trim();
     const { reportRows, statusSummary, coordinatorBreakdown, assignedCoordinators, unassignedCoordinators } =
-        aggregateReportData(input.candidates);
+        aggregateReportData(input.candidates, input.extras ?? {});
     const selectedCount =
         input.selectionMode === 'selected' && typeof input.selectedCount === 'number'
             ? input.selectedCount

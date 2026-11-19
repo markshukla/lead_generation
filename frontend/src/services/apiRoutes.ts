@@ -87,6 +87,8 @@ export const API_ROUTES = {
         qna: '/interviews/qna/',
         qnaDetail: (id: string | number) => `/interviews/qna/${id}/`,
         stageChoices: '/interviews/stage-choices/',
+        /** GET all rounds / PUT one round of a job's default screening questions. */
+        defaultQuestions: (jobId: string | number) => `/interviews/jobs/${jobId}/default-questions/`,
     },
     benchpool: {
         list: '/benchpool/candidates/',

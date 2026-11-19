@@ -1,6 +1,8 @@
 import {
+    SHORTLIST_REPORT_DEFAULT_SUMMARY_OPTION_IDS,
     SHORTLIST_REPORT_DEFAULT_VISIBLE_COLUMN_IDS,
     type ShortlistReportColumnId,
+    type ShortlistReportSummaryOptionId,
     type ShortlistStatusReportModel,
 } from '@/modules/jobs/utils/shortlistReport';
 import type { ShortlistPrintPageSlice } from '@/modules/jobs/utils/shortlistReportPrintLayout';
@@ -15,6 +17,7 @@ type Props = {
     titleId?: string;
     pages?: ShortlistPrintPageSlice[];
     visibleColumnIds?: ShortlistReportColumnId[];
+    summaryOptionIds?: ShortlistReportSummaryOptionId[];
 };
 
 export function ShortlistReportPrintDocument({
@@ -22,6 +25,7 @@ export function ShortlistReportPrintDocument({
     titleId,
     pages,
     visibleColumnIds = SHORTLIST_REPORT_DEFAULT_VISIBLE_COLUMN_IDS,
+    summaryOptionIds = SHORTLIST_REPORT_DEFAULT_SUMMARY_OPTION_IDS,
 }: Props) {
     const hasCandidates = model.candidates.length > 0;
 
@@ -60,7 +64,10 @@ export function ShortlistReportPrintDocument({
                 className="shortlist-report-sheet shortlist-report-print-page shortlist-report-summary-print-page"
                 aria-label="Candidate short summary"
             >
-                <ShortlistReportCandidateSummarySection candidates={model.candidates} />
+                <ShortlistReportCandidateSummarySection
+                    candidates={model.candidates}
+                    summaryOptionIds={summaryOptionIds}
+                />
                 <ShortlistReportFooter model={model} />
             </article>
         </div>

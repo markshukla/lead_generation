@@ -4,6 +4,8 @@ Interview Serializers
 Serializers for interview QnA sessions.
 """
 
+import math
+
 from rest_framework import serializers
 
 from apps.candidates.models import Candidate
@@ -11,6 +13,13 @@ from apps.interviews.choices import InterviewRound, InterviewStage, InterviewSta
 from apps.interviews.models import InterviewQnA
 from apps.jobs.models import JobDescription
 from apps.leads.models import Lead
+
+
+def _is_half_point(value) -> bool:
+    """True for ints and floats that are whole or half numbers (3, 3.5); never bools."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return math.isfinite(value) and float(value * 2).is_integer()
 
 
 class InterviewQnASerializer(serializers.ModelSerializer):
@@ -23,10 +32,12 @@ class InterviewQnASerializer(serializers.ModelSerializer):
         required=False,
         allow_null=True,
     )
-    interview_round = serializers.ChoiceField(
-        choices=InterviewRound.choices,
+    # Free text: the UI offers InterviewRound values as defaults plus custom rounds.
+    interview_round = serializers.CharField(
+        max_length=50,
         required=False,
         default=InterviewRound.HR,
+        trim_whitespace=True,
     )
     interview_status = serializers.ChoiceField(
         choices=InterviewStatus.choices,
@@ -86,8 +97,10 @@ class InterviewQnASerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(f"Item {index + 1} requires question.")
             if answer is not None and not isinstance(answer, str):
                 raise serializers.ValidationError(f"Item {index + 1} answer must be text.")
-            if rating is not None and not isinstance(rating, int):
-                raise serializers.ValidationError(f"Item {index + 1} rating must be an integer.")
+            if rating is not None and not _is_half_point(rating):
+                raise serializers.ValidationError(
+                    f"Item {index + 1} rating must be a whole or half number (e.g. 3 or 3.5)."
+                )
             stage = item.get("stage", "")
             if stage and stage not in InterviewStage.values:
                 raise serializers.ValidationError(f"Item {index + 1} stage is not a valid choice.")

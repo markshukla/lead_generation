@@ -10,6 +10,7 @@ A modern AI-powered Recruitment CRM built with **Next.js 14**, TypeScript, and T
 
 ### Languages & Runtime
 
+
 | Language | Version | Purpose |
 |---|---|---|
 | **TypeScript** | 5.x | Main frontend language |
