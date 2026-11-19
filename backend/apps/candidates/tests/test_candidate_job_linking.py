@@ -504,7 +504,7 @@ class RemoveFromShortlistApiTests(APITestCase):
         for code, name in (
             (PermissionCodename.CANDIDATE_VIEW, "View Candidates"),
             ("job.read", "View Jobs"),
-            (PermissionCodename.JOB_UPDATE, "Update Jobs"),
+            ("job.update", "Update Jobs"),
         ):
             permission = Permission.objects.create(code=code, name=name)
             self.role.permissions.add(permission)
@@ -822,9 +822,9 @@ class JobUpdatedAtShortlistActivityTests(APITestCase):
         self.role = Role.objects.create(name="Recruiter", company=self.company, is_editable=False)
         for code, name in (
             (PermissionCodename.CANDIDATE_VIEW, "View Candidates"),
-            (PermissionCodename.CANDIDATE_UPDATE, "Update Candidates"),
+            ("candidate.update", "Update Candidates"),
             ("job.read", "View Jobs"),
-            (PermissionCodename.JOB_UPDATE, "Update Jobs"),
+            ("job.update", "Update Jobs"),
         ):
             permission = Permission.objects.create(code=code, name=name)
             self.role.permissions.add(permission)

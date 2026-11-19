@@ -280,6 +280,10 @@ class InterviewsApiTests(APITestCase):
             candidate_answer=[{"question": "System design", "answer": "Solid", "rating": 8.5}],
             interview_round="L1",
         )
+        # Explicit dates: back-to-back saves can share a timestamp on coarse system clocks.
+        InterviewQnA.objects.filter(pk=recruiter.pk).update(updated_at=timezone.now() - timedelta(days=2))
+        InterviewQnA.objects.filter(pk=l1.pk).update(updated_at=timezone.now() - timedelta(days=1))
+        l1.refresh_from_db()
 
         response = self.client.get(f"/interviews/jobs/{self.job.pk}/screening-overview/")
 
