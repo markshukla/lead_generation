@@ -39,6 +39,12 @@ class InterviewQnASerializer(serializers.ModelSerializer):
         default=InterviewRound.HR,
         trim_whitespace=True,
     )
+    interviewer_name = serializers.CharField(
+        max_length=150,
+        required=False,
+        allow_blank=True,
+        trim_whitespace=True,
+    )
     interview_status = serializers.ChoiceField(
         choices=InterviewStatus.choices,
         required=False,
@@ -65,6 +71,7 @@ class InterviewQnASerializer(serializers.ModelSerializer):
             "candidate_answer",
             "interview_round",
             "interview_status",
+            "interviewer_name",
             "created_at",
             "updated_at",
         ]

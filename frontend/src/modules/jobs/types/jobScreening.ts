@@ -18,6 +18,8 @@ export type InterviewDetailPayload = {
     candidate_answer: JobScreeningQuestion[];
     /** Canonical `Candidate.status` after save (API may omit). */
     candidate_status?: string;
+    /** Who ran this round (a team member's name or free text). */
+    interviewer_name?: string;
     /** When this round was last saved (ISO timestamp). */
     updated_at?: string | null;
 };

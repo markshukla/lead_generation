@@ -116,6 +116,7 @@ def _interview_detail(qna: InterviewQnA) -> dict:
         "id": qna.pk,
         "interview_round": qna.interview_round,
         "interview_status": qna.interview_status,
+        "interviewer_name": qna.interviewer_name,
         "candidate_answer": qna.candidate_answer or [],
         "created_at": qna.created_at.isoformat() if qna.created_at else None,
         "updated_at": qna.updated_at.isoformat() if qna.updated_at else None,

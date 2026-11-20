@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { JobScreeningOverviewModal } from '@/modules/jobs/components/JobScreeningOverviewModal';
 import type { ScreeningOverviewRow } from '@/modules/jobs/types/jobScreening';
@@ -8,6 +8,11 @@ const fetchJobScreeningOverview = vi.hoisted(() => vi.fn());
 const saveInterviewQna = vi.hoisted(() => vi.fn());
 const fetchJobScreeningDefaults = vi.hoisted(() => vi.fn());
 const saveJobScreeningDefaults = vi.hoisted(() => vi.fn());
+const getMembers = vi.hoisted(() => vi.fn());
+
+vi.mock('@/modules/companies/services/companiesService', () => ({
+    companiesService: { getMembers },
+}));
 
 vi.mock('@/modules/jobs/services/screeningService', () => ({
     fetchJobScreeningOverview,
@@ -18,6 +23,7 @@ vi.mock('@/modules/jobs/services/screeningService', () => ({
 
 beforeEach(() => {
     fetchJobScreeningDefaults.mockResolvedValue({});
+    getMembers.mockResolvedValue([]);
 });
 
 function questionValues(): string[] {
@@ -192,7 +198,7 @@ describe('JobScreeningOverviewModal', () => {
 
         await selectCandidate('2');
         expect(screen.getByRole('region', { name: 'Screening summary' })).toHaveTextContent(
-            'No screening saved for the Recruiter round yet.',
+            'No screening saved yet.',
         );
     });
 
@@ -260,6 +266,7 @@ describe('JobScreeningOverviewModal', () => {
             job: 42,
             interview_round: 'L1',
             interview_status: 'completed',
+            interviewer_name: '',
             candidate_answer: [
                 expect.objectContaining({
                     id: 11,
@@ -289,6 +296,7 @@ describe('JobScreeningOverviewModal', () => {
             candidate_answer: [
                 { id: 'r1', question: 'Telugu fluency', answer: 'Good', rating: 7, remarks: '', stage: '' },
             ],
+            updated_at: '2026-11-18T10:00:00Z',
         };
         const l1Round = {
             id: 22,
@@ -297,6 +305,7 @@ describe('JobScreeningOverviewModal', () => {
             candidate_answer: [
                 { id: 'l1', question: 'System design', answer: 'Solid', rating: 8.5, remarks: '', stage: '' },
             ],
+            updated_at: '2026-11-19T10:00:00Z',
         };
         // Newest round first, as the API returns them.
         const multiRoundCandidate = row({
@@ -314,30 +323,43 @@ describe('JobScreeningOverviewModal', () => {
             await selectCandidate('5');
 
             const summary = () => screen.getByRole('region', { name: 'Screening summary' });
+            const roundBlocks = () => within(summary()).getAllByRole('article');
             expect(screen.getByLabelText('Round')).toHaveValue('L1');
             expect(screen.getByLabelText('Question 1')).toHaveValue('System design');
             expect(screen.getByLabelText('Total Score')).toHaveValue(8.5);
-            expect(summary()).toHaveTextContent('Round: L1');
-            expect(summary()).toHaveTextContent('Total Score: 8.5');
-            expect(summary()).toHaveTextContent('System design : Solid');
-            expect(summary()).toHaveTextContent('Other saved rounds:Recruiter · Score 7');
+
+            // Every saved round, oldest first, each with its score, date and answers.
+            expect(summary()).toHaveTextContent('Rounds: 2');
+            expect(roundBlocks().map((block) => block.getAttribute('aria-label'))).toEqual([
+                'Recruiter round',
+                'L1 round',
+            ]);
+            expect(roundBlocks()[0]).toHaveTextContent(
+                'Round: RecruiterTotal Score: 718 Nov 2026Telugu fluency : Good',
+            );
+            expect(roundBlocks()[1]).toHaveTextContent('Round: L1Total Score: 8.519 Nov 2026System design : Solid');
+            expect(within(summary()).getByRole('button', { name: 'Show L1 round' })).toHaveAttribute(
+                'aria-current',
+                'true',
+            );
 
             fireEvent.change(screen.getByLabelText('Round'), { target: { value: 'Recruiter' } });
             expect(screen.getByLabelText('Question 1')).toHaveValue('Telugu fluency');
             expect(screen.getByLabelText('Answer 1')).toHaveValue('Good');
             expect(screen.getByLabelText('Total Score')).toHaveValue(7);
-            expect(summary()).toHaveTextContent('Round: Recruiter');
-            expect(summary()).toHaveTextContent('Total Score: 7');
-            expect(summary()).toHaveTextContent('Telugu fluency : Good');
-            expect(summary()).toHaveTextContent('L1 · Score 8.5');
+            expect(within(summary()).getByRole('button', { name: 'Show Recruiter round' })).toHaveAttribute(
+                'aria-current',
+                'true',
+            );
 
-            // A round with nothing saved shows its default questions and an empty summary.
+            // A round with nothing saved shows its default questions; the summary still lists the others.
             fireEvent.change(screen.getByLabelText('Round'), { target: { value: 'HR' } });
             expect(screen.getByLabelText('Question 1')).toHaveValue('Why this company?');
             expect(screen.getByLabelText('Total Score')).toHaveValue(null);
-            expect(summary()).toHaveTextContent('No screening saved for the HR round yet.');
+            expect(summary()).toHaveTextContent('Nothing saved for the HR round yet.');
+            expect(roundBlocks()).toHaveLength(2);
 
-            // The chips in the summary switch round too.
+            // Clicking a round in the summary switches the form to it.
             fireEvent.click(screen.getByRole('button', { name: 'Show L1 round' }));
             expect(screen.getByLabelText('Round')).toHaveValue('L1');
             expect(screen.getByLabelText('Question 1')).toHaveValue('System design');
@@ -375,9 +397,11 @@ describe('JobScreeningOverviewModal', () => {
                 interview_status: 'scheduled',
             });
             await waitFor(() =>
-                expect(screen.getByRole('region', { name: 'Screening summary' })).toHaveTextContent(
-                    'Other saved rounds:Recruiter · Score 7L1 · Score 8.5',
-                ),
+                expect(screen.getByRole('region', { name: 'Screening summary' })).toHaveTextContent('Rounds: 3'),
+            );
+            const blocks = within(screen.getByRole('region', { name: 'Screening summary' })).getAllByRole('article');
+            expect(blocks.map((block) => block.getAttribute('aria-label'))).toEqual(
+                expect.arrayContaining(['Recruiter round', 'L1 round', 'HR round']),
             );
         });
 
@@ -607,6 +631,230 @@ describe('JobScreeningOverviewModal', () => {
 
         expect(await screen.findByLabelText('Question 1')).toHaveValue('');
         expect(screen.getByText("Couldn't load saved default questions")).toBeInTheDocument();
+    });
+
+    it('shows Total Score in red in the summary', async () => {
+        fetchJobScreeningOverview.mockResolvedValue([screenedCandidate]);
+        renderModal();
+        await selectCandidate('1');
+
+        const score = within(screen.getByRole('region', { name: 'Screening summary' })).getByText('Total Score: 7');
+        expect(score).toHaveClass('text-red-600');
+    });
+
+    describe('Load questions', () => {
+        it('previews trimmed questions and adds the new ones to the table', async () => {
+            fetchJobScreeningOverview.mockResolvedValue([screenedCandidate]);
+            renderModal();
+            await selectCandidate('1');
+
+            fireEvent.click(screen.getByRole('button', { name: 'Load questions' }));
+            const dialog = screen.getByRole('dialog', { name: 'Load questions' });
+            const preview = within(dialog).getByRole('region', { name: 'Questions preview' });
+            expect(preview).toHaveTextContent('The trimmed questions will appear here.');
+
+            fireEvent.change(within(dialog).getByLabelText('Paste questions'), {
+                target: {
+                    value: '1. Telugu fluency : good\n\n- Notice period : 30 days\nWalk me through your React rendering model.',
+                },
+            });
+            // "Keep only the question" is ticked by default, so answers after ":" are dropped.
+            const keepQuestionOnly = within(dialog).getByRole('checkbox');
+            expect(keepQuestionOnly).toBeChecked();
+            expect(within(preview).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+                'Telugu fluency',
+                'Notice period',
+                'Walk me through your React rendering model.',
+            ]);
+
+            // Unticking keeps the full lines.
+            fireEvent.click(keepQuestionOnly);
+            expect(within(preview).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+                'Telugu fluency : good',
+                'Notice period : 30 days',
+                'Walk me through your React rendering model.',
+            ]);
+            fireEvent.click(keepQuestionOnly);
+
+            fireEvent.click(within(dialog).getByRole('button', { name: 'Add 3 questions' }));
+
+            expect(screen.queryByRole('dialog', { name: 'Load questions' })).toBeNull();
+            // The saved question keeps its answer; only new questions are appended.
+            expect(questionValues()).toEqual([
+                'Walk me through your React rendering model.',
+                'Telugu fluency',
+                'Notice period',
+            ]);
+            expect(screen.getByLabelText('Answer 1')).toHaveValue('Covered reconciliation clearly.');
+            expect(screen.getByLabelText('Answer 2')).toHaveValue('');
+            expect(screen.getByText('Added 2 questions (1 already in the table).')).toBeInTheDocument();
+        });
+
+        it('fills the paste box from an uploaded file', async () => {
+            fetchJobScreeningOverview.mockResolvedValue([unscreenedCandidate]);
+            renderModal();
+            await selectCandidate('2');
+
+            fireEvent.click(screen.getByRole('button', { name: 'Load questions' }));
+            const dialog = screen.getByRole('dialog', { name: 'Load questions' });
+            const file = new File(['Expected salary\nHindi fluency'], 'questions.txt', { type: 'text/plain' });
+            fireEvent.change(within(dialog).getByLabelText('Question file'), { target: { files: [file] } });
+
+            await waitFor(() =>
+                expect(within(dialog).getByLabelText('Paste questions')).toHaveValue('Expected salary\nHindi fluency'),
+            );
+            expect(within(dialog).getByText('questions.txt')).toBeInTheDocument();
+            fireEvent.click(within(dialog).getByRole('button', { name: 'Add 2 questions' }));
+
+            // The blank starter row is replaced by the loaded questions.
+            expect(questionValues()).toEqual(['Expected salary', 'Hindi fluency']);
+        });
+
+        it('appends a second file to the pasted text and clears it all with Clear content', async () => {
+            fetchJobScreeningOverview.mockResolvedValue([unscreenedCandidate]);
+            renderModal();
+            await selectCandidate('2');
+
+            fireEvent.click(screen.getByRole('button', { name: 'Load questions' }));
+            const dialog = screen.getByRole('dialog', { name: 'Load questions' });
+            const pasteBox = within(dialog).getByLabelText('Paste questions');
+            const clear = within(dialog).getByRole('button', { name: 'Clear content' });
+            expect(clear).toBeDisabled();
+
+            fireEvent.change(pasteBox, { target: { value: 'Telugu fluency' } });
+            const file = new File(['Notice period'], 'more.txt', { type: 'text/plain' });
+            fireEvent.change(within(dialog).getByLabelText('Question file'), { target: { files: [file] } });
+            await waitFor(() => expect(pasteBox).toHaveValue('Telugu fluency\nNotice period'));
+            expect(within(dialog).getAllByRole('listitem')).toHaveLength(2);
+
+            fireEvent.click(clear);
+            expect(pasteBox).toHaveValue('');
+            expect(within(dialog).queryAllByRole('listitem')).toHaveLength(0);
+            expect(within(dialog).queryByText('more.txt')).toBeNull();
+            expect(clear).toBeDisabled();
+        });
+
+        it('adds each load to the end of the existing list', async () => {
+            fetchJobScreeningOverview.mockResolvedValue([unscreenedCandidate]);
+            renderModal();
+            await selectCandidate('2');
+
+            const load = (text: string, count: number) => {
+                fireEvent.click(screen.getByRole('button', { name: 'Load questions' }));
+                const dialog = screen.getByRole('dialog', { name: 'Load questions' });
+                fireEvent.change(within(dialog).getByLabelText('Paste questions'), { target: { value: text } });
+                fireEvent.click(within(dialog).getByRole('button', { name: `Add ${count} question${count === 1 ? '' : 's'}` }));
+            };
+
+            load('Telugu fluency\nHindi fluency', 2);
+            fireEvent.change(screen.getByLabelText('Answer 1'), { target: { value: 'Good' } });
+            load('Expected salary', 1);
+
+            expect(questionValues()).toEqual(['Telugu fluency', 'Hindi fluency', 'Expected salary']);
+            expect(screen.getByLabelText('Answer 1')).toHaveValue('Good');
+        });
+
+        it('closes on Escape without closing the screening window', async () => {
+            fetchJobScreeningOverview.mockResolvedValue([unscreenedCandidate]);
+            const { onClose } = renderModal();
+            await selectCandidate('2');
+
+            fireEvent.click(screen.getByRole('button', { name: 'Load questions' }));
+            fireEvent.keyDown(screen.getByLabelText('Paste questions'), { key: 'Escape' });
+
+            expect(screen.queryByRole('dialog', { name: 'Load questions' })).toBeNull();
+            expect(onClose).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('Name', () => {
+        const members = [
+            { user: { id: 1, first_name: 'Priya', last_name: 'Nair', email: 'priya@example.com' }, role_name: 'Recruiter' },
+            { user: { id: 2, first_name: 'Arun', last_name: 'Kumar', email: 'arun@example.com' }, role_name: 'Admin' },
+            // External client members are not offered.
+            { user: { id: 3, first_name: 'Client', last_name: 'User', email: 'c@example.com' }, role_name: 'External Client' },
+        ];
+        const nameSelect = () => screen.getByLabelText('Name') as HTMLSelectElement;
+        const optionLabels = () => [...nameSelect().options].map((option) => option.textContent);
+
+        it('offers team members and saves the chosen name with the round', async () => {
+            getMembers.mockResolvedValue(members);
+            fetchJobScreeningOverview.mockResolvedValue([unscreenedCandidate]);
+            saveInterviewQna.mockImplementation(async (payload) => ({
+                id: 40,
+                interview_round: payload.interview_round,
+                interview_status: payload.interview_status,
+                interviewer_name: payload.interviewer_name,
+                candidate_answer: payload.candidate_answer,
+            }));
+            renderModal();
+            await selectCandidate('2');
+
+            await waitFor(() =>
+                expect(optionLabels()).toEqual(['— Select name —', 'Arun Kumar', 'Priya Nair', '+ Enter name…']),
+            );
+            expect(nameSelect()).toHaveValue('');
+
+            fireEvent.change(nameSelect(), { target: { value: 'Priya Nair' } });
+            fireEvent.change(screen.getByLabelText('Question 1'), { target: { value: 'Notice period?' } });
+            fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+            await waitFor(() => expect(screen.getByText('Screening saved.')).toBeInTheDocument());
+            expect(saveInterviewQna.mock.calls[0][0]).toMatchObject({ interviewer_name: 'Priya Nair' });
+            expect(nameSelect()).toHaveValue('Priya Nair');
+            expect(screen.getByRole('region', { name: 'Screening summary' })).toHaveTextContent('Name: Priya Nair');
+        });
+
+        it('accepts a typed name that is not a team member', async () => {
+            fetchJobScreeningOverview.mockResolvedValue([unscreenedCandidate]);
+            saveInterviewQna.mockImplementation(async (payload) => ({
+                id: 41,
+                interview_round: payload.interview_round,
+                interview_status: payload.interview_status,
+                interviewer_name: payload.interviewer_name,
+                candidate_answer: payload.candidate_answer,
+            }));
+            renderModal();
+            await selectCandidate('2');
+
+            fireEvent.change(nameSelect(), { target: { value: '__custom_interviewer__' } });
+            fireEvent.change(screen.getByLabelText('Custom name'), { target: { value: '  Hiring Manager ' } });
+            fireEvent.change(screen.getByLabelText('Question 1'), { target: { value: 'Intro' } });
+            fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+            await waitFor(() => expect(saveInterviewQna).toHaveBeenCalled());
+            expect(saveInterviewQna.mock.calls[0][0]).toMatchObject({ interviewer_name: 'Hiring Manager' });
+            // After saving, the typed name becomes a normal option and the text box closes.
+            await waitFor(() => expect(nameSelect()).toHaveValue('Hiring Manager'));
+            expect(screen.queryByLabelText('Custom name')).toBeNull();
+        });
+
+        it('loads the saved name of each round', async () => {
+            const recruiter = {
+                id: 51,
+                interview_round: 'Recruiter',
+                interview_status: 'completed',
+                interviewer_name: 'Priya Nair',
+                candidate_answer: [{ id: 'a', question: 'Q1', answer: 'A1', rating: 6, remarks: '', stage: '' }],
+            };
+            const l1 = {
+                id: 52,
+                interview_round: 'L1',
+                interview_status: 'scheduled',
+                interviewer_name: 'Tech Panel',
+                candidate_answer: [{ id: 'b', question: 'Q2', answer: 'A2', rating: 8, remarks: '', stage: '' }],
+            };
+            fetchJobScreeningOverview.mockResolvedValue([
+                row({ candidate_id: 9, interview_detail: l1, questions: l1.candidate_answer, interviews: [l1, recruiter] }),
+            ]);
+            renderModal();
+            await selectCandidate('9');
+
+            expect(nameSelect()).toHaveValue('Tech Panel');
+            fireEvent.change(screen.getByLabelText('Round'), { target: { value: 'Recruiter' } });
+            expect(nameSelect()).toHaveValue('Priya Nair');
+            expect(screen.getByRole('region', { name: 'Screening summary' })).toHaveTextContent('Name: Tech Panel');
+        });
     });
 
     it('removes a question from the list', async () => {

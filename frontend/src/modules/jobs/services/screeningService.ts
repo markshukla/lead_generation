@@ -117,6 +117,7 @@ function normalizeInterviewDetail(raw: unknown): InterviewDetailPayload | null {
         interview_round: typeof d.interview_round === 'string' ? d.interview_round : String(d.interview_round ?? ''),
         interview_status: typeof d.interview_status === 'string' ? d.interview_status : String(d.interview_status ?? ''),
         candidate_answer: normalizeQuestions(d.candidate_answer),
+        interviewer_name: typeof d.interviewer_name === 'string' ? d.interviewer_name : '',
         updated_at: typeof d.updated_at === 'string' ? d.updated_at : null,
     };
 }
@@ -220,6 +221,8 @@ export type SaveInterviewQnaPayload = {
     job: number;
     interview_round: string;
     interview_status: string;
+    /** Optional; omitted keeps the saved value. */
+    interviewer_name?: string;
     candidate_answer: JobScreeningQuestion[];
 };
 
@@ -249,6 +252,7 @@ export async function saveInterviewQna(payload: SaveInterviewQnaPayload): Promis
         job: payload.job,
         interview_round: payload.interview_round,
         interview_status: payload.interview_status,
+        ...(payload.interviewer_name !== undefined ? { interviewer_name: payload.interviewer_name } : {}),
         candidate_answer: payload.candidate_answer.map((q) => ({
             question: q.question,
             answer: q.answer,
@@ -266,6 +270,7 @@ export async function saveInterviewQna(payload: SaveInterviewQnaPayload): Promis
         interview_status: string;
         candidate_answer: unknown;
         candidate_status?: string;
+        interviewer_name?: string;
         updated_at?: string | null;
     }>(response.data);
     return {
@@ -273,6 +278,7 @@ export async function saveInterviewQna(payload: SaveInterviewQnaPayload): Promis
         interview_round: data.interview_round,
         interview_status: data.interview_status,
         candidate_answer: normalizeQuestions(data.candidate_answer),
+        interviewer_name: typeof data.interviewer_name === 'string' ? data.interviewer_name : '',
         updated_at: typeof data.updated_at === 'string' ? data.updated_at : null,
         ...(typeof data.candidate_status === 'string' ? { candidate_status: data.candidate_status } : {}),
     };

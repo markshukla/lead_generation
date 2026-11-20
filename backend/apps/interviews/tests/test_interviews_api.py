@@ -256,6 +256,10 @@ class InterviewsApiTests(APITestCase):
         self.assertEqual(rows[0]["notice_period"], "30 days")
         self.assertEqual(rows[0]["current_designation"], "Software Engineer")
         self.assertEqual(rows[0]["current_location"], "Bengaluru")
+        self.assertEqual(rows[0]["candidate_answer"][0]["question"], "Explain your recent Python project.")
+        self.assertEqual(rows[0]["interview_detail"]["id"], qna.pk)
+        self.assertEqual(rows[0]["questions"][0]["question"], "Explain your recent Python project.")
+        self.assertEqual(rows[0]["questions"][1]["rating"], 5)
         self.assertEqual([item["id"] for item in rows[0]["interviews"]], [qna.pk])
 
     def test_screening_overview_returns_every_saved_round(self):
@@ -297,10 +301,6 @@ class InterviewsApiTests(APITestCase):
         self.assertEqual(rounds["L1"]["updated_at"], l1.updated_at.isoformat())
         # The single-round fields still describe the newest round.
         self.assertEqual(row["interview_detail"]["id"], l1.pk)
-        self.assertEqual(rows[0]["candidate_answer"][0]["question"], "Explain your recent Python project.")
-        self.assertEqual(rows[0]["interview_detail"]["id"], qna.pk)
-        self.assertEqual(rows[0]["questions"][0]["question"], "Explain your recent Python project.")
-        self.assertEqual(rows[0]["questions"][1]["rating"], 5)
 
     def test_stage_choices_come_from_candidate_job_stage_choices(self):
         response = self.client.get("/interviews/stage-choices/")
@@ -532,3 +532,36 @@ class InterviewsApiTests(APITestCase):
         for payload in ({"questions": ["Q"]}, {"interview_round": "x" * 51, "questions": ["Q"]}):
             response = self.client.put(url, payload, format="json")
             self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, payload)
+
+    def test_interviewer_name_is_saved_and_returned_in_overview(self):
+        CandidateJobCorelation.objects.create(
+            candidate=self.candidate,
+            job_description=self.job,
+            lead=self.lead,
+            stage=CandidateJobStage.MATCHED,
+            source=CandidateJobLinkSource.MANUAL,
+        )
+        create = self.client.post(
+            "/interviews/qna/",
+            {
+                "candidate": self.candidate.pk,
+                "job": self.job.pk,
+                "interview_round": "Recruiter",
+                "interviewer_name": "  Priya Nair ",
+                "candidate_answer": [{"question": "Notice period?", "answer": "Immediate"}],
+            },
+            format="json",
+        )
+        self.assertEqual(create.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(create.data["data"]["interviewer_name"], "Priya Nair")
+
+        overview = self.client.get(f"/interviews/jobs/{self.job.pk}/screening-overview/")
+        row = overview.data["data"]["rows"][0]
+        self.assertEqual(row["interviews"][0]["interviewer_name"], "Priya Nair")
+
+        too_long = self.client.patch(
+            f"/interviews/qna/{create.data['data']['id']}/",
+            {"interviewer_name": "x" * 151},
+            format="json",
+        )
+        self.assertEqual(too_long.status_code, status.HTTP_400_BAD_REQUEST)
