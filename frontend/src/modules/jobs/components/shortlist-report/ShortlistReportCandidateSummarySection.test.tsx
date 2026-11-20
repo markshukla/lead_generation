@@ -29,17 +29,19 @@ const baseRow: ShortlistReportCandidateRow = {
 describe('ShortlistReportCandidateSummarySection summary options', () => {
     it('hides notes and screening when no summary option is selected', () => {
         const html = renderToStaticMarkup(<ShortlistReportCandidateSummarySection candidates={[baseRow]} />);
-        expect(html).not.toContain('Notes:');
-        expect(html).not.toContain('Screening:');
+        expect(html).not.toContain('shortlist-report-summary-extra-label');
+        expect(html).not.toContain('No notes recorded.');
     });
 
     it('shows notes and screening when selected', () => {
         const html = renderToStaticMarkup(
             <ShortlistReportCandidateSummarySection candidates={[baseRow]} summaryOptionIds={['notes', 'screening']} />,
         );
-        expect(html).toContain('Notes:');
+        // Each extra is its own highlighted subsection with a light-red label.
+        expect(html.match(/shortlist-report-summary-extra-box/g)).toHaveLength(2);
+        expect(html).toMatch(/shortlist-report-summary-extra-label">\s*Notes\s*</);
         expect(html).toContain('Called, follow up Monday');
-        expect(html).toContain('Screening:');
+        expect(html).toMatch(/shortlist-report-summary-extra-label">\s*Screening\s*</);
         expect(html).toContain('L1');
         expect(html).toContain('4 / 5 (80%)');
         expect(html).toContain('Communication');

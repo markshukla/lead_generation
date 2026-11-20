@@ -20,8 +20,10 @@ export function ShortlistReportCandidateSummaryExtras({ row, summaryOptionIds }:
     return (
         <ul className="shortlist-report-summary-outline shortlist-report-summary-extras">
             {showNotes ? (
-                <li className="shortlist-report-summary-outline-item shortlist-report-summary-outline-section">
-                    <span className="shortlist-report-summary-section-label">Notes:</span>
+                <li className="shortlist-report-summary-outline-item shortlist-report-summary-outline-section shortlist-report-summary-extra-box">
+                    <span className="shortlist-report-summary-section-label shortlist-report-summary-extra-label">
+                        Notes
+                    </span>
                     {notes.length > 0 ? (
                         <ul className="shortlist-report-summary-nested shortlist-report-summary-notes-list">
                             {notes.map((note, index) => (
@@ -40,8 +42,10 @@ export function ShortlistReportCandidateSummaryExtras({ row, summaryOptionIds }:
             ) : null}
 
             {showScreening ? (
-                <li className="shortlist-report-summary-outline-item shortlist-report-summary-outline-section">
-                    <span className="shortlist-report-summary-section-label">Screening:</span>
+                <li className="shortlist-report-summary-outline-item shortlist-report-summary-outline-section shortlist-report-summary-extra-box">
+                    <span className="shortlist-report-summary-section-label shortlist-report-summary-extra-label">
+                        Screening
+                    </span>
                     {screening ? (
                         <>
                             {screening.round || screening.totalScore ? (

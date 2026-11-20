@@ -592,6 +592,37 @@ export const SHORTLIST_REPORT_STYLES = `
     margin-top: 0.5rem;
 }
 
+/* Notes / Screening: each in its own small highlighted subsection with a light-red label. */
+.shortlist-report-summary-outline.shortlist-report-summary-extras {
+    display: grid;
+    gap: 0.45rem;
+    padding: 0;
+    list-style: none;
+}
+
+.shortlist-report-summary-outline-item.shortlist-report-summary-extra-box {
+    margin: 0;
+    padding: 0.45rem 0.65rem 0.5rem;
+    border: 1px solid #fecaca;
+    border-left: 3px solid #f87171;
+    border-radius: 6px;
+    background: #fff5f5;
+    break-inside: avoid;
+}
+
+.shortlist-report-summary-section-label.shortlist-report-summary-extra-label {
+    display: inline-block;
+    margin: 0 0 0.35rem;
+    padding: 0.05rem 0.5rem;
+    border-radius: 999px;
+    background: #fee2e2;
+    color: #dc2626;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
 .shortlist-report-summary-note {
     white-space: pre-wrap;
 }
