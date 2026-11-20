@@ -334,10 +334,13 @@ describe('JobScreeningOverviewModal', () => {
                 'Recruiter round',
                 'L1 round',
             ]);
+            // Date plus local time ("18 Nov 2026, 3:30 PM"); the exact time depends on the time zone.
             expect(roundBlocks()[0]).toHaveTextContent(
-                'Round: RecruiterTotal Score: 718 Nov 2026Telugu fluency : Good',
+                /^Round: RecruiterTotal Score: 718 Nov 2026, (1[0-2]|[1-9]):[0-5]\d (AM|PM)Telugu fluency : Good$/,
             );
-            expect(roundBlocks()[1]).toHaveTextContent('Round: L1Total Score: 8.519 Nov 2026System design : Solid');
+            expect(roundBlocks()[1]).toHaveTextContent(
+                /^Round: L1Total Score: 8\.519 Nov 2026, (1[0-2]|[1-9]):[0-5]\d (AM|PM)System design : Solid$/,
+            );
             expect(within(summary()).getByRole('button', { name: 'Show L1 round' })).toHaveAttribute(
                 'aria-current',
                 'true',

@@ -967,12 +967,15 @@ function CandidateScreeningForm({
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** "19 Nov 2026"; empty when the timestamp is missing or invalid. */
+/** "19 Nov 2026, 3:45 PM" in local time; empty when the timestamp is missing or invalid. */
 function formatSavedDate(value: string | null | undefined): string {
     if (!value) return '';
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return '';
-    return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
+    const hours = date.getHours();
+    const minutes = String(date.getMinutes()).padStart(2, '0');
+    const time = `${hours % 12 || 12}:${minutes} ${hours < 12 ? 'AM' : 'PM'}`;
+    return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}, ${time}`;
 }
 
 /** Oldest first, so the rounds read in the order they happened; undated rounds go last. */
