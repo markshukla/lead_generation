@@ -64,17 +64,12 @@ function normalizeApiRow(raw: Record<string, unknown>): ScreeningOverviewRow | n
     const cid = raw.candidate_id ?? raw.candidateId;
     const n = typeof cid === 'number' ? cid : Number(cid);
     if (!Number.isFinite(n)) return null;
-    const detailRaw = raw.interview_detail ?? raw.interviewDetail;
-    let interview_detail: InterviewDetailPayload | null = null;
-    if (detailRaw && typeof detailRaw === 'object') {
-        const d = detailRaw as Record<string, unknown>;
-        interview_detail = {
-            id: d.id != null ? Number(d.id) : null,
-            interview_round: typeof d.interview_round === 'string' ? d.interview_round : String(d.interview_round ?? ''),
-            interview_status: typeof d.interview_status === 'string' ? d.interview_status : String(d.interview_status ?? ''),
-            candidate_answer: normalizeQuestions(d.candidate_answer),
-        };
-    }
+    const interview_detail = normalizeInterviewDetail(raw.interview_detail ?? raw.interviewDetail);
+    const interviews = Array.isArray(raw.interviews)
+        ? raw.interviews
+              .map(normalizeInterviewDetail)
+              .filter((item): item is InterviewDetailPayload => item !== null)
+        : undefined;
     const qList = raw.candidate_answer ?? raw.questions ?? raw.screening_questions;
     const questions = normalizeQuestions(qList);
     const name =
@@ -110,6 +105,20 @@ function normalizeApiRow(raw: Record<string, unknown>): ScreeningOverviewRow | n
         current_location: stringOrNull(raw.current_location),
         interview_detail,
         questions,
+        ...(interviews ? { interviews } : {}),
+    };
+}
+
+function normalizeInterviewDetail(raw: unknown): InterviewDetailPayload | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const d = raw as Record<string, unknown>;
+    return {
+        id: d.id != null ? Number(d.id) : null,
+        interview_round: typeof d.interview_round === 'string' ? d.interview_round : String(d.interview_round ?? ''),
+        interview_status: typeof d.interview_status === 'string' ? d.interview_status : String(d.interview_status ?? ''),
+        candidate_answer: normalizeQuestions(d.candidate_answer),
+        interviewer_name: typeof d.interviewer_name === 'string' ? d.interviewer_name : '',
+        updated_at: typeof d.updated_at === 'string' ? d.updated_at : null,
     };
 }
 
@@ -149,24 +158,34 @@ async function fetchAllBestMatchCandidates(jobId: number, signal?: AbortSignal):
 }
 
 /**
+ * Screening rows from the screening-overview endpoint only (no candidate-pool fallback).
+ * Returns null when the response has no `rows` array; throws on request failure.
+ */
+export async function fetchSavedJobScreeningRows(
+    jobId: number,
+    signal?: AbortSignal,
+): Promise<ScreeningOverviewRow[] | null> {
+    const response = await apiClient.get(API_ROUTES.jobs.screeningOverview(jobId), { signal });
+    const data = unwrapApiResponse<{ rows?: unknown[] }>(response.data);
+    if (!Array.isArray(data.rows)) return null;
+    const out: ScreeningOverviewRow[] = [];
+    for (const r of data.rows) {
+        if (r && typeof r === 'object') {
+            const row = normalizeApiRow(r as Record<string, unknown>);
+            if (row) out.push(row);
+        }
+    }
+    return out;
+}
+
+/**
  * Load screening overview for a job.
  * Tries the future REST endpoint; until the backend exists, builds rows from best-match candidates only (empty Q&A).
  */
 export async function fetchJobScreeningOverview(jobId: number, signal?: AbortSignal): Promise<ScreeningOverviewRow[]> {
     try {
-        const response = await apiClient.get(API_ROUTES.jobs.screeningOverview(jobId), { signal });
-        const data = unwrapApiResponse<{ rows?: unknown[] }>(response.data);
-        const rows = data.rows;
-        if (Array.isArray(rows)) {
-            const out: ScreeningOverviewRow[] = [];
-            for (const r of rows) {
-                if (r && typeof r === 'object') {
-                    const row = normalizeApiRow(r as Record<string, unknown>);
-                    if (row) out.push(row);
-                }
-            }
-            return out;
-        }
+        const rows = await fetchSavedJobScreeningRows(jobId, signal);
+        if (rows) return rows;
     } catch {
         /* 404 / no route yet — use candidate pool */
     }
@@ -202,6 +221,8 @@ export type SaveInterviewQnaPayload = {
     job: number;
     interview_round: string;
     interview_status: string;
+    /** Optional; omitted keeps the saved value. */
+    interviewer_name?: string;
     candidate_answer: JobScreeningQuestion[];
 };
 
@@ -231,6 +252,7 @@ export async function saveInterviewQna(payload: SaveInterviewQnaPayload): Promis
         job: payload.job,
         interview_round: payload.interview_round,
         interview_status: payload.interview_status,
+        ...(payload.interviewer_name !== undefined ? { interviewer_name: payload.interviewer_name } : {}),
         candidate_answer: payload.candidate_answer.map((q) => ({
             question: q.question,
             answer: q.answer,
@@ -248,12 +270,56 @@ export async function saveInterviewQna(payload: SaveInterviewQnaPayload): Promis
         interview_status: string;
         candidate_answer: unknown;
         candidate_status?: string;
+        interviewer_name?: string;
+        updated_at?: string | null;
     }>(response.data);
     return {
         id: data.id,
         interview_round: data.interview_round,
         interview_status: data.interview_status,
         candidate_answer: normalizeQuestions(data.candidate_answer),
+        interviewer_name: typeof data.interviewer_name === 'string' ? data.interviewer_name : '',
+        updated_at: typeof data.updated_at === 'string' ? data.updated_at : null,
         ...(typeof data.candidate_status === 'string' ? { candidate_status: data.candidate_status } : {}),
     };
+}
+
+/** Default screening questions for one job, keyed by interview round. */
+export type ScreeningDefaultQuestions = Record<string, string[]>;
+
+function normalizeDefaultQuestions(raw: unknown): string[] {
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((q): q is string => typeof q === 'string' && q.trim() !== '').map((q) => q.trim());
+}
+
+export async function fetchJobScreeningDefaults(
+    jobId: number,
+    signal?: AbortSignal,
+): Promise<ScreeningDefaultQuestions> {
+    const response = await apiClient.get(API_ROUTES.interviews.defaultQuestions(jobId), { signal });
+    const data = unwrapApiResponse<{ results?: unknown }>(response.data);
+    const rows = Array.isArray(data?.results) ? data.results : [];
+    const defaults: ScreeningDefaultQuestions = {};
+    for (const row of rows) {
+        if (!row || typeof row !== 'object') continue;
+        const { interview_round: round, questions } = row as Record<string, unknown>;
+        if (typeof round === 'string' && round.trim()) {
+            defaults[round.trim()] = normalizeDefaultQuestions(questions);
+        }
+    }
+    return defaults;
+}
+
+/** Replaces the default questions for one job and round; returns the saved list. */
+export async function saveJobScreeningDefaults(
+    jobId: number,
+    interviewRound: string,
+    questions: string[],
+): Promise<string[]> {
+    const response = await apiClient.put(API_ROUTES.interviews.defaultQuestions(jobId), {
+        interview_round: interviewRound,
+        questions,
+    });
+    const data = unwrapApiResponse<{ questions?: unknown }>(response.data);
+    return normalizeDefaultQuestions(data?.questions);
 }

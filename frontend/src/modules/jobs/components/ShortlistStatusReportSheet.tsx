@@ -10,8 +10,10 @@ import { ShortlistReportEmptyState } from '@/modules/jobs/components/shortlist-r
 import { ShortlistReportFooter } from '@/modules/jobs/components/shortlist-report/ShortlistReportFooter';
 import { ShortlistReportCandidateSummarySection } from '@/modules/jobs/components/shortlist-report/ShortlistReportCandidateSummarySection';
 import {
+    SHORTLIST_REPORT_DEFAULT_SUMMARY_OPTION_IDS,
     SHORTLIST_REPORT_DEFAULT_VISIBLE_COLUMN_IDS,
     type ShortlistReportColumnId,
+    type ShortlistReportSummaryOptionId,
 } from '@/modules/jobs/utils/shortlistReport';
 import {
     SHORTLIST_REPORT_PAGE_CONFIG,
@@ -24,10 +26,17 @@ type Props = {
     titleId?: string;
     previewMode?: boolean;
     visibleColumnIds?: ShortlistReportColumnId[];
+    summaryOptionIds?: ShortlistReportSummaryOptionId[];
 };
 
 export const ShortlistStatusReportSheet = forwardRef<HTMLDivElement, Props>(function ShortlistStatusReportSheet(
-    { model, titleId, previewMode = false, visibleColumnIds = SHORTLIST_REPORT_DEFAULT_VISIBLE_COLUMN_IDS },
+    {
+        model,
+        titleId,
+        previewMode = false,
+        visibleColumnIds = SHORTLIST_REPORT_DEFAULT_VISIBLE_COLUMN_IDS,
+        summaryOptionIds = SHORTLIST_REPORT_DEFAULT_SUMMARY_OPTION_IDS,
+    },
     ref,
 ) {
     const previewStyles = useMemo(
@@ -83,7 +92,10 @@ export const ShortlistStatusReportSheet = forwardRef<HTMLDivElement, Props>(func
                         className={`${sheetClassName} shortlist-report-summary-sheet`}
                         aria-label="Candidate short summary"
                     >
-                        <ShortlistReportCandidateSummarySection candidates={model.candidates} />
+                        <ShortlistReportCandidateSummarySection
+                            candidates={model.candidates}
+                            summaryOptionIds={summaryOptionIds}
+                        />
                         <ShortlistReportFooter model={model} />
                     </article>
                 ) : null}

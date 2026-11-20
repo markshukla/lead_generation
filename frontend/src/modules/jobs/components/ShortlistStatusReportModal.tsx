@@ -8,9 +8,12 @@ import { Button } from '@/components/ui/Button';
 import { ShortlistStatusReportSheet } from '@/modules/jobs/components/ShortlistStatusReportSheet';
 import {
     SHORTLIST_REPORT_COLUMN_VISIBILITY_OPTIONS,
+    SHORTLIST_REPORT_DEFAULT_SUMMARY_OPTION_IDS,
     SHORTLIST_REPORT_DEFAULT_VISIBLE_COLUMN_IDS,
+    SHORTLIST_REPORT_SUMMARY_OPTIONS,
     SHORTLIST_REPORT_TITLE,
     type ShortlistReportColumnId,
+    type ShortlistReportSummaryOptionId,
     type ShortlistStatusReportModel,
 } from '@/modules/jobs/utils/shortlistReport';
 import {
@@ -53,11 +56,14 @@ export function ShortlistStatusReportModal({
     const [visibleColumnIds, setVisibleColumnIds] = useState<ShortlistReportColumnId[]>(
         SHORTLIST_REPORT_DEFAULT_VISIBLE_COLUMN_IDS,
     );
+    const [summaryOptionIds, setSummaryOptionIds] = useState<ShortlistReportSummaryOptionId[]>(
+        SHORTLIST_REPORT_DEFAULT_SUMMARY_OPTION_IDS,
+    );
 
     const getBodyHtml = useCallback(async () => {
         if (!model) return null;
-        return buildShortlistReportPrintHtml(model, visibleColumnIds);
-    }, [model, visibleColumnIds]);
+        return buildShortlistReportPrintHtml(model, visibleColumnIds, summaryOptionIds);
+    }, [model, visibleColumnIds, summaryOptionIds]);
 
     const handlePrintError = useCallback((error: Error) => {
         toast.error(error.message || 'Unable to open print preview.');
@@ -153,6 +159,20 @@ export function ShortlistStatusReportModal({
                             className={`h-10 w-auto gap-2 rounded-lg px-3 py-2 text-[13px] font-semibold ${SHORTLIST_REPORT_PRIMARY_ACTION_CLASS}`}
                         />
                     </div>
+                    <div className="w-auto min-w-[140px]">
+                        <ColumnFilterPopover
+                            title="Summary"
+                            options={SHORTLIST_REPORT_SUMMARY_OPTIONS}
+                            selectedValues={summaryOptionIds}
+                            onChange={(values) => setSummaryOptionIds(values as ShortlistReportSummaryOptionId[])}
+                            multiSelect
+                            align="left"
+                            panelId="shortlist-report-summary-options"
+                            clearLabel="Hide All"
+                            searchPlaceholder="Search summary options…"
+                            className={`h-10 w-auto gap-2 rounded-lg px-3 py-2 text-[13px] font-semibold ${SHORTLIST_REPORT_PRIMARY_ACTION_CLASS}`}
+                        />
+                    </div>
                     <button
                         ref={closeButtonRef}
                         type="button"
@@ -172,6 +192,7 @@ export function ShortlistStatusReportModal({
                             titleId={titleId}
                             previewMode
                             visibleColumnIds={visibleColumnIds}
+                            summaryOptionIds={summaryOptionIds}
                         />
                     </div>
                 </div>

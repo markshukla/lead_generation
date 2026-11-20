@@ -130,6 +130,11 @@ class NoteApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         note.refresh_from_db()
         self.assertEqual(note.note, "Updated job note")
+        payload = self._unwrap(response)
+        self.assertEqual(payload["id"], note.id)
+        self.assertEqual(payload["note"], "Updated job note")
+        self.assertIn("created_at", payload)
+        self.assertIn("updated_at", payload)
 
     def test_delete_job_note(self):
         note = Note.objects.create(

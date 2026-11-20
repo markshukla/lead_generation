@@ -28,15 +28,22 @@ def get_visible_job_or_404(*, user, job_id: int, company_id: Optional[str] = Non
     return job
 
 
-def get_visible_candidate_queryset(*, user):
-    """Reuse candidate visibility rules used by candidate list/best-match."""
+def get_visible_candidate_queryset(*, user, company_id: Optional[str] = None):
+    """
+    Reuse candidate visibility rules used by candidate list/best-match.
+
+    ``company_id`` is accepted for symmetry with the job selector; candidate visibility is per user.
+    """
+    del company_id
     return candidate_selectors.get_candidate_list_queryset(user=user)
 
 
-def get_best_match_candidates_for_job(*, user, job: JobDescription) -> QuerySet:
+def get_best_match_candidates_for_job(
+    *, user, job: JobDescription, company_id: Optional[str] = None
+) -> QuerySet:
     """Return visible candidates relevant to a job using the same matching rules as jobs/candidates."""
     return combined_best_match_queryset(
-        get_visible_candidate_queryset(user=user),
+        get_visible_candidate_queryset(user=user, company_id=company_id),
         job,
         query_params_after_ordering=None,
     ).order_by("full_name", "id")

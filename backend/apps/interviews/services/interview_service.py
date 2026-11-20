@@ -111,6 +111,18 @@ def delete_interview_qna(instance: InterviewQnA) -> None:
     instance.delete()
 
 
+def _interview_detail(qna: InterviewQnA) -> dict:
+    return {
+        "id": qna.pk,
+        "interview_round": qna.interview_round,
+        "interview_status": qna.interview_status,
+        "interviewer_name": qna.interviewer_name,
+        "candidate_answer": qna.candidate_answer or [],
+        "created_at": qna.created_at.isoformat() if qna.created_at else None,
+        "updated_at": qna.updated_at.isoformat() if qna.updated_at else None,
+    }
+
+
 def build_screening_overview(*, user, company_id: Optional[str], job_id: int) -> dict:
     """
     Return combined candidate + InterviewQnA rows for a job.
@@ -127,19 +139,21 @@ def build_screening_overview(*, user, company_id: Optional[str], job_id: int) ->
     )
     candidate_ids = [c.pk for c in candidates]
 
-    qna_by_candidate: dict[int, InterviewQnA] = {}
+    # Every saved round per candidate, newest first (one InterviewQnA per candidate/job/round).
+    qnas_by_candidate: dict[int, list[InterviewQnA]] = {}
     if candidate_ids:
         qnas = (
             selectors.get_interview_qna_queryset(user=user, company_id=company_id, job_id=str(job.pk))
             .filter(candidate_id__in=candidate_ids)
         )
         for qna in qnas:
-            # Queryset ordering is newest first; keep the newest round per candidate for the overview.
-            qna_by_candidate.setdefault(qna.candidate_id, qna)
+            qnas_by_candidate.setdefault(qna.candidate_id, []).append(qna)
 
     rows = []
     for candidate in candidates:
-        qna = qna_by_candidate.get(candidate.pk)
+        candidate_qnas = qnas_by_candidate.get(candidate.pk, [])
+        # The newest round keeps backing the single-round fields for existing callers.
+        qna = candidate_qnas[0] if candidate_qnas else None
         rows.append(
             {
                 "candidate_id": candidate.pk,
@@ -157,17 +171,9 @@ def build_screening_overview(*, user, company_id: Optional[str], job_id: int) ->
                 "current_designation": candidate.current_designation,
                 "current_location": candidate.current_location,
                 "candidate_answer": qna.candidate_answer if qna else [],
-                "interview_detail": (
-                    {
-                        "id": qna.pk,
-                        "interview_round": qna.interview_round,
-                        "interview_status": qna.interview_status,
-                        "candidate_answer": qna.candidate_answer or [],
-                    }
-                    if qna
-                    else None
-                ),
+                "interview_detail": _interview_detail(qna) if qna else None,
                 "questions": qna.candidate_answer if qna else [],
+                "interviews": [_interview_detail(item) for item in candidate_qnas],
             }
         )
 

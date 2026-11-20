@@ -15,7 +15,7 @@ from apps.interviews.choices import InterviewStage
 from apps.interviews import selectors
 from apps.interviews import services
 from apps.interviews.models import InterviewQnA
-from apps.interviews.serializers import InterviewQnASerializer
+from apps.interviews.serializers import InterviewQnASerializer, ScreeningDefaultQuestionsSerializer
 
 INTERVIEWS_TAG = ["Interviews"]
 
@@ -83,6 +83,40 @@ class JobScreeningOverviewView(SuccessResponseEnvelopeMixin, APIView):
             job_id=job_id,
         )
         return Response(payload, status=status.HTTP_200_OK)
+
+
+class JobScreeningDefaultQuestionsView(SuccessResponseEnvelopeMixin, APIView):
+    """Default screening questions for a job: GET all rounds, PUT one round."""
+
+    @extend_schema(tags=INTERVIEWS_TAG, summary="List a job's default screening questions")
+    def get(self, request, job_id: int):
+        rows = services.list_screening_defaults(
+            user=request.user,
+            company_id=_company_id(request),
+            job_id=job_id,
+        )
+        return Response(
+            {"results": ScreeningDefaultQuestionsSerializer(rows, many=True).data},
+            status=status.HTTP_200_OK,
+        )
+
+    @extend_schema(
+        tags=INTERVIEWS_TAG,
+        summary="Save a job's default screening questions for one round",
+        request=ScreeningDefaultQuestionsSerializer,
+        responses=ScreeningDefaultQuestionsSerializer,
+    )
+    def put(self, request, job_id: int):
+        serializer = ScreeningDefaultQuestionsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        instance = services.save_screening_defaults(
+            user=request.user,
+            company_id=_company_id(request),
+            job_id=job_id,
+            interview_round=serializer.validated_data["interview_round"],
+            questions=serializer.validated_data["questions"],
+        )
+        return Response(ScreeningDefaultQuestionsSerializer(instance).data, status=status.HTTP_200_OK)
 
 
 class InterviewStageChoicesView(SuccessResponseEnvelopeMixin, APIView):

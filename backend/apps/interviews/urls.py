@@ -4,6 +4,7 @@ from rest_framework.routers import DefaultRouter
 from apps.interviews.views import (
     InterviewQnAViewSet,
     InterviewStageChoicesView,
+    JobScreeningDefaultQuestionsView,
     JobScreeningOverviewView,
 )
 
@@ -20,6 +21,11 @@ urlpatterns = [
         "jobs/<int:job_id>/screening-overview/",
         JobScreeningOverviewView.as_view(),
         name="job-screening-overview",
+    ),
+    path(
+        "jobs/<int:job_id>/default-questions/",
+        JobScreeningDefaultQuestionsView.as_view(),
+        name="job-screening-default-questions",
     ),
 ]
 

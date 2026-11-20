@@ -2,6 +2,7 @@ from django.db import models
 
 
 class InterviewRound(models.TextChoices):
+    RECRUITER = "Recruiter", "Recruiter"
     HR = "HR", "HR"
     L1 = "L1", "L1"
     L2 = "L2", "L2"

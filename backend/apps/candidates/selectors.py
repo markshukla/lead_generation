@@ -375,8 +375,14 @@ def _apply_skill_substring_filter(qs: QuerySet[Candidate], term: str) -> QuerySe
     )
 
 
-def get_candidate_visibility_queryset(*, user=None) -> QuerySet[Candidate]:
-    """Lightweight queryset (no annotations) for autosuggest."""
+def get_candidate_visibility_queryset(*, user=None, company_id: str | None = None) -> QuerySet[Candidate]:
+    """
+    Lightweight queryset (no annotations) for autosuggest and access checks.
+
+    ``company_id`` is accepted so callers can pass the request's company like the lead/job
+    selectors, but candidate visibility is per user and does not depend on it.
+    """
+    del company_id
     qs = Candidate.objects.all()
     return apply_user_visibility(qs, user)
 

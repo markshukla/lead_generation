@@ -18,6 +18,10 @@ export type InterviewDetailPayload = {
     candidate_answer: JobScreeningQuestion[];
     /** Canonical `Candidate.status` after save (API may omit). */
     candidate_status?: string;
+    /** Who ran this round (a team member's name or free text). */
+    interviewer_name?: string;
+    /** When this round was last saved (ISO timestamp). */
+    updated_at?: string | null;
 };
 
 export type ScreeningOverviewRow = {
@@ -36,6 +40,9 @@ export type ScreeningOverviewRow = {
     notice_period?: string | null;
     current_designation?: string | null;
     current_location?: string | null;
+    /** Newest saved round (kept for callers that only need one). */
     interview_detail: InterviewDetailPayload | null;
     questions: JobScreeningQuestion[];
+    /** Every saved round for this candidate and job, newest first. */
+    interviews?: InterviewDetailPayload[];
 };
