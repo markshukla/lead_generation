@@ -140,7 +140,9 @@ export function ScreeningCandidatePicker({ label, options, selectedId, onChange 
                     className="absolute z-10 mt-1 max-h-64 w-full overflow-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg"
                 >
                     {filtered.length === 0 ? (
-                        <li className="px-3 py-2 text-[13px] text-gray-500">No candidates match “{query.trim()}”.</li>
+                        <li className="px-3 py-2 text-[13px] text-gray-500">
+                            {options.length === 0 ? 'No shortlisted candidates yet.' : `No candidates match “${query.trim()}”.`}
+                        </li>
                     ) : (
                         filtered.map((option, index) => (
                             <li

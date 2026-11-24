@@ -28,6 +28,9 @@ export type ScreeningOverviewRow = {
     candidate_id: number;
     candidate_name: string;
     candidate_email: string | null;
+    candidate_phone?: string | null;
+    /** Same value as the "Updated" column on the shortlisted candidates page (ISO timestamp). */
+    candidate_updated_at?: string | null;
     /** Canonical recruitment status from `Candidate.status` when API provides it. */
     candidate_status?: string;
     current_title?: string | null;

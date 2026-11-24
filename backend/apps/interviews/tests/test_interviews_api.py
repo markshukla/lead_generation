@@ -89,6 +89,7 @@ class InterviewsApiTests(APITestCase):
             user=self.user,
             full_name="Jane Candidate",
             primary_email="jane.candidate@example.com",
+            phone="+919876543210",
             current_title="Python Developer",
             current_designation="Software Engineer",
             current_location="Bengaluru",
@@ -249,6 +250,9 @@ class InterviewsApiTests(APITestCase):
         rows = response.data["data"]["rows"]
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["candidate_id"], self.candidate.pk)
+        self.assertEqual(rows[0]["candidate_phone"], "+919876543210")
+        self.candidate.refresh_from_db()
+        self.assertEqual(rows[0]["candidate_updated_at"], self.candidate.updated_at.isoformat())
         self.assertEqual(rows[0]["candidate_status"], self.candidate.status)
         self.assertEqual(str(rows[0]["expected_salary"]), "1800000.00")
         self.assertEqual(rows[0]["expected_joining_date"], "2026-06-01")

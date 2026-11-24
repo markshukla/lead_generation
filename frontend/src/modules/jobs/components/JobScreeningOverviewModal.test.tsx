@@ -84,12 +84,16 @@ function renderModal(open = true) {
     return { ...utils, onClose };
 }
 
+/** Entries in the open candidate list (the Round and Name dropdowns have options of their own). */
+function candidateOptions(): HTMLElement[] {
+    return within(screen.getByRole('listbox', { name: 'Candidate options' })).queryAllByRole('option');
+}
+
 /** Opens the candidate search box and picks the candidate with this id. */
 async function selectCandidate(candidateId: string) {
     const combobox = await screen.findByRole('combobox', { name: 'Candidate' });
     fireEvent.focus(combobox);
-    const option = screen
-        .getAllByRole('option')
+    const option = candidateOptions()
         .find((element) => element.id.endsWith(`-${candidateId}`));
     if (!option) throw new Error(`No candidate option for id ${candidateId}`);
     fireEvent.click(option);
@@ -108,19 +112,55 @@ describe('JobScreeningOverviewModal', () => {
         expect(fetchJobScreeningOverview).not.toHaveBeenCalled();
     });
 
-    it('offers every candidate in the dropdown and shows no table', async () => {
+    it('offers every candidate in the dropdown', async () => {
         fetchJobScreeningOverview.mockResolvedValue([screenedCandidate, unscreenedCandidate]);
         renderModal();
 
         const combobox = await screen.findByRole('combobox', { name: 'Candidate' });
         expect(fetchJobScreeningOverview).toHaveBeenCalledWith(42, expect.anything());
-        expect(screen.queryByRole('table')).toBeNull();
 
         fireEvent.focus(combobox);
-        expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+        expect(candidateOptions().map((option) => option.textContent)).toEqual([
             'Asha Sharmaasha@example.com',
             'Ravi PatelNot screened',
         ]);
+    });
+
+    it("orders candidates by the shortlist page's Updated time, newest first", async () => {
+        const updated = (id: number, name: string, candidate_updated_at: string) =>
+            row({ candidate_id: id, candidate_name: name, candidate_updated_at });
+        fetchJobScreeningOverview.mockResolvedValue([
+            updated(5, 'Anil', '2026-11-18T10:00:00Z'),
+            unscreenedCandidate,
+            // A recent screening save does not affect the order.
+            { ...updated(7, 'Meena', '2026-11-17T10:00:00Z'), interviews: [
+                { id: 7, interview_round: 'L1', interview_status: 'scheduled', candidate_answer: [], updated_at: '2026-11-23T10:00:00Z' },
+            ] },
+            updated(6, 'Zoya', '2026-11-20T10:00:00Z'),
+        ]);
+        renderModal();
+
+        fireEvent.focus(await screen.findByRole('combobox', { name: 'Candidate' }));
+        expect(candidateOptions().map((o) => o.textContent)).toEqual([
+            'ZoyaNot screened',
+            'AnilNot screened',
+            'Meena',
+            'Ravi PatelNot screened',
+        ]);
+    });
+
+    it('offers Round before a candidate is selected and opens the form on it', async () => {
+        fetchJobScreeningDefaults.mockResolvedValue({ L2: ['Design a cache'] });
+        fetchJobScreeningOverview.mockResolvedValue([screenedCandidate, unscreenedCandidate]);
+        renderModal();
+
+        const roundSelect = await screen.findByLabelText('Round');
+        expect(roundSelect).toHaveValue('Recruiter');
+        fireEvent.change(roundSelect, { target: { value: 'L2' } });
+        await selectCandidate('1');
+
+        expect(await screen.findByLabelText('Question 1')).toHaveValue('Design a cache');
+        expect(screen.getByLabelText('Round')).toHaveValue('L2');
     });
 
     it('filters candidates by name or email as you type', async () => {
@@ -130,13 +170,13 @@ describe('JobScreeningOverviewModal', () => {
         const combobox = await screen.findByRole('combobox', { name: 'Candidate' });
         fireEvent.focus(combobox);
         fireEvent.change(combobox, { target: { value: 'ravi' } });
-        expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Ravi PatelNot screened']);
+        expect(candidateOptions().map((o) => o.textContent)).toEqual(['Ravi PatelNot screened']);
 
         fireEvent.change(combobox, { target: { value: 'ASHA@' } });
-        expect(screen.getAllByRole('option')).toHaveLength(1);
+        expect(candidateOptions()).toHaveLength(1);
 
         fireEvent.change(combobox, { target: { value: 'nobody' } });
-        expect(screen.queryAllByRole('option')).toHaveLength(0);
+        expect(candidateOptions()).toHaveLength(0);
         expect(screen.getByText('No candidates match “nobody”.')).toBeInTheDocument();
 
         fireEvent.change(combobox, { target: { value: 'ravi' } });
@@ -158,14 +198,47 @@ describe('JobScreeningOverviewModal', () => {
         expect(onClose).not.toHaveBeenCalled();
     });
 
-    it('prompts for a selection before the form is shown', async () => {
+    it('shows the form without a candidate, but only saves once one is selected', async () => {
+        fetchJobScreeningDefaults.mockResolvedValue({ Recruiter: ['Notice period?'] });
         fetchJobScreeningOverview.mockResolvedValue([screenedCandidate]);
         renderModal();
 
-        expect(
-            await screen.findByText('Select a candidate to see their screening questions.'),
-        ).toBeInTheDocument();
+        expect(await screen.findByLabelText('Round')).toHaveValue('Recruiter');
+        expect(screen.getByLabelText('Name')).toBeInTheDocument();
+        expect(questionValues()).toEqual(['Notice period?']);
+        for (const name of ['Add question', 'Save as default questions', 'Load questions']) {
+            expect(screen.getByRole('button', { name })).toBeInTheDocument();
+        }
         expect(screen.queryByLabelText('Total Score')).toBeNull();
+
+        fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+        expect(screen.getByRole('alert')).toHaveTextContent('Select a candidate before saving.');
+        expect(saveInterviewQna).not.toHaveBeenCalled();
+    });
+
+    it('keeps what was entered before a candidate was selected', async () => {
+        fetchJobScreeningOverview.mockResolvedValue([screenedCandidate, unscreenedCandidate]);
+        renderModal();
+        fireEvent.change(await screen.findByLabelText('Question 1'), { target: { value: 'Expected CTC?' } });
+
+        await selectCandidate('1');
+        expect(screen.getByLabelText('Round')).toHaveValue('Recruiter');
+        expect(questionValues()).toEqual(['Expected CTC?']);
+
+        // Handed to the first candidate only.
+        await selectCandidate('2');
+        expect(questionValues()).toEqual(['']);
+    });
+
+    it('adds earlier entries below the saved answers of a saved round', async () => {
+        fetchJobScreeningOverview.mockResolvedValue([screenedCandidate]);
+        renderModal();
+        fireEvent.change(await screen.findByLabelText('Round'), { target: { value: 'L1' } });
+        fireEvent.change(screen.getByLabelText('Question 1'), { target: { value: 'Expected CTC?' } });
+
+        await selectCandidate('1');
+        expect(questionValues()).toEqual(['Walk me through your React rendering model.', 'Expected CTC?']);
+        expect(screen.getByLabelText('Answer 1')).toHaveValue('Covered reconciliation clearly.');
     });
 
     it('prefills Total Score, Round and the question/answer list from saved screening', async () => {
@@ -200,6 +273,35 @@ describe('JobScreeningOverviewModal', () => {
         expect(screen.getByRole('region', { name: 'Screening summary' })).toHaveTextContent(
             'No screening saved yet.',
         );
+    });
+
+    it('shows the selected candidate phone number and email', async () => {
+        fetchJobScreeningOverview.mockResolvedValue([{ ...screenedCandidate, candidate_phone: '+919876543210' }]);
+        renderModal();
+        await selectCandidate('1');
+
+        expect(screen.getByText('+919876543210')).toBeInTheDocument();
+        expect(screen.getByText('asha@example.com')).toBeInTheDocument();
+    });
+
+    it('offers a saved custom round to every candidate on the job', async () => {
+        fetchJobScreeningOverview.mockResolvedValue([screenedCandidate, unscreenedCandidate]);
+        saveInterviewQna.mockImplementation(async (payload) => ({
+            id: 50,
+            interview_round: payload.interview_round,
+            interview_status: payload.interview_status,
+            candidate_answer: payload.candidate_answer,
+        }));
+        renderModal();
+        await selectCandidate('1');
+        fireEvent.change(screen.getByLabelText('Round'), { target: { value: '__custom__' } });
+        fireEvent.change(screen.getByLabelText('Custom round'), { target: { value: 'Client round' } });
+        fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+        await screen.findByText('Screening saved.');
+
+        await selectCandidate('2');
+        const labels = [...(screen.getByLabelText('Round') as HTMLSelectElement).options].map((o) => o.value);
+        expect(labels).toContain('Client round');
     });
 
     it('starts blank for a candidate with no screening yet', async () => {
@@ -885,12 +987,18 @@ describe('JobScreeningOverviewModal', () => {
         expect(screen.queryByText('Screening saved.')).toBeNull();
     });
 
-    it('shows the empty state when the job has no shortlisted candidates', async () => {
+    it('still loads the form when the job has no shortlisted candidates', async () => {
         fetchJobScreeningOverview.mockResolvedValue([]);
+        saveJobScreeningDefaults.mockResolvedValue(['Notice period?']);
         renderModal();
 
-        expect(await screen.findByText('No shortlisted candidates yet.')).toBeInTheDocument();
-        expect(screen.queryByLabelText('Candidate')).toBeNull();
+        expect(await screen.findByLabelText('Round')).toHaveValue('Recruiter');
+        expect(screen.getByText(/No shortlisted candidates yet/)).toBeInTheDocument();
+        fireEvent.change(screen.getByLabelText('Question 1'), { target: { value: 'Notice period?' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Save as default questions' }));
+        await waitFor(() =>
+            expect(saveJobScreeningDefaults).toHaveBeenCalledWith(42, 'Recruiter', ['Notice period?']),
+        );
     });
 
     it('surfaces a load failure instead of an empty dropdown', async () => {
