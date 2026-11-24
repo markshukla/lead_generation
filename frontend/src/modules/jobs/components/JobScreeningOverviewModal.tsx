@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type TextareaHTMLAttributes } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookmarkPlus, ClipboardList, FileUp, Loader2, Plus, Save, Trash2, X } from 'lucide-react';
+import { BookmarkPlus, FileUp, Loader2, Plus, Save, Trash2, X } from 'lucide-react';
 import { ModalBackdrop } from '@/components/ui/ModalBackdrop';
 import { Button } from '@/components/ui/Button';
 import { getApiError } from '@/lib/apiUtils';
@@ -66,6 +66,12 @@ function hasScreeningContent(row: ScreeningOverviewRow): boolean {
     );
 }
 
+/** Newest "Updated" time from the shortlisted candidates page first; undated rows go last. */
+function rowsByCandidateUpdated(rows: ScreeningOverviewRow[]): ScreeningOverviewRow[] {
+    const time = (row: ScreeningOverviewRow) => Date.parse(row.candidate_updated_at ?? '') || 0;
+    return [...rows].sort((a, b) => time(b) - time(a));
+}
+
 function displayValue(value: string | null | undefined): string {
     const trimmed = typeof value === 'string' ? value.trim() : '';
     return trimmed || '—';
@@ -94,12 +100,19 @@ function JobScreeningOverviewModalInner({
     const closeButtonRef = useRef<HTMLButtonElement>(null);
     const previousFocusRef = useRef<HTMLElement | null>(null);
     const [selectedCandidateId, setSelectedCandidateId] = useState<number | null>(null);
+    // Round picked before choosing a candidate; empty means "open on the newest saved round".
+    const [presetRound, setPresetRound] = useState('');
+    // What was entered before choosing a candidate, handed to the first candidate chosen.
+    const blankFormRef = useRef<CarriedForm | null>(null);
+    const [carried, setCarried] = useState<CarriedForm | null>(null);
     const queryClient = useQueryClient();
 
     const overviewQuery = useQuery({
         queryKey: ['jobScreeningOverview', jobId],
         enabled: Number.isFinite(jobId) && jobId > 0,
         staleTime: 60_000,
+        // Edits on the shortlisted candidates page change the order, so reload on every open.
+        refetchOnMount: 'always',
         queryFn: async ({ signal }) => fetchJobScreeningOverview(jobId, signal),
     });
 
@@ -137,7 +150,7 @@ function JobScreeningOverviewModalInner({
         [jobId, queryClient],
     );
 
-    const rows = useMemo(() => overviewQuery.data ?? [], [overviewQuery.data]);
+    const rows = useMemo(() => rowsByCandidateUpdated(overviewQuery.data ?? []), [overviewQuery.data]);
 
     const candidateOptions = useMemo<ScreeningCandidateOption[]>(
         () =>
@@ -148,6 +161,43 @@ function JobScreeningOverviewModalInner({
                 screened: hasScreeningContent(row),
             })),
         [rows],
+    );
+
+    // The default rounds plus every custom round saved on this job, shared by all its candidates.
+    const jobRoundOptions = useMemo(
+        () =>
+            withRoundNames([
+                ...rows.flatMap((row) => savedRounds(row).map((item) => item.interview_round)),
+                ...Object.keys(defaults),
+            ]),
+        [defaults, rows],
+    );
+
+    const handleBlankFormChange = useCallback((form: CarriedForm) => {
+        blankFormRef.current = form;
+    }, []);
+
+    const handleSelectCandidate = useCallback(
+        (id: number | null) => {
+            const entered = selectedCandidateId === null && id !== null ? blankFormRef.current : null;
+            setCarried(entered);
+            if (id === null) {
+                blankFormRef.current = null;
+                setPresetRound('');
+            } else if (entered) {
+                setPresetRound(entered.round !== DEFAULT_ROUND ? entered.round : '');
+            }
+            setSelectedCandidateId(id);
+        },
+        [selectedCandidateId],
+    );
+
+    /** Once a round is preset, it follows the round chosen in the form to the next candidate. */
+    const handleFormRoundChange = useCallback(
+        (round: string) => {
+            if (presetRound && round) setPresetRound(round);
+        },
+        [presetRound],
     );
 
     const selectedRow = useMemo(
@@ -260,14 +310,6 @@ function JobScreeningOverviewModalInner({
                         <div className="rounded-lg border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">
                             {loadError}
                         </div>
-                    ) : rows.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center gap-2 py-16 text-center">
-                            <ClipboardList className="h-6 w-6 text-gray-300" aria-hidden />
-                            <p className="text-sm font-medium text-gray-700">No shortlisted candidates yet.</p>
-                            <p className="text-xs text-gray-500">
-                                Screening details appear here once candidates are shortlisted for this job.
-                            </p>
-                        </div>
                     ) : (
                         <div className="space-y-5">
                             <div className="max-w-md">
@@ -275,30 +317,34 @@ function JobScreeningOverviewModalInner({
                                     label="Candidate"
                                     options={candidateOptions}
                                     selectedId={selectedCandidateId}
-                                    onChange={setSelectedCandidateId}
+                                    onChange={handleSelectCandidate}
                                 />
+                                {rows.length === 0 ? (
+                                    <p className="mt-1.5 text-xs text-gray-500">
+                                        No shortlisted candidates yet. You can still prepare the default questions.
+                                    </p>
+                                ) : null}
                             </div>
 
-                            {!selectedRow ? (
-                                <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-gray-200 bg-gray-50/50 py-12 text-center">
-                                    <ClipboardList className="h-6 w-6 text-gray-300" aria-hidden />
-                                    <p className="text-sm font-medium text-gray-700">
-                                        Select a candidate to see their screening questions.
-                                    </p>
-                                </div>
-                            ) : defaultsQuery.isLoading ? (
+                            {defaultsQuery.isLoading ? (
                                 <div className="flex items-center justify-center gap-2 py-12 text-sm text-gray-500">
                                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
                                     Loading screening questions…
                                 </div>
                             ) : (
                                 <CandidateScreeningForm
-                                    key={selectedRow.candidate_id}
-                                    row={selectedRow}
+                                    key={selectedRow?.candidate_id ?? 'none'}
+                                    row={selectedRow ?? NO_CANDIDATE_ROW}
+                                    hasCandidate={selectedRow !== null}
+                                    carried={selectedRow ? carried : null}
+                                    onBlankFormChange={handleBlankFormChange}
                                     jobId={jobId}
                                     defaults={defaults}
                                     interviewerOptions={interviewerOptions}
                                     defaultsUnavailable={defaultsQuery.isError}
+                                    jobRounds={jobRoundOptions}
+                                    initialRound={selectedRow ? (carried?.edited && carried.round) || presetRound : ''}
+                                    onRoundChange={selectedRow ? handleFormRoundChange : undefined}
                                     onSaved={handleSaved}
                                     onDefaultsSaved={handleDefaultsSaved}
                                 />
@@ -317,8 +363,107 @@ function JobScreeningOverviewModalInner({
     );
 }
 
+/** The default rounds followed by any other distinct round names. */
+function withRoundNames(names: string[]): string[] {
+    return [...new Set([...DEFAULT_ROUNDS, ...names.map((name) => name.trim()).filter(Boolean)])];
+}
+
+type RoundSelectProps = {
+    round: string;
+    /** True while the user is typing a custom round name. */
+    isCustom: boolean;
+    options: string[];
+    onSelect: (round: string, isCustom: boolean) => void;
+    onCustomNameChange: (name: string) => void;
+};
+
+/** Round dropdown with a text box for a custom round name. */
+function RoundSelect({ round, isCustom, options, onSelect, onCustomNameChange }: RoundSelectProps) {
+    const roundId = useId();
+
+    return (
+        <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
+            <label className="shrink-0 text-[13px] font-semibold text-gray-700" htmlFor={roundId}>
+                Round
+            </label>
+            <select
+                id={roundId}
+                value={isCustom ? CUSTOM_ROUND_VALUE : round}
+                onChange={(event) => {
+                    const value = event.target.value;
+                    if (value === CUSTOM_ROUND_VALUE) onSelect('', true);
+                    else onSelect(value, false);
+                }}
+                className={`${INPUT_CLASS} w-44`}
+            >
+                {options.map((option) => (
+                    <option key={option} value={option}>
+                        {option}
+                    </option>
+                ))}
+                <option value={CUSTOM_ROUND_VALUE}>+ Add custom round…</option>
+            </select>
+            {isCustom ? (
+                <input
+                    type="text"
+                    aria-label="Custom round"
+                    value={round}
+                    maxLength={50}
+                    autoFocus
+                    placeholder="Enter round name"
+                    onChange={(event) => onCustomNameChange(event.target.value)}
+                    className={`${INPUT_CLASS} w-44`}
+                />
+            ) : null}
+        </div>
+    );
+}
+
+/** Stands in for the row while no candidate is selected. */
+const NO_CANDIDATE_ROW: ScreeningOverviewRow = {
+    candidate_id: 0,
+    candidate_name: '',
+    candidate_email: null,
+    interview_detail: null,
+    questions: [],
+    interviews: [],
+};
+
+/** Form contents entered before a candidate was selected. */
+type CarriedForm = {
+    round: string;
+    interviewer: string;
+    drafts: QnaDraft[];
+    /** True when the questions differ from the round's defaults or an answer was typed. */
+    edited: boolean;
+};
+
+/** The candidate's own questions for the round, plus anything entered before they were selected. */
+function mergeCarriedDrafts(
+    row: ScreeningOverviewRow,
+    round: string,
+    own: QnaDraft[],
+    carried: CarriedForm | null,
+    defaults: ScreeningDefaultQuestions,
+): QnaDraft[] {
+    if (!carried?.edited) return own;
+    if (!findSavedRound(row, round)) return carried.drafts;
+    // Saved answers win; only newly entered questions and answers are added below them.
+    const known = new Set([...own.map((d) => d.question.trim()), ...(defaults[round.trim()] ?? [])]);
+    const extra = carried.drafts.filter(
+        (d) => d.answer.trim() || (d.question.trim() && !known.has(d.question.trim())),
+    );
+    return [...own, ...extra];
+}
+
 type CandidateScreeningFormProps = {
     row: ScreeningOverviewRow;
+    /** False before a candidate is selected: questions can be prepared but not saved to anyone. */
+    hasCandidate: boolean;
+    /** Contents entered before this candidate was selected, if any. */
+    carried: CarriedForm | null;
+    /** Reports the form contents while no candidate is selected. */
+    onBlankFormChange: (form: CarriedForm) => void;
     jobId: number;
     /** Saved default questions for this job, keyed by round. */
     defaults: ScreeningDefaultQuestions;
@@ -326,6 +471,11 @@ type CandidateScreeningFormProps = {
     defaultsUnavailable?: boolean;
     /** Team member names offered in the Name dropdown. */
     interviewerOptions?: string[];
+    /** Round names used on this job, whichever candidate they were added for. */
+    jobRounds: string[];
+    /** Round to open on; empty opens the newest saved round. */
+    initialRound?: string;
+    onRoundChange?: (round: string) => void;
     onSaved: (row: ScreeningOverviewRow) => void;
     onDefaultsSaved: (round: string, questions: string[]) => void;
 };
@@ -420,26 +570,35 @@ function formatScore(score: number): string {
 /** Keyed on candidate id by the caller, so each candidate gets its own fresh draft. */
 function CandidateScreeningForm({
     row,
+    hasCandidate,
+    carried,
+    onBlankFormChange,
     jobId,
     defaults,
     defaultsUnavailable = false,
     interviewerOptions = [],
+    jobRounds,
+    initialRound = '',
+    onRoundChange,
     onSaved,
     onDefaultsSaved,
 }: CandidateScreeningFormProps) {
     const totalScoreId = useId();
-    const roundId = useId();
     const interviewerId = useId();
     const qnaTableId = useId();
 
-    // Open on the newest saved round, or the default round for an unscreened candidate.
-    const newestRound = row.interview_detail?.interview_round?.trim() || '';
-    const [round, setRound] = useState(newestRound || DEFAULT_ROUND);
+    // Open on the preset round, else the newest saved round, else the default round.
+    const [openingRound] = useState(
+        () => initialRound || row.interview_detail?.interview_round?.trim() || DEFAULT_ROUND,
+    );
+    const [round, setRound] = useState(openingRound);
     const [customRound, setCustomRound] = useState(false);
-    const [initialForm] = useState(() => formStateForRound(row, newestRound || DEFAULT_ROUND, defaults));
-    const [drafts, setDrafts] = useState<QnaDraft[]>(initialForm.drafts);
+    const [initialForm] = useState(() => formStateForRound(row, openingRound, defaults));
+    const [drafts, setDrafts] = useState<QnaDraft[]>(() =>
+        mergeCarriedDrafts(row, openingRound, initialForm.drafts, carried, defaults),
+    );
     const [totalScore, setTotalScore] = useState(initialForm.totalScore);
-    const [interviewer, setInterviewer] = useState(initialForm.interviewer ?? '');
+    const [interviewer, setInterviewer] = useState(initialForm.interviewer || carried?.interviewer || '');
     const [customInterviewer, setCustomInterviewer] = useState(false);
     // The form as last loaded or saved; differing from it means there are unsaved edits.
     const [baseline, setBaseline] = useState(() => formSnapshot(initialForm.drafts, initialForm.totalScore));
@@ -458,15 +617,10 @@ function CandidateScreeningForm({
         () => rowToScreeningWorksheet(savedForRound?.candidate_answer ?? []),
         [savedForRound],
     );
-    // Previously saved custom rounds show up as their own options.
-    const roundOptions = useMemo(() => {
-        const options = [...DEFAULT_ROUNDS];
-        for (const item of rounds) {
-            const name = item.interview_round.trim();
-            if (name && !options.includes(name)) options.push(name);
-        }
-        return options;
-    }, [rounds]);
+    const roundOptions = useMemo(
+        () => withRoundNames([...jobRounds, openingRound]),
+        [jobRounds, openingRound],
+    );
     const [saving, setSaving] = useState(false);
     const [savingDefaults, setSavingDefaults] = useState(false);
     const [error, setError] = useState('');
@@ -477,6 +631,16 @@ function CandidateScreeningForm({
     const currentQuestions = questionTexts(drafts);
     const roundDefaults = defaults[roundName] ?? [];
     const defaultsUpToDate = sameQuestions(currentQuestions, roundDefaults);
+
+    useEffect(() => {
+        if (hasCandidate) return;
+        onBlankFormChange({
+            round: roundName,
+            interviewer: interviewer.trim(),
+            drafts,
+            edited: !defaultsUpToDate || drafts.some((d) => d.answer.trim() !== ''),
+        });
+    }, [defaultsUpToDate, drafts, hasCandidate, interviewer, onBlankFormChange, roundName]);
 
     const clearStatus = useCallback(() => {
         setError('');
@@ -493,6 +657,7 @@ function CandidateScreeningForm({
             const pristine = formSnapshot(drafts, totalScore) === baseline;
             setCustomRound(isCustom);
             setRound(nextRound);
+            onRoundChange?.(nextRound);
             if (pristine || findSavedRound(row, nextRound)) {
                 const next = formStateForRound(row, nextRound, defaults);
                 setDrafts(next.drafts);
@@ -505,7 +670,7 @@ function CandidateScreeningForm({
             }
             clearStatus();
         },
-        [baseline, clearStatus, defaults, drafts, row, totalScore],
+        [baseline, clearStatus, defaults, drafts, onRoundChange, row, totalScore],
     );
 
     const [showLoadQuestions, setShowLoadQuestions] = useState(false);
@@ -583,6 +748,10 @@ function CandidateScreeningForm({
         if (saving) return;
         setError('');
         setSavedMessage('');
+        if (!hasCandidate) {
+            setError('Select a candidate before saving.');
+            return;
+        }
 
         const trimmedScore = totalScore.trim();
         let rating: number | null = null;
@@ -674,6 +843,7 @@ function CandidateScreeningForm({
     }, [
         customRound,
         drafts,
+        hasCandidate,
         interviewer,
         jobId,
         onSaved,
@@ -687,54 +857,32 @@ function CandidateScreeningForm({
 
     return (
         <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-purple-100 bg-purple-50/40 px-4 py-3">
-                <span className="text-sm font-semibold text-gray-900">{row.candidate_name}</span>
-                {row.candidate_email ? (
-                    <span className="text-xs text-gray-500">{row.candidate_email}</span>
-                ) : null}
-            </div>
+            {hasCandidate ? (
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-xl border border-purple-100 bg-purple-50/40 px-4 py-3">
+                    <span className="text-sm font-semibold text-gray-900">{row.candidate_name}</span>
+                    <span className="text-xs text-gray-600">
+                        Phone: <span className="font-medium text-gray-900">{displayValue(row.candidate_phone)}</span>
+                    </span>
+                    <span className="text-xs text-gray-600">
+                        Email: <span className="break-all font-medium text-gray-900">{displayValue(row.candidate_email)}</span>
+                    </span>
+                </div>
+            ) : null}
 
             {/* Row 1: Round and Name, each label followed by its dropdown and optional text box.
                 Row 2: Total Score, centred. */}
             <div className="space-y-3">
                 <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
-                    <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
-                        <label className="shrink-0 text-[13px] font-semibold text-gray-700" htmlFor={roundId}>
-                            Round
-                        </label>
-                        <select
-                            id={roundId}
-                            value={customRound ? CUSTOM_ROUND_VALUE : round}
-                            onChange={(event) => {
-                                const value = event.target.value;
-                                if (value === CUSTOM_ROUND_VALUE) changeRound('', true);
-                                else changeRound(value, false);
-                            }}
-                            className={`${INPUT_CLASS} w-44`}
-                        >
-                            {roundOptions.map((option) => (
-                                <option key={option} value={option}>
-                                    {option}
-                                </option>
-                            ))}
-                            <option value={CUSTOM_ROUND_VALUE}>+ Add custom round…</option>
-                        </select>
-                        {customRound ? (
-                            <input
-                                type="text"
-                                aria-label="Custom round"
-                                value={round}
-                                maxLength={50}
-                                autoFocus
-                                placeholder="Enter round name"
-                                onChange={(event) => {
-                                    setRound(event.target.value);
-                                    clearStatus();
-                                }}
-                                className={`${INPUT_CLASS} w-44`}
-                            />
-                        ) : null}
-                    </div>
+                    <RoundSelect
+                        round={round}
+                        isCustom={customRound}
+                        options={roundOptions}
+                        onSelect={changeRound}
+                        onCustomNameChange={(name) => {
+                            setRound(name);
+                            clearStatus();
+                        }}
+                    />
                     <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
                         <label className="shrink-0 text-[13px] font-semibold text-gray-700" htmlFor={interviewerId}>
                             Name
@@ -780,24 +928,26 @@ function CandidateScreeningForm({
                         ) : null}
                     </div>
                 </div>
-                <div className="flex items-center justify-center gap-3">
-                    <label className="shrink-0 text-[13px] font-semibold text-gray-700" htmlFor={totalScoreId}>
-                        Total Score
-                    </label>
-                    <input
-                        id={totalScoreId}
-                        type="number"
-                        step={0.5}
-                        inputMode="decimal"
-                        value={totalScore}
-                        placeholder="—"
-                        onChange={(event) => {
-                            setTotalScore(event.target.value);
-                            clearStatus();
-                        }}
-                        className={`${INPUT_CLASS} w-28`}
-                    />
-                </div>
+                {hasCandidate ? (
+                    <div className="flex items-center justify-center gap-3">
+                        <label className="shrink-0 text-[13px] font-semibold text-gray-700" htmlFor={totalScoreId}>
+                            Total Score
+                        </label>
+                        <input
+                            id={totalScoreId}
+                            type="number"
+                            step={0.5}
+                            inputMode="decimal"
+                            value={totalScore}
+                            placeholder="—"
+                            onChange={(event) => {
+                                setTotalScore(event.target.value);
+                                clearStatus();
+                            }}
+                            className={`${INPUT_CLASS} w-28`}
+                        />
+                    </div>
+                ) : null}
             </div>
 
             <div className="space-y-2">
@@ -956,11 +1106,13 @@ function CandidateScreeningForm({
                 </Button>
             </div>
 
-            <ScreeningSummary
-                round={round.trim()}
-                rounds={rounds}
-                onSelectRound={(name) => changeRound(name, false)}
-            />
+            {hasCandidate ? (
+                <ScreeningSummary
+                    round={round.trim()}
+                    rounds={rounds}
+                    onSelectRound={(name) => changeRound(name, false)}
+                />
+            ) : null}
         </div>
     );
 }
