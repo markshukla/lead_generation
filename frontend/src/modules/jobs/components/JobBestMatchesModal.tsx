@@ -1,9 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { X, Loader2, ChevronLeft, ChevronRight, Plus, Share2, Check, FileText, Info, UserMinus, BarChart2, Download, ArrowUp, ArrowDown, ArrowUpDown, Building2, MapPin, UserRound, CalendarDays, ClipboardList, History, Mail, Pencil } from 'lucide-react';
+import { X, Loader2, ChevronLeft, ChevronRight, Plus, Share2, Check, FileText, Info, UserMinus, BarChart2, Download, ArrowUp, ArrowDown, ArrowUpDown, Building2, MapPin, UserRound, CalendarDays, ClipboardList, History, Mail, Maximize2, Minimize2, Pencil } from 'lucide-react';
 import {
     candidateService,
     type Candidate,
@@ -19,6 +20,7 @@ import { getJobOwnerDisplayFromJob } from '@/modules/jobs/jobOwnerDisplay';
 import { jobsService } from '@/modules/jobs/services/jobsService';
 import { getApiError, isAbortError } from '@/lib/apiUtils';
 import { Button } from '@/components/ui/Button';
+import { ModalBackdrop } from '@/components/ui/ModalBackdrop';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { SendChannelMenu } from '@/components/SendChannelMenu';
 import { FormActionFooter } from '@/components/ui/FormActionFooter';
@@ -482,6 +484,7 @@ function JobHeaderEditableNotesCard({
     const serverText = useMemo(() => linesToDraftText(lines), [lines]);
     const [draft, setDraft] = useState(serverText);
     const [isEditing, setIsEditing] = useState(false);
+    const [isExpanded, setIsExpanded] = useState(false);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
 
     useEffect(() => {
@@ -494,7 +497,20 @@ function JobHeaderEditableNotesCard({
         if (isEditing) {
             textareaRef.current?.focus();
         }
-    }, [isEditing]);
+    }, [isEditing, isExpanded]);
+
+    // Escape only collapses the large view; it must not close the window behind it.
+    useEffect(() => {
+        if (!isExpanded) return;
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            event.stopPropagation();
+            setIsExpanded(false);
+        };
+        window.addEventListener('keydown', onKeyDown, true);
+        return () => window.removeEventListener('keydown', onKeyDown, true);
+    }, [isExpanded]);
 
     const isDirty = draft !== serverText;
 
@@ -512,49 +528,22 @@ function JobHeaderEditableNotesCard({
         }
     };
 
-    return (
-        <div
-            className={cn(
-                'group relative flex w-[300px] shrink-0 flex-col overflow-hidden rounded-xl border bg-white p-4 shadow-sm transition-[border-color,box-shadow] duration-200',
-                JOB_HEADER_NOTES_CARD_HEIGHT_CLASS,
-                isEditing
-                    ? 'border-purple-200 shadow-md'
-                    : 'border-gray-200 hover:border-purple-200 hover:shadow-md',
-            )}
-            data-no-drag="true"
-        >
-            <div className={cn('-mx-4 -mt-4 mb-3 shrink-0 rounded-t-xl px-4 pb-2.5 pt-3', TABLE_HEADER_BG_CLASS, TABLE_HEADER_BORDER_CLASS)}>
-                <div className="flex h-6 shrink-0 items-center gap-3 pr-8">
-                    <Icon className="h-4 w-4 shrink-0 text-violet-600" aria-hidden />
-                    <h3 className="text-[17px] font-semibold tracking-tight text-slate-900">{title}</h3>
-                </div>
-            </div>
-
-            {!isEditing && (
-                <button
-                    type="button"
-                    data-no-drag="true"
-                    aria-label={`Edit ${title}`}
-                    onClick={() => setIsEditing(true)}
-                    onPointerDown={(event) => event.stopPropagation()}
-                    className="absolute right-3 top-3 inline-flex h-7 w-7 items-center justify-center rounded-md text-gray-400 opacity-0 transition-opacity duration-200 hover:bg-purple-50 hover:text-purple-700 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500/30 group-hover:opacity-100"
-                >
-                    <Pencil className="h-3.5 w-3.5" aria-hidden />
-                </button>
-            )}
-
+    const renderBody = (large: boolean) => {
+        // Only one view hosts the editor; both share the same draft.
+        const showEditor = isEditing && large === isExpanded;
+        return (
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 <div
                     className={cn(
-                        JOB_HEADER_NOTES_LIST_HEIGHT_CLASS,
-                        'min-h-0 shrink-0',
+                        large ? 'flex-1' : cn(JOB_HEADER_NOTES_LIST_HEIGHT_CLASS, 'shrink-0'),
+                        'min-h-0',
                         JOB_HEADER_NOTES_LIST_SCROLL_CLASS,
                     )}
-                    tabIndex={isEditing ? -1 : 0}
+                    tabIndex={showEditor ? -1 : 0}
                     role="region"
                     aria-label={title}
                 >
-                    {isEditing ? (
+                    {showEditor ? (
                         <textarea
                             ref={textareaRef}
                             value={draft}
@@ -563,7 +552,7 @@ function JobHeaderEditableNotesCard({
                             aria-label={title}
                             data-no-drag="true"
                             onPointerDown={(event) => event.stopPropagation()}
-                            className="min-h-full w-full resize-none border-0 bg-transparent p-0 text-[15px] font-normal leading-relaxed text-gray-700 placeholder:text-gray-400 focus:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-60"
+                            className="h-full min-h-full w-full resize-none border-0 bg-transparent p-0 text-[15px] font-normal leading-relaxed text-gray-700 placeholder:text-gray-400 focus:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-60"
                             placeholder="Enter one item per line…"
                         />
                     ) : lines.length > 0 ? (
@@ -587,7 +576,7 @@ function JobHeaderEditableNotesCard({
                     )}
                 </div>
 
-                {isEditing && (
+                {showEditor && (
                     <div className="mt-3 flex shrink-0 justify-end gap-1.5 transition-opacity duration-200">
                         <Button
                             type="button"
@@ -616,6 +605,107 @@ function JobHeaderEditableNotesCard({
                     </div>
                 )}
             </div>
+        );
+    };
+
+    return (
+        <div
+            className={cn(
+                'group relative flex w-[300px] shrink-0 flex-col overflow-hidden rounded-xl border bg-white p-4 shadow-sm transition-[border-color,box-shadow] duration-200',
+                JOB_HEADER_NOTES_CARD_HEIGHT_CLASS,
+                isEditing
+                    ? 'border-purple-200 shadow-md'
+                    : 'border-gray-200 hover:border-purple-200 hover:shadow-md',
+            )}
+            data-no-drag="true"
+        >
+            <div className={cn('-mx-4 -mt-4 mb-3 shrink-0 rounded-t-xl px-4 pb-2.5 pt-3', TABLE_HEADER_BG_CLASS, TABLE_HEADER_BORDER_CLASS)}>
+                <div className="flex h-6 shrink-0 items-center gap-3 pr-16">
+                    <Icon className="h-4 w-4 shrink-0 text-violet-600" aria-hidden />
+                    <h3 className="text-[17px] font-semibold tracking-tight text-slate-900">{title}</h3>
+                </div>
+            </div>
+
+            {!isEditing && (
+                <button
+                    type="button"
+                    data-no-drag="true"
+                    aria-label={`Edit ${title}`}
+                    onClick={() => setIsEditing(true)}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    className="absolute right-11 top-3 inline-flex h-7 w-7 items-center justify-center rounded-md text-gray-400 opacity-0 transition-opacity duration-200 hover:bg-purple-50 hover:text-purple-700 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500/30 group-hover:opacity-100"
+                >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden />
+                </button>
+            )}
+
+            <button
+                type="button"
+                data-no-drag="true"
+                aria-label={`Expand ${title}`}
+                title="Expand"
+                onClick={() => setIsExpanded(true)}
+                onPointerDown={(event) => event.stopPropagation()}
+                className="absolute right-3 top-3 inline-flex h-7 w-7 items-center justify-center rounded-md text-gray-400 transition-colors hover:bg-purple-50 hover:text-purple-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500/30"
+            >
+                <Maximize2 className="h-3.5 w-3.5" aria-hidden />
+            </button>
+
+            {renderBody(false)}
+
+            {isExpanded
+                ? createPortal(
+                      // React events bubble through portals, so keep them off the draggable window.
+                      <div
+                          data-no-drag="true"
+                          onClick={(event) => event.stopPropagation()}
+                          onPointerDown={(event) => event.stopPropagation()}
+                      >
+                          <ModalBackdrop onClose={() => setIsExpanded(false)} className="z-[90]">
+                              <div
+                                  role="dialog"
+                                  aria-modal="true"
+                                  aria-label={title}
+                                  className="flex h-[80vh] w-[92vw] max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl"
+                              >
+                                  <div
+                                      className={cn(
+                                          'flex shrink-0 items-center gap-3 px-5 py-3',
+                                          TABLE_HEADER_BG_CLASS,
+                                          TABLE_HEADER_BORDER_CLASS,
+                                      )}
+                                  >
+                                      <Icon className="h-4 w-4 shrink-0 text-violet-600" aria-hidden />
+                                      <h3 className="min-w-0 flex-1 text-[17px] font-semibold tracking-tight text-slate-900">
+                                          {title}
+                                      </h3>
+                                      {!isEditing ? (
+                                          <button
+                                              type="button"
+                                              aria-label={`Edit ${title}`}
+                                              onClick={() => setIsEditing(true)}
+                                              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-gray-500 transition-colors hover:bg-purple-50 hover:text-purple-700"
+                                          >
+                                              <Pencil className="h-4 w-4" aria-hidden />
+                                          </button>
+                                      ) : null}
+                                      <button
+                                          type="button"
+                                          aria-label={`Collapse ${title}`}
+                                          title="Collapse"
+                                          onClick={() => setIsExpanded(false)}
+                                          className="inline-flex h-8 w-8 items-center justify-center rounded-md text-gray-500 transition-colors hover:bg-purple-50 hover:text-purple-700"
+                                      >
+                                          <Minimize2 className="h-4 w-4" aria-hidden />
+                                      </button>
+                                  </div>
+                                  <div className="flex min-h-0 flex-1 flex-col p-5">{renderBody(true)}</div>
+                              </div>
+                          </ModalBackdrop>
+                      </div>,
+                      document.body,
+                  )
+                : null}
         </div>
     );
 }
