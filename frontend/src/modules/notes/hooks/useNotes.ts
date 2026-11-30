@@ -20,7 +20,12 @@ function targetKey(target: NoteListParams | null | undefined): { scope: string; 
     return null;
 }
 
-export function useNotes(target: NoteListParams | null | undefined) {
+export type UseNotesOptions = {
+    /** When set, candidate note writes bump that job's activity (shortlist context). */
+    pipelineJobId?: number | string;
+};
+
+export function useNotes(target: NoteListParams | null | undefined, options?: UseNotesOptions) {
     const queryClient = useQueryClient();
     const resolved = targetKey(target);
     const enabled = Boolean(resolved);
@@ -31,8 +36,10 @@ export function useNotes(target: NoteListParams | null | undefined) {
         queryFn: ({ signal }) => notesService.list(resolved!.params, { signal }),
     });
 
+    const pipelineJobId = options?.pipelineJobId;
+
     const createMutation = useMutation({
-        mutationFn: (note: string) => notesService.create(resolved!.params, note),
+        mutationFn: (note: string) => notesService.create(resolved!.params, note, pipelineJobId),
         onSuccess: (created: EntityNote) => {
             if (!resolved) return;
             queryClient.setQueryData<EntityNote[]>(notesKeys.list(resolved.scope, resolved.id), (prev) => [
@@ -45,7 +52,7 @@ export function useNotes(target: NoteListParams | null | undefined) {
 
     const updateMutation = useMutation({
         mutationFn: ({ noteId, note }: { noteId: number | string; note: string }) =>
-            notesService.update(noteId, note),
+            notesService.update(noteId, note, pipelineJobId),
         onSuccess: (updated: EntityNote) => {
             if (!resolved) return;
             queryClient.setQueryData<EntityNote[]>(notesKeys.list(resolved.scope, resolved.id), (prev) =>

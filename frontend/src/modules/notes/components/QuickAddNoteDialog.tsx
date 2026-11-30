@@ -15,16 +15,28 @@ type Props = {
     candidateId: number | string | null;
     candidateName?: string;
     onClose: () => void;
+    /** Job shortlist context — sent as pipeline_job_id on note create/update. */
+    pipelineJobId?: number | string;
+    onActivityChanged?: () => void;
 };
 
 /** Mounted only while open, so the draft never survives a close. */
-export function QuickAddNoteDialog({ open, candidateId, candidateName, onClose }: Props) {
+export function QuickAddNoteDialog({
+    open,
+    candidateId,
+    candidateName,
+    onClose,
+    pipelineJobId,
+    onActivityChanged,
+}: Props) {
     if (!open || candidateId == null || candidateId === '') return null;
     return (
         <QuickAddNoteDialogInner
             candidateId={candidateId}
             candidateName={candidateName}
             onClose={onClose}
+            pipelineJobId={pipelineJobId}
+            onActivityChanged={onActivityChanged}
         />
     );
 }
@@ -33,6 +45,8 @@ type InnerProps = {
     candidateId: number | string;
     candidateName?: string;
     onClose: () => void;
+    pipelineJobId?: number | string;
+    onActivityChanged?: () => void;
 };
 
 /** Treat a note as edited only when it changed well after it was written. */
@@ -42,7 +56,13 @@ function wasEdited(note: EntityNote): boolean {
     return Number.isFinite(created) && Number.isFinite(updated) && updated - created > 60_000;
 }
 
-function QuickAddNoteDialogInner({ candidateId, candidateName, onClose }: InnerProps) {
+function QuickAddNoteDialogInner({
+    candidateId,
+    candidateName,
+    onClose,
+    pipelineJobId,
+    onActivityChanged,
+}: InnerProps) {
     const titleId = useId();
     const textareaId = useId();
     const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -51,9 +71,10 @@ function QuickAddNoteDialogInner({ candidateId, candidateName, onClose }: InnerP
     const [editText, setEditText] = useState('');
     const queryClient = useQueryClient();
 
-    const { notes, isLoading, createNote, updateNote, isCreating, isUpdating } = useNotes({
-        candidate: candidateId,
-    });
+    const { notes, isLoading, createNote, updateNote, isCreating, isUpdating } = useNotes(
+        { candidate: candidateId },
+        { pipelineJobId },
+    );
     const history = useMemo(() => sortNotesNewestFirst(notes), [notes]);
 
     useEffect(() => {
@@ -75,11 +96,14 @@ function QuickAddNoteDialogInner({ candidateId, candidateName, onClose }: InnerP
             // Stay open so the new entry is visible on top of the history.
             setDraft('');
             await refreshNotes();
+            if (pipelineJobId != null && pipelineJobId !== '') {
+                onActivityChanged?.();
+            }
             textareaRef.current?.focus();
         } catch {
             // useNotes surfaces the failure as a toast; keep the draft so it is not lost.
         }
-    }, [createNote, draft, isCreating, refreshNotes]);
+    }, [createNote, draft, isCreating, onActivityChanged, pipelineJobId, refreshNotes]);
 
     const startEdit = useCallback((note: EntityNote) => {
         setEditingId(note.id);
@@ -98,10 +122,13 @@ function QuickAddNoteDialogInner({ candidateId, candidateName, onClose }: InnerP
             await updateNote({ noteId: editingId, note });
             cancelEdit();
             await refreshNotes();
+            if (pipelineJobId != null && pipelineJobId !== '') {
+                onActivityChanged?.();
+            }
         } catch {
             // useNotes surfaces the failure as a toast; keep the edit open.
         }
-    }, [cancelEdit, editText, editingId, isUpdating, refreshNotes, updateNote]);
+    }, [cancelEdit, editText, editingId, isUpdating, onActivityChanged, pipelineJobId, refreshNotes, updateNote]);
 
     // Escape first leaves an inline edit, then closes. It must not reach the window behind.
     useEffect(() => {

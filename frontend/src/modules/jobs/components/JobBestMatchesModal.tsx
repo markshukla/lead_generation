@@ -2602,6 +2602,8 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                 candidateId={quickNoteCandidate?.id ?? null}
                 candidateName={quickNoteCandidate?.name}
                 onClose={() => setQuickNoteCandidate(null)}
+                pipelineJobId={jobIdNum}
+                onActivityChanged={onPipelineChanged}
             />
             <JobScreeningOverviewModal
                 open={showScreeningOverview}
@@ -2609,6 +2611,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                 jobTitle={title}
                 companyName={displayJob.lead?.company_name ?? null}
                 onClose={() => setShowScreeningOverview(false)}
+                onActivityChanged={onPipelineChanged}
             />
             <ShortlistStatusReportModal
                 open={showShortlistReport}

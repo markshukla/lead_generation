@@ -94,6 +94,12 @@ class NoteCreateSerializer(serializers.ModelSerializer):
         allow_null=True,
         required=False,
     )
+    pipeline_job_id = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        write_only=True,
+        help_text="When creating a candidate note from a job shortlist, bumps that job's activity.",
+    )
 
     class Meta:
         model  = Note
@@ -104,6 +110,7 @@ class NoteCreateSerializer(serializers.ModelSerializer):
             "candidate",
             "job_description",
             "note",
+            "pipeline_job_id",
             "created_at",
             "updated_at",
         )
@@ -116,15 +123,29 @@ class NoteCreateSerializer(serializers.ModelSerializer):
         company_id = request.headers.get("X-Company-Id") if request else None
         if user is None or not user.is_authenticated:
             raise serializers.ValidationError("Authentication required.")
-        return _validate_note_target_access(attrs, user=user, company_id=company_id)
+        attrs = _validate_note_target_access(attrs, user=user, company_id=company_id)
+        pipeline_job_id = attrs.get("pipeline_job_id")
+        if pipeline_job_id is not None:
+            if attrs.get("candidate") is None:
+                raise serializers.ValidationError(
+                    {"pipeline_job_id": ["pipeline_job_id requires a candidate note target."]}
+                )
+        return attrs
 
 
 class NoteUpdateSerializer(serializers.ModelSerializer):
     """Partial update — only the note text is editable."""
 
+    pipeline_job_id = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        write_only=True,
+        help_text="When editing a candidate note from a job shortlist, bumps that job's activity.",
+    )
+
     class Meta:
         model  = Note
-        fields = ("note",)
+        fields = ("note", "pipeline_job_id")
 
     def validate(self, attrs):
         if "note" in attrs and not str(attrs["note"]).strip():

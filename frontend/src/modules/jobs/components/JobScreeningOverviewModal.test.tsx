@@ -67,7 +67,7 @@ const screenedCandidate = row({
 
 const unscreenedCandidate = row({ candidate_id: 2, candidate_name: 'Ravi Patel' });
 
-function renderModal(open = true) {
+function renderModal(open = true, onActivityChanged?: () => void) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const onClose = vi.fn();
     const utils = render(
@@ -78,6 +78,7 @@ function renderModal(open = true) {
                 jobTitle="Senior React Engineer"
                 companyName="Acme Corp"
                 onClose={onClose}
+                onActivityChanged={onActivityChanged}
             />
         </QueryClientProvider>,
     );
@@ -985,6 +986,39 @@ describe('JobScreeningOverviewModal', () => {
 
         await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
         expect(screen.queryByText('Screening saved.')).toBeNull();
+    });
+
+    it('calls onActivityChanged once after a successful screening save', async () => {
+        fetchJobScreeningOverview.mockResolvedValue([screenedCandidate, unscreenedCandidate]);
+        saveInterviewQna.mockResolvedValue({
+            id: 31,
+            interview_round: 'Recruiter',
+            interview_status: 'scheduled',
+            candidate_answer: [],
+        });
+        const onActivityChanged = vi.fn();
+        renderModal(true, onActivityChanged);
+        await selectCandidate('2');
+
+        fireEvent.change(screen.getByLabelText('Question 1'), {
+            target: { value: 'Availability?' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+        await waitFor(() => expect(saveInterviewQna).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(onActivityChanged).toHaveBeenCalledTimes(1));
+    });
+
+    it('does not call onActivityChanged when screening save fails', async () => {
+        fetchJobScreeningOverview.mockResolvedValue([screenedCandidate]);
+        saveInterviewQna.mockRejectedValue(new Error('nope'));
+        const onActivityChanged = vi.fn();
+        renderModal(true, onActivityChanged);
+        await selectCandidate('1');
+        fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+        await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
+        expect(onActivityChanged).not.toHaveBeenCalled();
     });
 
     it('still loads the form when the job has no shortlisted candidates', async () => {

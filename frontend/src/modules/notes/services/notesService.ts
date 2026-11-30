@@ -40,8 +40,19 @@ function bulkParamKey(scope: NoteBulkScope): string {
     return scope === 'candidate' ? 'candidate__in' : 'job_description__in';
 }
 
-function buildCreatePayload(target: NoteListParams, note: string): Record<string, string | number> {
-    return { ...buildListParams(target), note };
+function buildCreatePayload(
+    target: NoteListParams,
+    note: string,
+    pipelineJobId?: number | string,
+): Record<string, string | number> {
+    const body: Record<string, string | number> = { ...buildListParams(target), note };
+    if (pipelineJobId != null && pipelineJobId !== '' && 'candidate' in target) {
+        const id = Number(pipelineJobId);
+        if (Number.isFinite(id) && id > 0) {
+            body.pipeline_job_id = id;
+        }
+    }
+    return body;
 }
 
 export const notesService = {
@@ -62,13 +73,23 @@ export const notesService = {
         return parseNotesList(unwrapApiResponse<NotesListPayload>(response.data));
     },
 
-    async create(target: NoteListParams, note: string) {
-        const response = await apiClient.post(API_ROUTES.notes.list, buildCreatePayload(target, note));
+    async create(target: NoteListParams, note: string, pipelineJobId?: number | string) {
+        const response = await apiClient.post(
+            API_ROUTES.notes.list,
+            buildCreatePayload(target, note, pipelineJobId),
+        );
         return unwrapApiResponse<EntityNote>(response.data);
     },
 
-    async update(noteId: number | string, note: string) {
-        const response = await apiClient.patch(API_ROUTES.notes.detail(noteId), { note });
+    async update(noteId: number | string, note: string, pipelineJobId?: number | string) {
+        const body: Record<string, string | number> = { note };
+        if (pipelineJobId != null && pipelineJobId !== '') {
+            const id = Number(pipelineJobId);
+            if (Number.isFinite(id) && id > 0) {
+                body.pipeline_job_id = id;
+            }
+        }
+        const response = await apiClient.patch(API_ROUTES.notes.detail(noteId), body);
         return unwrapApiResponse<EntityNote>(response.data);
     },
 

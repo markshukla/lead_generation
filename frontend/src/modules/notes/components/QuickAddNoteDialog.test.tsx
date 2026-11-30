@@ -23,7 +23,19 @@ function makeNote(id: number, note: string, created_at: string, updated_at = cre
     return { id, user: 1, lead: null, candidate: 42, job_description: null, note, created_at, updated_at };
 }
 
-function renderDialog(open = true, candidateId: number | null = 42) {
+type RenderDialogOptions = {
+    open?: boolean;
+    candidateId?: number | null;
+    pipelineJobId?: number;
+    onActivityChanged?: () => void;
+};
+
+function renderDialog({
+    open = true,
+    candidateId = 42,
+    pipelineJobId,
+    onActivityChanged,
+}: RenderDialogOptions = {}) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const onClose = vi.fn();
     render(
@@ -33,6 +45,8 @@ function renderDialog(open = true, candidateId: number | null = 42) {
                 candidateId={candidateId}
                 candidateName="Jordan Lee"
                 onClose={onClose}
+                pipelineJobId={pipelineJobId}
+                onActivityChanged={onActivityChanged}
             />
         </QueryClientProvider>,
     );
@@ -47,12 +61,12 @@ afterEach(() => {
 
 describe('QuickAddNoteDialog', () => {
     it('renders nothing when closed', () => {
-        renderDialog(false);
+        renderDialog({ open: false });
         expect(screen.queryByRole('dialog')).toBeNull();
     });
 
     it('renders nothing without a candidate', () => {
-        renderDialog(true, null);
+        renderDialog({ candidateId: null });
         expect(screen.queryByRole('dialog')).toBeNull();
     });
 
@@ -170,5 +184,71 @@ describe('QuickAddNoteDialog', () => {
         const { onClose } = renderDialog();
         fireEvent.keyDown(window, { key: 'Escape' });
         expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    describe('job activity callback (shortlist context)', () => {
+        it('calls onActivityChanged once after successful note create when pipelineJobId is set', async () => {
+            createNote.mockResolvedValue({ id: 1, note: 'Shortlist note' });
+            const onActivityChanged = vi.fn();
+            renderDialog({ pipelineJobId: 99, onActivityChanged });
+
+            fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Shortlist note' } });
+            fireEvent.click(screen.getByRole('button', { name: /save note/i }));
+
+            await waitFor(() => expect(createNote).toHaveBeenCalledWith('Shortlist note'));
+            await waitFor(() => expect(onActivityChanged).toHaveBeenCalledTimes(1));
+        });
+
+        it('does not call onActivityChanged when note create fails', async () => {
+            createNote.mockRejectedValue(new Error('nope'));
+            const onActivityChanged = vi.fn();
+            renderDialog({ pipelineJobId: 99, onActivityChanged });
+
+            fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Fails' } });
+            fireEvent.click(screen.getByRole('button', { name: /save note/i }));
+
+            await waitFor(() => expect(createNote).toHaveBeenCalled());
+            expect(onActivityChanged).not.toHaveBeenCalled();
+        });
+
+        it('calls onActivityChanged after successful note edit when pipelineJobId is set', async () => {
+            notesState.notes = [makeNote(7, 'Old text', '2026-11-01T10:00:00Z')];
+            updateNote.mockResolvedValue(makeNote(7, 'New text', '2026-11-01T10:00:00Z', '2026-11-03T10:00:00Z'));
+            const onActivityChanged = vi.fn();
+            renderDialog({ pipelineJobId: 42, onActivityChanged });
+
+            fireEvent.click(screen.getByRole('button', { name: /edit note/i }));
+            fireEvent.change(screen.getByLabelText('Edit note'), { target: { value: 'New text' } });
+            fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+            await waitFor(() => expect(updateNote).toHaveBeenCalledWith({ noteId: 7, note: 'New text' }));
+            await waitFor(() => expect(onActivityChanged).toHaveBeenCalledTimes(1));
+        });
+
+        it('does not call onActivityChanged when note edit fails', async () => {
+            notesState.notes = [makeNote(7, 'Old text', '2026-11-01T10:00:00Z')];
+            updateNote.mockRejectedValue(new Error('nope'));
+            const onActivityChanged = vi.fn();
+            renderDialog({ pipelineJobId: 42, onActivityChanged });
+
+            fireEvent.click(screen.getByRole('button', { name: /edit note/i }));
+            fireEvent.change(screen.getByLabelText('Edit note'), { target: { value: 'New text' } });
+            fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+            await waitFor(() => expect(updateNote).toHaveBeenCalled());
+            expect(onActivityChanged).not.toHaveBeenCalled();
+        });
+
+        it('does not call onActivityChanged for general candidate notes without pipelineJobId', async () => {
+            createNote.mockResolvedValue({ id: 1, note: 'General' });
+            const onActivityChanged = vi.fn();
+            renderDialog({ onActivityChanged });
+
+            fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'General' } });
+            fireEvent.click(screen.getByRole('button', { name: /save note/i }));
+
+            await waitFor(() => expect(createNote).toHaveBeenCalled());
+            expect(onActivityChanged).not.toHaveBeenCalled();
+        });
     });
 });

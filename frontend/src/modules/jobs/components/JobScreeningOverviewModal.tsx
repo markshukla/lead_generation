@@ -38,6 +38,7 @@ type Props = {
     jobTitle: string;
     companyName?: string | null;
     onClose: () => void;
+    onActivityChanged?: () => void;
 };
 
 const INPUT_CLASS =
@@ -94,6 +95,7 @@ function JobScreeningOverviewModalInner({
     jobTitle,
     companyName,
     onClose,
+    onActivityChanged,
 }: Props) {
     const titleId = useId();
     const dialogRef = useRef<HTMLDivElement>(null);
@@ -347,6 +349,7 @@ function JobScreeningOverviewModalInner({
                                     onRoundChange={selectedRow ? handleFormRoundChange : undefined}
                                     onSaved={handleSaved}
                                     onDefaultsSaved={handleDefaultsSaved}
+                                    onActivityChanged={onActivityChanged}
                                 />
                             )}
                         </div>
@@ -478,6 +481,7 @@ type CandidateScreeningFormProps = {
     onRoundChange?: (round: string) => void;
     onSaved: (row: ScreeningOverviewRow) => void;
     onDefaultsSaved: (round: string, questions: string[]) => void;
+    onActivityChanged?: () => void;
 };
 
 /** One editable question/answer pair; `id` is the saved row id or a client id. */
@@ -582,6 +586,7 @@ function CandidateScreeningForm({
     onRoundChange,
     onSaved,
     onDefaultsSaved,
+    onActivityChanged,
 }: CandidateScreeningFormProps) {
     const totalScoreId = useId();
     const interviewerId = useId();
@@ -835,6 +840,7 @@ function CandidateScreeningForm({
             setRound(savedRoundName);
             setCustomRound(false);
             setSavedMessage('Screening saved.');
+            onActivityChanged?.();
         } catch (err) {
             setError(getApiError(err) || 'Failed to save screening.');
         } finally {
@@ -846,6 +852,7 @@ function CandidateScreeningForm({
         hasCandidate,
         interviewer,
         jobId,
+        onActivityChanged,
         onSaved,
         round,
         row,

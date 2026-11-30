@@ -79,16 +79,27 @@ class NoteViewSet(SuccessResponseEnvelopeMixin, viewsets.ModelViewSet):
         return NoteListSerializer
 
     def perform_create(self, serializer):
+        validated_data = dict(serializer.validated_data)
+        pipeline_job_id = validated_data.pop("pipeline_job_id", None)
+        company_id = self.request.headers.get("X-Company-Id") or None
         instance = note_services.create_note(
-            validated_data=serializer.validated_data,
+            validated_data=validated_data,
             user=self.request.user,
+            company_id=company_id,
+            pipeline_job_id=pipeline_job_id,
         )
         serializer.instance = instance
 
     def perform_update(self, serializer):
+        validated_data = dict(serializer.validated_data)
+        pipeline_job_id = validated_data.pop("pipeline_job_id", None)
+        company_id = self.request.headers.get("X-Company-Id") or None
         note_services.update_note(
             instance=serializer.instance,
-            validated_data=serializer.validated_data,
+            validated_data=validated_data,
+            user=self.request.user,
+            company_id=company_id,
+            pipeline_job_id=pipeline_job_id,
         )
 
     def perform_destroy(self, instance):

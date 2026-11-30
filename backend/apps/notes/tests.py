@@ -1,8 +1,10 @@
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from apps.candidates.models import Candidate
+from apps.candidates.choices import CandidateJobStage
+from apps.candidates.models import Candidate, CandidateJobCorelation
 from apps.jobs.models import JobDescription
 from apps.leads.models import Lead
 from apps.notes.models import Note
@@ -257,3 +259,236 @@ class NoteApiTests(APITestCase):
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_candidate_note_with_pipeline_job_id_bumps_last_activity_at(self):
+        stale = timezone.now() - timezone.timedelta(days=30)
+        JobDescription.objects.filter(pk=self.job.pk).update(last_activity_at=stale)
+        self.job.refresh_from_db()
+        CandidateJobCorelation.objects.create(
+            candidate=self.candidate,
+            job_description=self.job,
+            lead=self.lead,
+            stage=CandidateJobStage.SHORTLISTED,
+        )
+        other_job = JobDescription.objects.create(
+            lead=self.lead,
+            owner=self.user,
+            industry_designation="Other Role",
+        )
+        JobDescription.objects.filter(pk=other_job.pk).update(last_activity_at=stale)
+        other_job.refresh_from_db()
+
+        response = self.client.post(
+            self.list_url,
+            {
+                "candidate": self.candidate.id,
+                "note": "Shortlist follow-up",
+                "pipeline_job_id": self.job.id,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.job.refresh_from_db()
+        other_job.refresh_from_db()
+        self.assertGreater(self.job.last_activity_at, stale)
+        self.assertEqual(other_job.last_activity_at, stale)
+
+    def test_candidate_note_without_pipeline_job_id_does_not_bump_job(self):
+        stale = timezone.now() - timezone.timedelta(days=30)
+        JobDescription.objects.filter(pk=self.job.pk).update(last_activity_at=stale)
+        self.job.refresh_from_db()
+        CandidateJobCorelation.objects.create(
+            candidate=self.candidate,
+            job_description=self.job,
+            lead=self.lead,
+            stage=CandidateJobStage.SHORTLISTED,
+        )
+        response = self.client.post(
+            self.list_url,
+            {"candidate": self.candidate.id, "note": "Generic note"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.last_activity_at, stale)
+
+    def test_candidate_note_update_noop_does_not_bump_job(self):
+        stale = timezone.now() - timezone.timedelta(days=30)
+        JobDescription.objects.filter(pk=self.job.pk).update(last_activity_at=stale)
+        self.job.refresh_from_db()
+        CandidateJobCorelation.objects.create(
+            candidate=self.candidate,
+            job_description=self.job,
+            lead=self.lead,
+            stage=CandidateJobStage.SHORTLISTED,
+        )
+        note = Note.objects.create(
+            user=self.user,
+            candidate=self.candidate,
+            note="Same text",
+        )
+        response = self.client.patch(
+            f"{self.list_url}{note.id}/",
+            {"note": "Same text", "pipeline_job_id": self.job.id},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.last_activity_at, stale)
+
+    def test_candidate_note_rejects_pipeline_without_shortlist_link(self):
+        response = self.client.post(
+            self.list_url,
+            {
+                "candidate": self.candidate.id,
+                "note": "No link",
+                "pipeline_job_id": self.job.id,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(Note.objects.filter(candidate=self.candidate, note="No link").exists())
+
+    def test_candidate_note_patch_text_change_bumps_only_target_job_last_activity(self):
+        stale = timezone.now() - timezone.timedelta(days=30)
+        JobDescription.objects.filter(pk=self.job.pk).update(last_activity_at=stale)
+        self.job.refresh_from_db()
+        other_job = JobDescription.objects.create(
+            lead=self.lead,
+            owner=self.user,
+            industry_designation="Parallel Opening",
+        )
+        JobDescription.objects.filter(pk=other_job.pk).update(last_activity_at=stale)
+        other_job.refresh_from_db()
+        CandidateJobCorelation.objects.create(
+            candidate=self.candidate,
+            job_description=self.job,
+            lead=self.lead,
+            stage=CandidateJobStage.SHORTLISTED,
+        )
+        CandidateJobCorelation.objects.create(
+            candidate=self.candidate,
+            job_description=other_job,
+            lead=self.lead,
+            stage=CandidateJobStage.SHORTLISTED,
+        )
+        note = Note.objects.create(
+            user=self.user,
+            candidate=self.candidate,
+            note="Initial shortlist note",
+        )
+
+        response = self.client.patch(
+            f"{self.list_url}{note.id}/",
+            {
+                "note": "Updated shortlist note",
+                "pipeline_job_id": self.job.id,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        note.refresh_from_db()
+        self.assertEqual(note.note, "Updated shortlist note")
+        self.job.refresh_from_db()
+        other_job.refresh_from_db()
+        self.assertGreater(self.job.last_activity_at, stale)
+        self.assertEqual(other_job.last_activity_at, stale)
+
+    def test_candidate_note_rejects_withdrawn_link_on_create(self):
+        stale = timezone.now() - timezone.timedelta(days=30)
+        JobDescription.objects.filter(pk=self.job.pk).update(last_activity_at=stale)
+        self.job.refresh_from_db()
+        CandidateJobCorelation.objects.create(
+            candidate=self.candidate,
+            job_description=self.job,
+            lead=self.lead,
+            stage=CandidateJobStage.WITHDRAWN,
+        )
+        response = self.client.post(
+            self.list_url,
+            {
+                "candidate": self.candidate.id,
+                "note": "Should not persist",
+                "pipeline_job_id": self.job.id,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(
+            Note.objects.filter(candidate=self.candidate, note="Should not persist").exists()
+        )
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.last_activity_at, stale)
+
+    def test_candidate_note_rejects_withdrawn_link_on_patch(self):
+        stale = timezone.now() - timezone.timedelta(days=30)
+        JobDescription.objects.filter(pk=self.job.pk).update(last_activity_at=stale)
+        self.job.refresh_from_db()
+        CandidateJobCorelation.objects.create(
+            candidate=self.candidate,
+            job_description=self.job,
+            lead=self.lead,
+            stage=CandidateJobStage.WITHDRAWN,
+        )
+        note = Note.objects.create(
+            user=self.user,
+            candidate=self.candidate,
+            note="Before edit",
+        )
+        response = self.client.patch(
+            f"{self.list_url}{note.id}/",
+            {
+                "note": "After edit",
+                "pipeline_job_id": self.job.id,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        note.refresh_from_db()
+        self.assertEqual(note.note, "Before edit")
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.last_activity_at, stale)
+
+    def test_candidate_note_foreign_pipeline_job_id_rejected_without_activity_bump(self):
+        stale = timezone.now() - timezone.timedelta(days=30)
+        JobDescription.objects.filter(pk=self.job.pk).update(last_activity_at=stale)
+        self.job.refresh_from_db()
+        other_lead = Lead.objects.create(
+            owner=self.other_user,
+            first_name="Foreign",
+            last_name="Co",
+            email="foreign.co@example.com",
+            company_name="Foreign Co",
+        )
+        foreign_job = JobDescription.objects.create(
+            lead=other_lead,
+            owner=self.other_user,
+            industry_designation="Hidden Role",
+        )
+        foreign_stale = timezone.now() - timezone.timedelta(days=60)
+        JobDescription.objects.filter(pk=foreign_job.pk).update(last_activity_at=foreign_stale)
+        foreign_job.refresh_from_db()
+        CandidateJobCorelation.objects.create(
+            candidate=self.candidate,
+            job_description=self.job,
+            lead=self.lead,
+            stage=CandidateJobStage.SHORTLISTED,
+        )
+
+        response = self.client.post(
+            self.list_url,
+            {
+                "candidate": self.candidate.id,
+                "note": "Cross-company attempt",
+                "pipeline_job_id": foreign_job.id,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(
+            Note.objects.filter(candidate=self.candidate, note="Cross-company attempt").exists()
+        )
+        self.job.refresh_from_db()
+        foreign_job.refresh_from_db()
+        self.assertEqual(self.job.last_activity_at, stale)
+        self.assertEqual(foreign_job.last_activity_at, foreign_stale)
