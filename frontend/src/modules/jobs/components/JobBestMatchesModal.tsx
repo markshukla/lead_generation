@@ -32,7 +32,9 @@ import {
     patchCandidateCoordinatorInList,
 } from '@/modules/candidates/components/CandidateJobCoordinatorSelect';
 import { BestMatchNotesCell } from '@/modules/jobs/components/BestMatchNotesCell';
+import { BestMatchCoreSkillsEditorDialog } from '@/modules/jobs/components/BestMatchCoreSkillsEditorDialog';
 import { QuickAddNoteDialog } from '@/modules/notes/components/QuickAddNoteDialog';
+import { normalizeAutofillArray } from '@/modules/candidates/resume/resumeAutofillUtils';
 import { useBulkNotesPreview } from '@/modules/notes/hooks/useBulkNotesPreview';
 import { candidateKeys, invalidateCandidatePipelineCaches } from '@/modules/candidates/queryKeys';
 import { PHONE_EXAMPLE_PLACEHOLDER } from '@/modules/candidates/validation/candidateValidation';
@@ -220,6 +222,7 @@ const BEST_MATCH_COLUMNS = [
     { width: '8.5%' }, // candidate coordinator
     { width: '3.5%' }, // ATS
     { width: '5.25%' }, // notes
+    { width: '5%' }, // core skills
     { width: '5%' }, // title
     { width: '5.5%' }, // exp. salary
     { width: '8.5%' }, // joining
@@ -752,6 +755,12 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
     const [quickNoteCandidate, setQuickNoteCandidate] = useState<{ id: number | string; name: string } | null>(
         null,
     );
+    const [coreSkillsEditorCandidate, setCoreSkillsEditorCandidate] = useState<{
+        id: number | string;
+        name: string;
+        skills?: string[] | null;
+    } | null>(null);
+    const [coreSkillsSavingId, setCoreSkillsSavingId] = useState<string | null>(null);
     const [sort, setSort] = useState<SortState>(null);
     const [windowRect, setWindowRect] = useState<WindowRect>(() => initialWindowRect());
     const [isDragging, setIsDragging] = useState(false);
@@ -913,6 +922,49 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
             onPipelineChanged?.();
         },
         [bestMatchQueryKey, jobIdNum, onPipelineChanged, queryClient],
+    );
+
+    const saveCoreSkillsForEditor = useCallback(
+        async (skills: string[]) => {
+            const target = coreSkillsEditorCandidate;
+            if (!target) {
+                throw new Error('No candidate selected for core skills.');
+            }
+            const id = target.id;
+            setCoreSkillsSavingId(String(id));
+            try {
+                const data: Partial<CreateCandidatePayload> = { skills };
+                if (Number.isFinite(jobIdNum) && jobIdNum > 0) {
+                    data.pipeline_job_id = jobIdNum;
+                }
+                const updated = await patchCandidate.mutateAsync({ id, data });
+                queryClient.setQueryData<{ rows: Candidate[]; count: number } | undefined>(
+                    bestMatchQueryKey,
+                    (current) => {
+                        if (!current) return current;
+                        const nextSkills = normalizeAutofillArray(updated.skills ?? skills);
+                        return {
+                            ...current,
+                            rows: current.rows.map((row) =>
+                                String(row.id) === String(id) ? { ...row, skills: nextSkills } : row,
+                            ),
+                        };
+                    },
+                );
+                onPipelineChanged?.();
+                return updated;
+            } finally {
+                setCoreSkillsSavingId(null);
+            }
+        },
+        [
+            bestMatchQueryKey,
+            coreSkillsEditorCandidate,
+            jobIdNum,
+            onPipelineChanged,
+            patchCandidate,
+            queryClient,
+        ],
     );
 
     useEffect(() => {
@@ -2069,6 +2121,9 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                             </span>
                                         </span>
                                     </th>
+                                    <th className={cn(BEST_MATCH_TH, 'normal-case')}>
+                                        <PlainHeaderLabel label="Core skills" />
+                                    </th>
                                     <th className={cn(BEST_MATCH_TH, 'normal-case')}><PlainHeaderLabel label="Title" /></th>
                                     <th className={cn(BEST_MATCH_TH, 'normal-case')}>
                                         <SortHeader label="Exp. salary" sortKey="expected_ctc" sort={sort} onSort={toggleSort} align="center" />
@@ -2296,6 +2351,58 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                                                         })
                                                     }
                                                 />
+                                            </td>
+                                            <td
+                                                className={cn(BEST_MATCH_TD, 'bg-slate-50/40 group-hover:bg-purple-50')}
+                                                onClick={(e) => e.stopPropagation()}
+                                                onDoubleClick={(e) => e.stopPropagation()}
+                                            >
+                                                {coreSkillsSavingId === String(c.id) ? (
+                                                    <span
+                                                        className="inline-flex w-full items-center justify-center gap-1 text-[12px] text-slate-400"
+                                                        aria-busy="true"
+                                                    >
+                                                        <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+                                                        <span className="sr-only">Saving core skills</span>
+                                                    </span>
+                                                ) : (
+                                                    <div className="flex min-w-0 items-center gap-0.5">
+                                                        {(() => {
+                                                            const skillsPreview = normalizeAutofillArray(c.skills ?? []);
+                                                            const label = skillsPreview.length
+                                                                ? skillsPreview.join(', ')
+                                                                : '';
+                                                            return label ? (
+                                                                <span
+                                                                    className="min-w-0 flex-1 truncate text-left text-[12px] text-slate-700"
+                                                                    title={label}
+                                                                >
+                                                                    {label}
+                                                                </span>
+                                                            ) : (
+                                                                <span className="min-w-0 flex-1 text-center text-[12px] text-slate-400">
+                                                                    —
+                                                                </span>
+                                                            );
+                                                        })()}
+                                                        <button
+                                                            type="button"
+                                                            title="Edit core skills"
+                                                            aria-label={`Edit core skills for ${c.full_name || 'candidate'}`}
+                                                            disabled={coreSkillsSavingId !== null}
+                                                            onClick={() =>
+                                                                setCoreSkillsEditorCandidate({
+                                                                    id: c.id,
+                                                                    name: c.full_name ?? '',
+                                                                    skills: c.skills,
+                                                                })
+                                                            }
+                                                            className="shrink-0 rounded-md p-0.5 text-slate-400 transition hover:bg-slate-100 hover:text-purple-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 disabled:opacity-50"
+                                                        >
+                                                            <Pencil className="h-3 w-3" aria-hidden />
+                                                        </button>
+                                                    </div>
+                                                )}
                                             </td>
                                             <td
                                                 className={cn(BEST_MATCH_TD_TRUNC, BEST_MATCH_EDITABLE_CELL, 'group-hover:bg-purple-50')}
@@ -2604,6 +2711,23 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
                 onClose={() => setQuickNoteCandidate(null)}
                 pipelineJobId={jobIdNum}
                 onActivityChanged={onPipelineChanged}
+            />
+            <BestMatchCoreSkillsEditorDialog
+                key={
+                    coreSkillsEditorCandidate
+                        ? String(coreSkillsEditorCandidate.id)
+                        : 'core-skills-closed'
+                }
+                open={coreSkillsEditorCandidate !== null}
+                candidateName={coreSkillsEditorCandidate?.name}
+                initialSkills={coreSkillsEditorCandidate?.skills}
+                isSaving={coreSkillsSavingId !== null}
+                onClose={() => {
+                    if (coreSkillsSavingId === null) {
+                        setCoreSkillsEditorCandidate(null);
+                    }
+                }}
+                saveSkills={saveCoreSkillsForEditor}
             />
             <JobScreeningOverviewModal
                 open={showScreeningOverview}
