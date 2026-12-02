@@ -408,9 +408,13 @@ def _extract_text_from_file_field(
     details["parser"] = parser
     storage_key = details["file_name"]
 
+    storage = getattr(file_field, "storage", None)
+    storage_exists = getattr(storage, "exists", None)
+    storage_open = getattr(storage, "open", None)
+
     try:
-        if storage_key and hasattr(file_field, "storage") and hasattr(file_field.storage, "exists"):
-            if not file_field.storage.exists(storage_key):
+        if storage_key and callable(storage_exists):
+            if not storage_exists(storage_key):
                 details["storage_missing"] = True
                 details["storage_key"] = storage_key
                 logger.warning(
@@ -420,15 +424,28 @@ def _extract_text_from_file_field(
                 )
                 return None, parser, details
 
-        file_field.open("rb")
-        try:
-            text = extract_document_text(
-                file_field,
-                supported_extensions=supported_extensions,
-                unsupported_message=f"Unsupported {resource_label} format.",
-            )
-        finally:
-            file_field.close()
+        if storage_key and storage is not None and callable(storage_open):
+            with storage_open(storage_key, "rb") as stream:
+                if not getattr(stream, "name", None):
+                    try:
+                        stream.name = storage_key
+                    except AttributeError:
+                        pass
+                text = extract_document_text(
+                    stream,
+                    supported_extensions=supported_extensions,
+                    unsupported_message=f"Unsupported {resource_label} format.",
+                )
+        else:
+            file_field.open("rb")
+            try:
+                text = extract_document_text(
+                    file_field,
+                    supported_extensions=supported_extensions,
+                    unsupported_message=f"Unsupported {resource_label} format.",
+                )
+            finally:
+                file_field.close()
         stripped = (text or "").strip()
         details["extracted_text_length"] = len(stripped)
         if not stripped:
@@ -533,7 +550,40 @@ def synthesize_candidate_text_from_fields(candidate: Candidate) -> str:
     return "\n".join(parts).strip()
 
 
-def resolve_resume_text(candidate: Candidate) -> tuple[str | None, str | None, dict[str, Any]]:
+def _resume_text_from_file_extraction(
+    candidate: Candidate,
+    text: str | None,
+    extract_details: dict[str, Any],
+) -> tuple[str | None, str | None, dict[str, Any]]:
+    details: dict[str, Any] = {
+        "resume_exists": bool(getattr(candidate, "resume", None)),
+        "resume_raw_text_length": _text_length(getattr(candidate, "resume_raw_text", None)),
+        "resume_ai_recovery_length": _text_length(getattr(candidate, "resume_ai_recovery_text", None)),
+    }
+    details.update(extract_details)
+    details["source"] = "resume_file_extraction"
+    profile_summary = synthesize_candidate_text_from_fields(candidate)
+
+    if text and text.strip():
+        if profile_summary:
+            return (
+                f"Candidate Profile Overview:\n{profile_summary}\n\nResume Details:\n{text}",
+                None,
+                details,
+            )
+        return text, None, details
+    if extract_details.get("storage_missing"):
+        return None, ats_errors.RESUME_TEXT_EXTRACTION_FAILED, details
+    if extract_details.get("extraction_error"):
+        return None, ats_errors.RESUME_TEXT_EXTRACTION_FAILED, details
+    return None, ats_errors.RESUME_TEXT_EMPTY, details
+
+
+def resolve_resume_text(
+    candidate: Candidate,
+    *,
+    cached_file_extraction: tuple[str | None, dict[str, Any]] | None = None,
+) -> tuple[str | None, str | None, dict[str, Any]]:
     """
     Resolve resume plain text.
 
@@ -563,23 +613,16 @@ def resolve_resume_text(candidate: Candidate) -> tuple[str | None, str | None, d
         return ai_recovery, None, details
 
     if candidate.resume:
+        if cached_file_extraction is not None:
+            cached_text, cached_details = cached_file_extraction
+            return _resume_text_from_file_extraction(candidate, cached_text, cached_details)
+
         text, _, extract_details = _extract_text_from_file_field(
             candidate.resume,
             supported_extensions=RESUME_EXTENSIONS,
             resource_label="resume",
         )
-        details.update(extract_details)
-        details["source"] = "resume_file_extraction"
-
-        if text:
-            if profile_summary:
-                return f"Candidate Profile Overview:\n{profile_summary}\n\nResume Details:\n{text}", None, details
-            return text, None, details
-        if extract_details.get("storage_missing"):
-            return None, ats_errors.RESUME_TEXT_EXTRACTION_FAILED, details
-        if extract_details.get("extraction_error"):
-            return None, ats_errors.RESUME_TEXT_EXTRACTION_FAILED, details
-        return None, ats_errors.RESUME_TEXT_EMPTY, details
+        return _resume_text_from_file_extraction(candidate, text, extract_details)
 
     if profile_summary:
         details["source"] = "structured_fields"
@@ -687,7 +730,11 @@ def extract_and_persist_resume_raw_text(
         document_text, extract_details = _extract_document_text_from_file_field(candidate.resume)
         if has_persistable_document_text(document_text):
             persist_resume_raw_text(candidate, document_text or "")
-        return resolve_resume_text(candidate)
+            return resolve_resume_text(candidate)
+        return resolve_resume_text(
+            candidate,
+            cached_file_extraction=(document_text, extract_details),
+        )
 
     return resolve_resume_text(candidate)
 

@@ -28,6 +28,7 @@ class AtsErrorCatalogTests(SimpleTestCase):
             ats_errors.GEMINI_AUTH_FAILED,
             ats_errors.GEMINI_TIMEOUT,
             ats_errors.GEMINI_RATE_LIMIT,
+            ats_errors.GEMINI_MODEL_UNAVAILABLE,
             ats_errors.GEMINI_INTERNAL_ERROR,
             ats_errors.GEMINI_INVALID_RESPONSE,
             ats_errors.ATS_SCORING_FAILED,
@@ -204,6 +205,14 @@ class GeminiExceptionClassificationTests(SimpleTestCase):
 
         code = classify_gemini_exception(Exception("429 Resource exhausted quota"))
         self.assertEqual(code, ats_errors.GEMINI_RATE_LIMIT)
+
+    def test_classify_model_not_found(self):
+        from apps.candidates.ats.llm_scoring import classify_gemini_exception
+
+        code = classify_gemini_exception(
+            Exception("404 models/gemini-2.0-flash is not found for API version v1beta")
+        )
+        self.assertEqual(code, ats_errors.GEMINI_MODEL_UNAVAILABLE)
 
     def test_classify_auth(self):
         from apps.candidates.ats.llm_scoring import classify_gemini_exception

@@ -8,6 +8,11 @@ import re
 from typing import Any, Callable
 
 from docx import Document
+from docx.document import Document as DocxDocument
+from docx.oxml.table import CT_Tbl
+from docx.oxml.text.paragraph import CT_P
+from docx.table import Table, _Cell
+from docx.text.paragraph import Paragraph
 from pypdf import PdfReader
 
 from core.parsing.exceptions import UnsupportedDocumentError
@@ -151,10 +156,52 @@ def _extract_pdf_text(uploaded_file) -> str:
     return "\n".join(page.extract_text() or "" for page in reader.pages)
 
 
+def _iter_docx_block_items(parent: DocxDocument | _Cell):
+    """Yield paragraphs and tables in document order (supports nested tables in cells)."""
+    if isinstance(parent, DocxDocument):
+        parent_elm = parent.element.body
+    elif isinstance(parent, _Cell):
+        parent_elm = parent._tc
+    else:
+        return
+    for child in parent_elm.iterchildren():
+        if isinstance(child, CT_P):
+            yield Paragraph(child, parent)
+        elif isinstance(child, CT_Tbl):
+            yield Table(child, parent)
+
+
+def _docx_block_container_text(container: DocxDocument | _Cell) -> str:
+    parts: list[str] = []
+    for block in _iter_docx_block_items(container):
+        if isinstance(block, Paragraph):
+            text = block.text.strip()
+            if text:
+                parts.append(text)
+        else:
+            table_text = _docx_table_plain_text(block)
+            if table_text:
+                parts.append(table_text)
+    return "\n".join(parts)
+
+
+def _docx_table_plain_text(table: Table) -> str:
+    row_parts: list[str] = []
+    for row in table.rows:
+        cell_parts: list[str] = []
+        for cell in row.cells:
+            cell_text = _docx_block_container_text(cell)
+            if cell_text:
+                cell_parts.append(cell_text.replace("\n", " "))
+        if cell_parts:
+            row_parts.append(" | ".join(cell_parts))
+    return "\n".join(row_parts)
+
+
 @register_text_extractor(".docx")
 def _extract_docx_text(uploaded_file) -> str:
     document = Document(uploaded_file)
-    return "\n".join(p.text for p in document.paragraphs)
+    return _docx_block_container_text(document)
 
 
 @register_text_extractor(".txt")

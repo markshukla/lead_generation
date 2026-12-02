@@ -3,7 +3,12 @@ import logging
 from typing import Any
 
 from apps.candidates.ats import errors as ats_errors
-from core.ai.gemini_client import GeminiCallError, configure_gemini_api, generate_json_content
+from core.ai.gemini_client import (
+    GeminiCallError,
+    configure_gemini_api,
+    generate_json_content,
+    is_model_not_found_error,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -15,6 +20,8 @@ def classify_gemini_exception(exc: Exception) -> str:
 
     if "api key" in msg or "api_key" in msg or "permission" in msg or "401" in msg:
         return ats_errors.GEMINI_AUTH_FAILED
+    if is_model_not_found_error(exc):
+        return ats_errors.GEMINI_MODEL_UNAVAILABLE
     if "429" in msg or "rate" in msg or "quota" in msg or "resourceexhausted" in type_name:
         return ats_errors.GEMINI_RATE_LIMIT
     if "timeout" in msg or "timed out" in msg or "deadline" in msg:

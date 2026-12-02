@@ -24,6 +24,7 @@ GEMINI_API_KEY_MISSING = "GEMINI_API_KEY_MISSING"
 GEMINI_AUTH_FAILED = "GEMINI_AUTH_FAILED"
 GEMINI_TIMEOUT = "GEMINI_TIMEOUT"
 GEMINI_RATE_LIMIT = "GEMINI_RATE_LIMIT"
+GEMINI_MODEL_UNAVAILABLE = "GEMINI_MODEL_UNAVAILABLE"
 GEMINI_INTERNAL_ERROR = "GEMINI_INTERNAL_ERROR"
 GEMINI_INVALID_RESPONSE = "GEMINI_INVALID_RESPONSE"
 
@@ -110,6 +111,13 @@ ERROR_CATALOG: dict[str, dict[str, Any]] = {
         "suggested_fix": [
             "Wait a few minutes and refresh scores.",
             "Reduce bulk scoring frequency if running many jobs.",
+        ],
+    },
+    GEMINI_MODEL_UNAVAILABLE: {
+        "title": "Gemini model unavailable",
+        "message": "The configured Gemini model is unavailable. Please contact your administrator.",
+        "suggested_fix": [
+            "Verify the Gemini model configuration.",
         ],
     },
     GEMINI_INTERNAL_ERROR: {
