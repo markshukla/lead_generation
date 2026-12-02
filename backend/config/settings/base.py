@@ -180,6 +180,13 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 # ------------------------------------------------------------------------------
+# Service-to-service API (apps/authentication/views/service_views.py)
+# ------------------------------------------------------------------------------
+# Shared key other backends (BDMRecruitScrapper) send in the X-Service-Key header to call
+# /auth/service/* without a user token. Empty = those endpoints are switched off.
+SERVICE_API_KEY = env("SERVICE_API_KEY", default="")
+
+# ------------------------------------------------------------------------------
 # DRF / JWT
 # ------------------------------------------------------------------------------
 REST_FRAMEWORK = {

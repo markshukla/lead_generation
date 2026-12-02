@@ -1,5 +1,6 @@
 from django.urls import path
 from apps.authentication import views
+from apps.authentication.views.service_views import ServiceUserListAPIView
 
 urlpatterns = [
     # Auth (JWT)
@@ -45,4 +46,7 @@ urlpatterns = [
     path("account/delete/reason/", views.DeleteAccountReasonAPIView.as_view(), name="account-delete-reason"),
     path("account/delete/phone-password/", views.DeleteAccountPhonePasswordAPIView.as_view(), name="account-delete-phone-password"),
     path("account/delete/email-google/", views.DeleteAccountEmailGoogleAPIView.as_view(), name="account-delete-email-google"),
+
+    # Service-to-service (X-Service-Key header, no user token): used by BDMRecruitScrapper
+    path("service/users/", ServiceUserListAPIView.as_view(), name="service-users"),
 ]
