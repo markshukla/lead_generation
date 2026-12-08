@@ -175,6 +175,172 @@ class SupabaseHelperTests(SimpleTestCase):
         self.assertNotIn("–", uploaded_key)
         self.assertIn("%E2%80%93", uploaded_key)
 
+    @override_settings(
+        SUPABASE_URL="https://<your-project>.supabase.co",
+        SUPABASE_SERVICE_ROLE_KEY="<your-service-role-key>",
+        SUPABASE_STORAGE_BUCKET="lead-gen",
+    )
+    def test_placeholder_configuration_raises_storage_configuration_error(self):
+        supabase_helper._supabase_config_validated = False
+        supabase_helper._client_cache = None
+
+        with self.assertRaises(StorageConfigurationError):
+            supabase_helper.upload_bytes(b"data", "jd_descriptions/test.txt")
+
+    @mock.patch("core.supabase_helper.time.sleep")
+    @mock.patch("core.supabase_helper.SyncStorageClient")
+    def test_upload_bytes_retries_transient_errors_and_succeeds(self, mock_storage_client, mock_sleep):
+        client, bucket = self._build_client_and_bucket()
+        bucket.upload.side_effect = [TimeoutError("timed out"), ConnectionError("reset"), None]
+        mock_storage_client.return_value = client
+
+        saved = supabase_helper.upload_bytes(
+            b"jd-text",
+            "jd_descriptions/test.txt",
+            content_type="text/plain",
+            retry_delay=0.01,
+        )
+
+        self.assertEqual(saved, "jd_descriptions/test.txt")
+        self.assertEqual(bucket.upload.call_count, 3)
+        self.assertEqual(mock_sleep.call_count, 2)
+
+    @mock.patch("core.supabase_helper.time.sleep")
+    @mock.patch("core.supabase_helper.SyncStorageClient")
+    def test_upload_bytes_does_not_retry_auth_errors(self, mock_storage_client, mock_sleep):
+        client, bucket = self._build_client_and_bucket()
+        bucket.upload.side_effect = _SupabaseAuthError("invalid jwt")
+        mock_storage_client.return_value = client
+
+        with self.assertRaises(StorageConfigurationError):
+            supabase_helper.upload_bytes(b"jd-text", "jd_descriptions/test.txt")
+
+        self.assertEqual(bucket.upload.call_count, 1)
+        mock_sleep.assert_not_called()
+
+    @mock.patch("core.supabase_helper.time.sleep")
+    @mock.patch("core.supabase_helper.SyncStorageClient")
+    def test_upload_bytes_does_not_retry_permanent_4xx_errors(self, mock_storage_client, mock_sleep):
+        client, bucket = self._build_client_and_bucket()
+
+        class _BadRequestError(Exception):
+            status_code = 422
+
+        bucket.upload.side_effect = _BadRequestError("payload invalid")
+        mock_storage_client.return_value = client
+
+        with self.assertRaises(_BadRequestError):
+            supabase_helper.upload_bytes(b"jd-text", "jd_descriptions/test.txt")
+
+        self.assertEqual(bucket.upload.call_count, 1)
+        mock_sleep.assert_not_called()
+
+    @mock.patch("core.supabase_helper.time.sleep")
+    @mock.patch("core.supabase_helper.SyncStorageClient")
+    def test_upload_bytes_timeout_after_success_verifies_exact_object(self, mock_storage_client, mock_sleep):
+        client, bucket = self._build_client_and_bucket()
+
+        class _DuplicateError(Exception):
+            status_code = 409
+
+        payload = b"jd-text-exact"
+        bucket.upload.side_effect = [TimeoutError("read timed out"), _DuplicateError("The resource already exists")]
+        bucket.download.return_value = payload
+        mock_storage_client.return_value = client
+
+        saved = supabase_helper.upload_bytes(
+            payload,
+            "jd_descriptions/test.txt",
+            content_type="text/plain",
+            upsert=False,
+            retry_delay=0.01,
+        )
+
+        self.assertEqual(saved, "jd_descriptions/test.txt")
+        self.assertEqual(bucket.upload.call_count, 2)
+        for call in bucket.upload.call_args_list:
+            self.assertEqual(call.kwargs["file_options"]["upsert"], "false")
+        bucket.download.assert_called_once_with(encode_object_key_for_api("jd_descriptions/test.txt"))
+
+    @mock.patch("core.supabase_helper.time.sleep")
+    @mock.patch("core.supabase_helper.SyncStorageClient")
+    def test_upload_bytes_timeout_then_mismatched_409_raises_without_overwrite(self, mock_storage_client, mock_sleep):
+        client, bucket = self._build_client_and_bucket()
+
+        class _DuplicateError(Exception):
+            status_code = 409
+
+        bucket.upload.side_effect = [TimeoutError("read timed out"), _DuplicateError("The resource already exists")]
+        bucket.download.return_value = b"another-recruiter-file"
+        mock_storage_client.return_value = client
+
+        with self.assertRaises(_DuplicateError):
+            supabase_helper.upload_bytes(
+                b"my-intended-file",
+                "jd_descriptions/test.txt",
+                upsert=False,
+                retry_delay=0.01,
+            )
+
+        self.assertEqual(bucket.upload.call_count, 2)
+        for call in bucket.upload.call_args_list:
+            self.assertEqual(call.kwargs["file_options"]["upsert"], "false")
+
+    @mock.patch("core.supabase_helper.SyncStorageClient")
+    def test_upload_attachment_to_supabase_does_not_retry_permanent_4xx_and_caps_at_3(self, mock_storage_client):
+        client, bucket = self._build_client_and_bucket()
+
+        class _BadRequestError(Exception):
+            status_code = 400
+
+        bucket.upload.side_effect = _BadRequestError("bad request")
+        mock_storage_client.return_value = client
+
+        res = supabase_helper.upload_attachment_to_supabase(b"csv-data", "report.pdf")
+        self.assertIsNone(res)
+        self.assertEqual(bucket.upload.call_count, 1)
+
+        bucket.upload.reset_mock()
+        bucket.upload.side_effect = [TimeoutError("t1"), TimeoutError("t2"), TimeoutError("t3")]
+        res_transient = supabase_helper.upload_attachment_to_supabase(b"csv-data", "report.pdf")
+        self.assertIsNone(res_transient)
+        self.assertEqual(bucket.upload.call_count, 3)
+
+    @mock.patch("core.supabase_helper.SyncStorageClient")
+    def test_upload_attachment_to_supabase_handles_timeout_after_success(self, mock_storage_client):
+        client, bucket = self._build_client_and_bucket()
+
+        class _DuplicateError(Exception):
+            status_code = 409
+
+        payload = b"attachment-bytes"
+        bucket.upload.side_effect = [TimeoutError("read timed out"), _DuplicateError("already exists")]
+        bucket.download.return_value = payload
+        mock_storage_client.return_value = client
+
+        with mock.patch(
+            "core.supabase_helper.build_dated_storage_path",
+            return_value="attachments/2026/08/19/abcd1234_report.pdf",
+        ):
+            saved = supabase_helper.upload_attachment_to_supabase(payload, "report.pdf")
+
+        self.assertEqual(saved, "attachments/2026/08/19/abcd1234_report.pdf")
+        self.assertEqual(bucket.upload.call_count, 2)
+        for call in bucket.upload.call_args_list:
+            self.assertEqual(call.kwargs["file_options"]["upsert"], "false")
+
+    def test_storage_system_check_warns_in_dev_and_errors_on_deploy_when_unconfigured(self):
+        from core.checks import check_storage_configuration
+
+        with self.settings(USE_S3=False, USE_LOCAL_MEDIA=False, SUPABASE_URL=""):
+            warnings = check_storage_configuration(None, deploy=False)
+            errors = check_storage_configuration(None, deploy=True)
+            self.assertEqual([w.id for w in warnings], ["core.W001"])
+            self.assertEqual([e.id for e in errors], ["core.E001"])
+
+        with self.settings(USE_S3=False, USE_LOCAL_MEDIA=True):
+            self.assertEqual(check_storage_configuration(None, deploy=True), [])
+
 
 @override_settings(
     USE_S3=False,

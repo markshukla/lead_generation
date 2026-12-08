@@ -7,9 +7,11 @@ existing responsibilities of ``core.s3_helper`` for the Supabase backend.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import mimetypes
 import os
+import time
 from datetime import UTC, datetime
 from io import BytesIO
 from typing import Optional
@@ -28,26 +30,44 @@ except ImportError:  # pragma: no cover - covered via runtime/config guard
 
 logger = logging.getLogger(__name__)
 
-_supabase_config_validated = False
+_supabase_config_validated: tuple[str, str, str] | bool = False
 _client_cache: tuple[str, str, object] | None = None
+
+
+def _is_placeholder_value(value: str) -> bool:
+    stripped = value.strip()
+    return ("<" in stripped and ">" in stripped) or "your-project" in stripped.lower()
 
 
 def validate_supabase_config() -> None:
     required = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_STORAGE_BUCKET"]
-    missing = [key for key in required if not getattr(settings, key, None)]
+    values = {key: str(getattr(settings, key, "") or "").strip() for key in required}
+    missing = [key for key, val in values.items() if not val]
     if missing:
         raise ValueError(f"Missing Supabase configuration: {', '.join(missing)}")
+
+    placeholders = [key for key, val in values.items() if _is_placeholder_value(val)]
+    if placeholders:
+        raise ValueError(f"Placeholder Supabase configuration: {', '.join(placeholders)}")
+
+    if not values["SUPABASE_URL"].startswith(("http://", "https://")):
+        raise ValueError("Invalid SUPABASE_URL scheme; expected http:// or https://.")
 
 
 def _ensure_supabase_config_validated() -> None:
     global _supabase_config_validated
-    if _supabase_config_validated:
+    current = (
+        str(getattr(settings, "SUPABASE_URL", "") or "").strip(),
+        str(getattr(settings, "SUPABASE_SERVICE_ROLE_KEY", "") or "").strip(),
+        str(getattr(settings, "SUPABASE_STORAGE_BUCKET", "") or "").strip(),
+    )
+    if _supabase_config_validated == current:
         return
     try:
         validate_supabase_config()
     except ValueError as exc:
         raise StorageConfigurationError("File storage is unavailable. Check your Supabase configuration.") from exc
-    _supabase_config_validated = True
+    _supabase_config_validated = current
 
 
 def _supabase_storage_url() -> str:
@@ -198,6 +218,12 @@ def _exception_status_code(exc: BaseException) -> Optional[int]:
             return value
         if isinstance(value, str) and value.isdigit():
             return int(value)
+    if exc.args and isinstance(exc.args[0], dict):
+        raw_code = exc.args[0].get("statusCode") or exc.args[0].get("status")
+        if isinstance(raw_code, int):
+            return raw_code
+        if isinstance(raw_code, str) and raw_code.isdigit():
+            return int(raw_code)
     return None
 
 
@@ -279,12 +305,85 @@ def generate_signed_private_url(file_or_path, expires_in: int = 3600) -> Optiona
     return f"{base_url}{signed_url if signed_url.startswith('/') else f'/{signed_url}'}"
 
 
+def _is_duplicate_conflict_error(exc: BaseException) -> bool:
+    """Return True when Supabase reports that the target object key already exists."""
+    if isinstance(exc, (StorageConfigurationError, ValueError, FileNotFoundError)):
+        return False
+
+    status_code = _exception_status_code(exc)
+    if status_code == 409:
+        return True
+
+    message = str(exc).lower()
+    if status_code in (None, 400) and ("already exists" in message or "duplicate" in message):
+        return True
+    return False
+
+
+def _is_transient_storage_error(exc: BaseException) -> bool:
+    """Return True only for transient network/timeout/429/5xx storage failures worth retrying."""
+    if isinstance(exc, (StorageConfigurationError, ValueError, FileNotFoundError)):
+        return False
+    if _is_duplicate_conflict_error(exc):
+        return False
+
+    status_code = _exception_status_code(exc)
+    if status_code is not None:
+        return status_code >= 500 or status_code == 429
+
+    if isinstance(exc, (TimeoutError, ConnectionError, OSError)):
+        return True
+
+    try:
+        import httpx
+
+        if isinstance(exc, (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError)):
+            return True
+    except ImportError:
+        pass
+
+    message = str(exc).lower()
+    return any(
+        token in message
+        for token in (
+            "timed out",
+            "timeout",
+            "connection reset",
+            "connection aborted",
+            "temporarily unavailable",
+            "remote protocol",
+        )
+    )
+
+
+def _verify_uploaded_object_matches(relative_key: str, expected_bytes: bytes) -> bool:
+    """Confirm an existing object matches our exact payload before treating a 409 as timeout-after-success."""
+    try:
+        existing_bytes = download_file(relative_key)
+    except StorageConfigurationError:
+        raise
+    except Exception as exc:
+        logger.warning(
+            "Supabase conflict verification download failed storage_key=%s error=%s",
+            relative_key,
+            exc,
+        )
+        return False
+
+    if len(existing_bytes) != len(expected_bytes):
+        return False
+    return hashlib.sha256(existing_bytes).digest() == hashlib.sha256(expected_bytes).digest()
+
+
 def upload_bytes(
     file_bytes: bytes,
     name: str,
     *,
     content_type: str | None = None,
     upsert: bool = False,
+    max_retries: int = 3,
+    retry_delay: float = 0.2,
+    verify_existing_on_conflict: bool = False,
 ) -> str:
     relative_key = strip_public_media_prefix(name)
     object_key = build_object_key(relative_key)
@@ -295,19 +394,55 @@ def upload_bytes(
         "content-type": content_type or "application/octet-stream",
         "upsert": "true" if upsert else "false",
     }
-    try:
-        _storage_bucket().upload(_api_object_key(object_key), file_bytes, file_options=options)
-    except Exception as exc:
-        mapped = _map_supabase_exception(exc)
-        if isinstance(mapped, StorageConfigurationError):
-            raise mapped from exc
-        logger.error(
-            "Supabase upload failed storage_key=%s object_key=%s error=%s",
-            relative_key,
-            object_key,
-            exc,
-        )
-        raise
+    attempts = max(1, int(max_retries))
+    had_transient_failure = bool(verify_existing_on_conflict)
+
+    for attempt in range(1, attempts + 1):
+        try:
+            _storage_bucket().upload(_api_object_key(object_key), file_bytes, file_options=options)
+            return relative_key
+        except Exception as exc:
+            mapped = _map_supabase_exception(exc)
+            if isinstance(mapped, StorageConfigurationError):
+                raise mapped from exc
+
+            if had_transient_failure and _is_duplicate_conflict_error(exc):
+                if _verify_uploaded_object_matches(relative_key, file_bytes):
+                    logger.info(
+                        "Supabase upload verified existing object matches intended file "
+                        "after transient failure storage_key=%s bytes=%s",
+                        relative_key,
+                        len(file_bytes),
+                    )
+                    return relative_key
+                logger.error(
+                    "Supabase duplicate conflict: existing object does not match intended upload "
+                    "storage_key=%s object_key=%s error=%s",
+                    relative_key,
+                    object_key,
+                    exc,
+                )
+                raise
+
+            if attempt < attempts and _is_transient_storage_error(exc):
+                had_transient_failure = True
+                logger.warning(
+                    "Supabase upload transient error retry %s/%s storage_key=%s error=%s",
+                    attempt,
+                    attempts,
+                    relative_key,
+                    exc,
+                )
+                if retry_delay > 0:
+                    time.sleep(retry_delay * attempt)
+                continue
+            logger.error(
+                "Supabase upload failed storage_key=%s object_key=%s error=%s",
+                relative_key,
+                object_key,
+                exc,
+            )
+            raise
     return relative_key
 
 
@@ -324,6 +459,7 @@ def upload_attachment_to_supabase(
     filename = os.path.basename(original_filename)
     relative_key = build_dated_storage_path(folder_prefix, original_filename)
     content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    had_transient_failure = False
 
     for attempt in range(1, max_retries + 1):
         try:
@@ -334,12 +470,20 @@ def upload_attachment_to_supabase(
                 len(file_bytes),
                 attempt,
             )
-            return upload_bytes(file_bytes, relative_key, content_type=content_type, upsert=False)
+            return upload_bytes(
+                file_bytes,
+                relative_key,
+                content_type=content_type,
+                upsert=False,
+                max_retries=1,
+                verify_existing_on_conflict=had_transient_failure,
+            )
         except StorageConfigurationError:
             raise
         except Exception as exc:
-            if attempt < max_retries:
-                logger.warning("Supabase retry %s/%s for %s", attempt, max_retries, filename)
+            if attempt < max_retries and _is_transient_storage_error(exc):
+                had_transient_failure = True
+                logger.warning("Supabase retry %s/%s for %s error=%s", attempt, max_retries, filename, exc)
                 continue
             logger.error("Supabase upload failed for %s: %s", filename, exc)
             return None

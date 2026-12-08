@@ -4,10 +4,11 @@ Job Service
 Business logic for JobDescription CRUD and retrieval.
 """
 
+import logging
 from typing import Optional
 
 from django.conf import settings
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Max
 
 from apps.candidates import selectors as candidate_selectors
@@ -34,6 +35,11 @@ from apps.jobs.services.job_lifecycle_service import (
 from apps.leads.models import Lead
 from core.storage_errors import StorageConfigurationError, is_storage_configuration_error
 from core.utils import update_instance
+
+logger = logging.getLogger(__name__)
+
+CLIENT_JOB_ID_CONFLICT_MESSAGE = "This job reference is already in use for this company."
+_AUTO_ALLOCATION_MAX_RETRIES = 3
 
 
 def get_job_stats(
@@ -63,25 +69,27 @@ def get_job_stats(
 def _lock_leads_for_client_job_id_allocation(lead: Lead) -> None:
     """
     Row-lock leads that share this client company so concurrent job creates
-    serialize allocation of the next client_job_id.
+    serialize allocation and duplicate validation of client_job_id.
     """
     domain = (lead.company_domain or "").strip()
     if domain:
-        qs = Lead.objects.select_for_update().filter(company_domain__iexact=domain).order_by("pk")
+        qs = Lead.all_objects.select_for_update().filter(company_domain__iexact=domain).order_by("pk")
     elif (lead.company_name or "").strip():
-        qs = Lead.objects.select_for_update().filter(company_name__iexact=lead.company_name.strip()).order_by("pk")
+        qs = Lead.all_objects.select_for_update().filter(company_name__iexact=lead.company_name.strip()).order_by("pk")
     else:
-        qs = Lead.objects.select_for_update().filter(pk=lead.pk).order_by("pk")
+        qs = Lead.all_objects.select_for_update().filter(pk=lead.pk).order_by("pk")
     list(qs.values_list("pk", flat=True))
 
 
-def allocate_client_job_id_for_lead(lead: Lead) -> int:
+def allocate_client_job_id_for_lead(lead: Lead, *, _already_locked: bool = False) -> int:
     """
     Next sequential requisition number for this client company (max existing + 1).
-    Respects manually entered IDs so values stay unique across that company scope.
+    Respects manually entered IDs and soft-deleted rows so values stay unique
+    against the database constraint.
     """
-    _lock_leads_for_client_job_id_allocation(lead)
-    qs = job_selectors.job_qs_same_client_company(lead=lead)
+    if not _already_locked:
+        _lock_leads_for_client_job_id_allocation(lead)
+    qs = job_selectors.job_qs_same_client_company(lead=lead, include_deleted=True)
     current_max = qs.aggregate(m=Max("client_job_id"))["m"]
     candidate = (current_max or 0) + 1
     while qs.filter(client_job_id=candidate).exists():
@@ -89,22 +97,77 @@ def allocate_client_job_id_for_lead(lead: Lead) -> int:
     return candidate
 
 
+def _is_client_job_id_unique_violation(exc: IntegrityError) -> bool:
+    """Return True when IntegrityError originates from the (lead, client_job_id) unique constraint."""
+    msg = str(exc).lower()
+    return "client_job_id" in msg or "job_descriptions_lead_id_client_job_id" in msg
+
+
 @transaction.atomic
-def create_job(*, validated_data: dict) -> JobDescription:
-    lead = validated_data["lead"]
-    if validated_data.get("client_job_id") is None:
-        validated_data = {**validated_data, "client_job_id": allocate_client_job_id_for_lead(lead)}
-    try:
-        job = JobDescription.objects.create(**validated_data)
-    except Exception as exc:
-        if "jd_description" in validated_data and is_storage_configuration_error(exc):
-            raise StorageConfigurationError() from exc
-        raise
+def _create_job_in_tx(*, validated_data: dict) -> JobDescription:
+    from rest_framework.exceptions import ValidationError as DRFValidationError
+
+    data = dict(validated_data)
+    lead = data["lead"]
+    _lock_leads_for_client_job_id_allocation(lead)
+
+    manual_cid = data.get("client_job_id")
+    if manual_cid is None:
+        data["client_job_id"] = allocate_client_job_id_for_lead(lead, _already_locked=True)
+    else:
+        conflict_qs = job_selectors.job_qs_same_client_company(
+            lead=lead,
+            include_deleted=True,
+        ).filter(client_job_id=manual_cid)
+        if conflict_qs.exists():
+            raise DRFValidationError({"client_job_id": CLIENT_JOB_ID_CONFLICT_MESSAGE})
+
+    # Insert DB row before uploading jd_description so failed inserts never leave untracked files.
+    jd_file = data.pop("jd_description", None)
+    job = JobDescription.objects.create(**data)
+
+    if jd_file:
+        job.jd_description = jd_file
+        try:
+            job.save(update_fields=["jd_description", "updated_at"])
+        except Exception as exc:
+            if is_storage_configuration_error(exc):
+                raise StorageConfigurationError() from exc
+            raise
+
     if job.jd_description:
         from apps.candidates.ats.text_sources import extract_and_persist_jd_raw_text
 
-        extract_and_persist_jd_raw_text(job)
+        try:
+            extract_and_persist_jd_raw_text(job)
+        except Exception:
+            logger.exception("jd_raw_text_extraction_failed job_id=%s", job.pk)
     return job
+
+
+def create_job(*, validated_data: dict) -> JobDescription:
+    from rest_framework.exceptions import ValidationError as DRFValidationError
+
+    is_auto = validated_data.get("client_job_id") is None
+    attempts = _AUTO_ALLOCATION_MAX_RETRIES if is_auto else 1
+
+    for attempt in range(1, attempts + 1):
+        try:
+            return _create_job_in_tx(validated_data=validated_data)
+        except IntegrityError as exc:
+            if not _is_client_job_id_unique_violation(exc):
+                raise
+            if is_auto and attempt < attempts:
+                logger.warning(
+                    "client_job_id_allocation_race_retry attempt=%s/%s lead_id=%s",
+                    attempt,
+                    attempts,
+                    getattr(validated_data.get("lead"), "pk", None),
+                )
+                continue
+            raise DRFValidationError({"client_job_id": CLIENT_JOB_ID_CONFLICT_MESSAGE}) from exc
+
+    raise DRFValidationError({"client_job_id": CLIENT_JOB_ID_CONFLICT_MESSAGE})
 
 
 @transaction.atomic

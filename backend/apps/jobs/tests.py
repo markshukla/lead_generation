@@ -6,7 +6,7 @@ from django.utils import timezone
 from datetime import timedelta
 import tempfile
 
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from rest_framework import status
 from rest_framework.test import APITestCase
 from unittest import mock
@@ -956,6 +956,251 @@ class JobDescriptionClientJobIdApiTests(APITestCase):
         )
         self.assertEqual(r2.status_code, status.HTTP_201_CREATED)
         self.assertEqual(r2.data["data"]["client_job_id"], 1)
+
+    def test_auto_allocation_skips_soft_deleted_client_job_id(self):
+        from apps.jobs.services.job_service import delete_job
+
+        r1 = self.client.post(
+            "/jobs/job-descriptions/",
+            self._create_payload(lead=self.lead_a.pk, industry_designation="First"),
+            format="json",
+        )
+        self.assertEqual(r1.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(r1.data["data"]["client_job_id"], 1)
+
+        first_job = JobDescription.objects.get(pk=r1.data["data"]["id"])
+        delete_job(instance=first_job, user=self.user)
+
+        r2 = self.client.post(
+            "/jobs/job-descriptions/",
+            self._create_payload(lead=self.lead_a.pk, industry_designation="Second"),
+            format="json",
+        )
+        self.assertEqual(r2.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(r2.data["data"]["client_job_id"], 2)
+
+    def test_manual_client_job_id_rejects_soft_deleted_collision_with_400(self):
+        from apps.jobs.services.job_service import delete_job
+
+        job = JobDescription.objects.create(
+            lead=self.lead_a,
+            owner=self.user,
+            client_job_id=77,
+            industry_designation="Deleted Job",
+        )
+        delete_job(instance=job, user=self.user)
+
+        r = self.client.post(
+            "/jobs/job-descriptions/",
+            self._create_payload(lead=self.lead_a.pk, client_job_id=77),
+            format="json",
+        )
+        self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(r.data["success"])
+        self.assertIn("client_job_id", r.data["error"]["fields"])
+
+
+class JobDescriptionClientJobIdUnitTests(SimpleTestCase):
+    """DB-free unit tests verifying soft-deleted jobs are included in client_job_id checks."""
+
+    def test_job_qs_same_client_company_uses_all_objects_when_include_deleted(self):
+        from apps.jobs.selectors import job_qs_same_client_company
+
+        lead = Lead(id=10, company_domain="acme.com", company_name="Acme")
+        with mock.patch.object(JobDescription, "all_objects") as mock_all, mock.patch.object(
+            JobDescription, "objects"
+        ) as mock_active:
+            job_qs_same_client_company(lead=lead, include_deleted=True)
+            mock_all.filter.assert_called_once_with(lead__company_domain__iexact="acme.com")
+            mock_active.filter.assert_not_called()
+
+    def test_allocate_client_job_id_for_lead_requests_include_deleted(self):
+        from apps.jobs.services.job_service import allocate_client_job_id_for_lead
+
+        lead = Lead(id=10, company_domain="acme.com", company_name="Acme")
+        fake_qs = mock.Mock()
+        fake_qs.aggregate.return_value = {"m": 4}
+        fake_qs.filter.return_value.exists.return_value = False
+
+        with mock.patch(
+            "apps.jobs.services.job_service._lock_leads_for_client_job_id_allocation"
+        ), mock.patch(
+            "apps.jobs.services.job_service.job_selectors.job_qs_same_client_company",
+            return_value=fake_qs,
+        ) as mock_qs:
+            allocated = allocate_client_job_id_for_lead(lead)
+
+        self.assertEqual(allocated, 5)
+        mock_qs.assert_called_once_with(lead=lead, include_deleted=True)
+
+    def test_create_job_manual_duplicate_locks_and_raises_validation_error_without_upload(self):
+        from rest_framework.exceptions import ValidationError as DRFValidationError
+        from apps.jobs.services.job_service import _create_job_in_tx
+
+        lead = Lead(id=10, company_domain="acme.com", company_name="Acme")
+        conflict_qs = mock.Mock()
+        conflict_qs.filter.return_value.exists.return_value = True
+
+        with mock.patch(
+            "apps.jobs.services.job_service._lock_leads_for_client_job_id_allocation"
+        ) as mock_lock, mock.patch(
+            "apps.jobs.services.job_service.job_selectors.job_qs_same_client_company",
+            return_value=conflict_qs,
+        ) as mock_qs, mock.patch(
+            "apps.jobs.services.job_service.JobDescription.objects.create"
+        ) as mock_create:
+            with self.assertRaises(DRFValidationError) as ctx:
+                _create_job_in_tx.__wrapped__(
+                    validated_data={
+                        "lead": lead,
+                        "client_job_id": 77,
+                        "jd_description": SimpleUploadedFile("jd.txt", b"hello", content_type="text/plain"),
+                    }
+                )
+
+        mock_lock.assert_called_once_with(lead)
+        mock_qs.assert_called_once_with(lead=lead, include_deleted=True)
+        mock_create.assert_not_called()
+        self.assertIn("client_job_id", ctx.exception.detail)
+
+    def test_create_job_auto_retries_on_integrity_error_outside_atomic_transaction(self):
+        from django.db import IntegrityError
+        from apps.jobs.services.job_service import create_job
+
+        lead = Lead(id=10, company_domain="acme.com", company_name="Acme")
+        expected_job = JobDescription(id=99, lead=lead, client_job_id=2)
+
+        with mock.patch(
+            "apps.jobs.services.job_service._create_job_in_tx",
+            side_effect=[
+                IntegrityError('duplicate key value violates unique constraint "job_descriptions_lead_id_client_job_id"'),
+                expected_job,
+            ],
+        ) as mock_tx:
+            job = create_job(validated_data={"lead": lead})
+
+        self.assertIs(job, expected_job)
+        self.assertEqual(mock_tx.call_count, 2)
+
+
+class JobDescriptionPostgresConcurrencyTests(TestCase.__bases__[0]):
+    """Isolated PostgreSQL concurrency tests for manual & automatic client_job_id allocation."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            email="concurrent-jobs@example.com",
+            password="testpass123",
+        )
+        self.lead_a = Lead.objects.create(
+            owner=self.user,
+            first_name="Alice",
+            last_name="Acme",
+            email="alice.concurrent@acme.example",
+            company_name="Acme Concurrent",
+            company_domain="acme-concurrent.example",
+        )
+        self.lead_b = Lead.objects.create(
+            owner=self.user,
+            first_name="Bob",
+            last_name="Acme",
+            email="bob.concurrent@acme.example",
+            company_name="Acme Concurrent",
+            company_domain="acme-concurrent.example",
+        )
+
+    def _run_concurrently(self, callables):
+        import threading
+        from django.db import connections
+
+        barrier = threading.Barrier(len(callables))
+        results = [None] * len(callables)
+        errors = [None] * len(callables)
+
+        def _worker(idx, fn):
+            try:
+                barrier.wait(timeout=5)
+                results[idx] = fn()
+            except Exception as exc:
+                errors[idx] = exc
+            finally:
+                connections.close_all()
+
+        threads = [threading.Thread(target=_worker, args=(i, fn)) for i, fn in enumerate(callables)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=15)
+        return results, errors
+
+    def test_concurrent_automatic_job_creations(self):
+        from apps.jobs.services.job_service import create_job
+
+        results, errors = self._run_concurrently(
+            [
+                lambda: create_job(validated_data={"lead": self.lead_a, "owner": self.user, "industry_designation": "Auto 1"}),
+                lambda: create_job(validated_data={"lead": self.lead_a, "owner": self.user, "industry_designation": "Auto 2"}),
+            ]
+        )
+        self.assertEqual(errors, [None, None])
+        self.assertEqual({r.client_job_id for r in results}, {1, 2})
+
+    def test_concurrent_manual_duplicate_submissions_return_validation_error(self):
+        from rest_framework.exceptions import ValidationError as DRFValidationError
+        from apps.jobs.services.job_service import create_job
+
+        results, errors = self._run_concurrently(
+            [
+                lambda: create_job(validated_data={"lead": self.lead_a, "owner": self.user, "client_job_id": 77}),
+                lambda: create_job(validated_data={"lead": self.lead_a, "owner": self.user, "client_job_id": 77}),
+            ]
+        )
+        successes = [r for r in results if r is not None]
+        failures = [e for e in errors if e is not None]
+        self.assertEqual(len(successes), 1)
+        self.assertEqual(len(failures), 1)
+        self.assertIsInstance(failures[0], DRFValidationError)
+        self.assertIn("client_job_id", failures[0].detail)
+
+    def test_concurrent_manual_vs_automatic_job_creation(self):
+        from apps.jobs.services.job_service import create_job
+
+        results, errors = self._run_concurrently(
+            [
+                lambda: create_job(validated_data={"lead": self.lead_a, "owner": self.user, "client_job_id": 1}),
+                lambda: create_job(validated_data={"lead": self.lead_a, "owner": self.user, "industry_designation": "Auto"}),
+            ]
+        )
+        self.assertEqual(errors, [None, None])
+        self.assertEqual({r.client_job_id for r in results}, {1, 2})
+
+    def test_concurrent_different_leads_same_client_company(self):
+        from apps.jobs.services.job_service import create_job
+
+        results, errors = self._run_concurrently(
+            [
+                lambda: create_job(validated_data={"lead": self.lead_a, "owner": self.user}),
+                lambda: create_job(validated_data={"lead": self.lead_b, "owner": self.user}),
+            ]
+        )
+        self.assertEqual(errors, [None, None])
+        self.assertEqual({r.client_job_id for r in results}, {1, 2})
+
+    def test_failed_job_creation_does_not_leave_untracked_storage_file(self):
+        from rest_framework.exceptions import ValidationError as DRFValidationError
+        from apps.jobs.services.job_service import create_job
+
+        create_job(validated_data={"lead": self.lead_a, "owner": self.user, "client_job_id": 50})
+        with mock.patch.object(default_storage, "save") as mock_save:
+            with self.assertRaises(DRFValidationError):
+                create_job(
+                    validated_data={
+                        "lead": self.lead_a,
+                        "owner": self.user,
+                        "client_job_id": 50,
+                        "jd_description": SimpleUploadedFile("orphan.txt", b"should not upload", content_type="text/plain"),
+                    }
+                )
+        mock_save.assert_not_called()
 
 
 class JobDescriptionStructuredFieldsApiTests(APITestCase):

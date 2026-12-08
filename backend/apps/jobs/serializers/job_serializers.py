@@ -306,7 +306,10 @@ class JobDescriptionCreateUpdateSerializer(serializers.ModelSerializer):
             candidate_cid = None
 
         if lead is not None and candidate_cid is not None:
-            qs = job_selectors.job_qs_same_client_company(lead=lead).filter(client_job_id=candidate_cid)
+            qs = job_selectors.job_qs_same_client_company(
+                lead=lead,
+                include_deleted=True,
+            ).filter(client_job_id=candidate_cid)
             if instance is not None:
                 qs = qs.exclude(pk=instance.pk)
             if qs.exists():

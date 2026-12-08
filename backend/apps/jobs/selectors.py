@@ -170,20 +170,27 @@ def get_job_queryset_including_deleted_for_user(
     return _apply_job_auth_scope(user=user, company_id=company_id, base=base)
 
 
-def job_qs_same_client_company(*, lead: Lead) -> QuerySet[JobDescription]:
+def job_qs_same_client_company(
+    *,
+    lead: Lead,
+    include_deleted: bool = False,
+) -> QuerySet[JobDescription]:
     """
     Jobs that share the same client-company identity as this lead.
 
     Used to keep client requisition numbers unique per hiring company (ATS-style),
     even when the account has multiple contacts (leads) under the same org.
+    Pass ``include_deleted=True`` when checking or allocating ``client_job_id``
+    because the database unique constraint spans soft-deleted rows as well.
     """
+    manager = JobDescription.all_objects if include_deleted else JobDescription.objects
     domain = (lead.company_domain or "").strip()
     if domain:
-        return JobDescription.objects.filter(lead__company_domain__iexact=domain)
+        return manager.filter(lead__company_domain__iexact=domain)
     name = (lead.company_name or "").strip()
     if name:
-        return JobDescription.objects.filter(lead__company_name__iexact=name)
-    return JobDescription.objects.filter(lead_id=lead.id)
+        return manager.filter(lead__company_name__iexact=name)
+    return manager.filter(lead_id=lead.id)
 
 
 def get_job_queryset_for_user(
