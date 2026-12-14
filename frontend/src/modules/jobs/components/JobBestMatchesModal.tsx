@@ -472,7 +472,7 @@ type JobHeaderEditableNotesCardProps = {
     onSave: (lines: string[]) => Promise<void>;
 };
 
-function JobHeaderEditableNotesCard({
+export function JobHeaderEditableNotesCard({
     title,
     icon: Icon,
     lines,
@@ -537,7 +537,8 @@ function JobHeaderEditableNotesCard({
                     className={cn(
                         large ? 'flex-1' : cn(JOB_HEADER_NOTES_LIST_HEIGHT_CLASS, 'shrink-0'),
                         'min-h-0',
-                        JOB_HEADER_NOTES_LIST_SCROLL_CLASS,
+                        // Editor textarea manages its own scroll; keep wrapper overflow-hidden to avoid dual scrollbars.
+                        showEditor ? 'flex flex-col overflow-hidden' : JOB_HEADER_NOTES_LIST_SCROLL_CLASS,
                     )}
                     tabIndex={showEditor ? -1 : 0}
                     role="region"
@@ -552,7 +553,7 @@ function JobHeaderEditableNotesCard({
                             aria-label={title}
                             data-no-drag="true"
                             onPointerDown={(event) => event.stopPropagation()}
-                            className="h-full min-h-full w-full resize-none border-0 bg-transparent p-0 text-[15px] font-normal leading-relaxed text-gray-700 placeholder:text-gray-400 focus:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-60"
+                            className="block h-full w-full flex-1 resize-none overflow-y-auto border-0 bg-transparent p-0 text-[15px] font-normal leading-relaxed text-gray-700 placeholder:text-gray-400 focus:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-60"
                             placeholder="Enter one item per line…"
                         />
                     ) : lines.length > 0 ? (

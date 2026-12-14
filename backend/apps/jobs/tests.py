@@ -1082,6 +1082,59 @@ class JobDescriptionClientJobIdUnitTests(SimpleTestCase):
         self.assertIs(job, expected_job)
         self.assertEqual(mock_tx.call_count, 2)
 
+    def test_serializer_validate_skips_company_cid_check_when_lead_and_cid_unchanged(self):
+        from apps.jobs.serializers.job_serializers import JobDescriptionCreateUpdateSerializer
+
+        lead = Lead(id=10, company_domain="tantronics.com", company_name="Tantronics")
+        instance = JobDescription(id=55, lead=lead, client_job_id=1)
+
+        with mock.patch(
+            "apps.jobs.serializers.job_serializers.lead_selectors.get_lead_write_queryset",
+            return_value=Lead.objects.none(),
+        ), mock.patch(
+            "apps.jobs.serializers.job_serializers.job_selectors.job_qs_same_client_company"
+        ) as mock_qs:
+            serializer = JobDescriptionCreateUpdateSerializer(instance=instance)
+            attrs_partial = serializer.validate({"next_actions": ["Follow up"]})
+            self.assertEqual(attrs_partial["next_actions"], ["Follow up"])
+
+            attrs_same_values = serializer.validate(
+                {"lead": lead, "client_job_id": 1, "status": "open"}
+            )
+            self.assertEqual(attrs_same_values["status"], "open")
+
+        mock_qs.assert_not_called()
+
+    def test_serializer_validate_checks_company_cid_when_cid_or_lead_changed(self):
+        from rest_framework import serializers as drf_serializers
+        from apps.jobs.serializers.job_serializers import JobDescriptionCreateUpdateSerializer
+
+        lead_a = Lead(id=10, company_domain="tantronics.com", company_name="Tantronics")
+        lead_b = Lead(id=11, company_domain="tantronics.com", company_name="Tantronics")
+        instance = JobDescription(id=55, lead=lead_a, client_job_id=1)
+
+        conflict_qs = mock.Mock()
+        conflict_qs.filter.return_value.exclude.return_value.exists.return_value = True
+
+        with mock.patch(
+            "apps.jobs.serializers.job_serializers.lead_selectors.get_lead_write_queryset",
+            return_value=Lead.objects.none(),
+        ), mock.patch(
+            "apps.jobs.serializers.job_serializers.job_selectors.job_qs_same_client_company",
+            return_value=conflict_qs,
+        ) as mock_qs:
+            serializer = JobDescriptionCreateUpdateSerializer(instance=instance)
+
+            with self.assertRaises(drf_serializers.ValidationError) as ctx_cid:
+                serializer.validate({"client_job_id": 2})
+            self.assertIn("client_job_id", ctx_cid.exception.detail)
+
+            with self.assertRaises(drf_serializers.ValidationError) as ctx_lead:
+                serializer.validate({"lead": lead_b})
+            self.assertIn("client_job_id", ctx_lead.exception.detail)
+
+        self.assertEqual(mock_qs.call_count, 2)
+
 
 class JobDescriptionPostgresConcurrencyTests(TestCase.__bases__[0]):
     """Isolated PostgreSQL concurrency tests for manual & automatic client_job_id allocation."""
@@ -1424,6 +1477,132 @@ class JobDescriptionWorkspaceNotesApiTests(APITestCase):
         job.refresh_from_db()
         self.assertEqual(job.activity_timeline, ["Keep me"])
         self.assertEqual(job.next_actions, ["Keep this too"])
+
+    def test_patch_next_actions_succeeds_when_sibling_lead_shares_client_job_id(self):
+        lead_a = Lead.objects.create(
+            owner=self.user,
+            first_name="Alice",
+            last_name="One",
+            email="alice@tantronics.example",
+            company_name="Tantronics",
+            company_domain="tantronics.example",
+        )
+        lead_b = Lead.objects.create(
+            owner=self.user,
+            first_name="Bob",
+            last_name="Two",
+            email="bob@tantronics.example",
+            company_name="Tantronics",
+            company_domain="tantronics.example",
+        )
+        job_a = JobDescription.objects.create(
+            lead=lead_a,
+            owner=self.user,
+            client_job_id=1,
+            client_job_designation="Lead AI",
+        )
+        JobDescription.objects.create(
+            lead=lead_b,
+            owner=self.user,
+            client_job_id=1,
+            client_job_designation="ML Engineer",
+        )
+
+        response = self.client.patch(
+            f"/jobs/job-descriptions/{job_a.pk}/",
+            {"next_actions": ["Do not accept JNTU candidates"]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        job_a.refresh_from_db()
+        self.assertEqual(job_a.next_actions, ["Do not accept JNTU candidates"])
+
+    def test_patch_changing_client_job_id_to_company_duplicate_still_rejected(self):
+        lead_a = Lead.objects.create(
+            owner=self.user,
+            first_name="Alice",
+            last_name="One",
+            email="alice2@tantronics.example",
+            company_name="Tantronics",
+            company_domain="tantronics2.example",
+        )
+        lead_b = Lead.objects.create(
+            owner=self.user,
+            first_name="Bob",
+            last_name="Two",
+            email="bob2@tantronics.example",
+            company_name="Tantronics",
+            company_domain="tantronics2.example",
+        )
+        job_a = JobDescription.objects.create(
+            lead=lead_a,
+            owner=self.user,
+            client_job_id=1,
+            client_job_designation="Lead AI",
+        )
+        JobDescription.objects.create(
+            lead=lead_b,
+            owner=self.user,
+            client_job_id=2,
+            client_job_designation="ML Engineer",
+        )
+
+        response = self.client.patch(
+            f"/jobs/job-descriptions/{job_a.pk}/",
+            {"client_job_id": 2},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("client_job_id", response.data["error"]["fields"])
+
+    def test_patch_changing_lead_with_conflicting_client_job_id_still_rejected(self):
+        lead_a = Lead.objects.create(
+            owner=self.user,
+            first_name="Alice",
+            last_name="One",
+            email="alice3@tantronics.example",
+            company_name="Tantronics",
+            company_domain="tantronics3.example",
+        )
+        lead_b = Lead.objects.create(
+            owner=self.user,
+            first_name="Bob",
+            last_name="Two",
+            email="bob3@tantronics.example",
+            company_name="Tantronics",
+            company_domain="tantronics3.example",
+        )
+        other_company_lead = Lead.objects.create(
+            owner=self.user,
+            first_name="Other",
+            last_name="Co",
+            email="other@other3.example",
+            company_name="Other Co",
+            company_domain="other3.example",
+        )
+        job_other = JobDescription.objects.create(
+            lead=other_company_lead,
+            owner=self.user,
+            client_job_id=5,
+            client_job_designation="Lead AI",
+        )
+        JobDescription.objects.create(
+            lead=lead_b,
+            owner=self.user,
+            client_job_id=5,
+            client_job_designation="ML Engineer",
+        )
+
+        response = self.client.patch(
+            f"/jobs/job-descriptions/{job_other.pk}/",
+            {"lead": lead_a.pk},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("client_job_id", response.data["error"]["fields"])
 
 
 class JobReferLinkValidationUnitTests(TestCase):

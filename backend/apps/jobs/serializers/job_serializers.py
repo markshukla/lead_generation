@@ -305,7 +305,24 @@ class JobDescriptionCreateUpdateSerializer(serializers.ModelSerializer):
         else:
             candidate_cid = None
 
-        if lead is not None and candidate_cid is not None:
+        if instance is None:
+            check_client_job_id = True
+        else:
+            # Only re-check company-wide uniqueness when lead or client_job_id is actually changed,
+            # so unrelated updates (e.g. next_actions, activity_timeline) are not blocked by legacy
+            # cross-lead client_job_id duplicates within the same company.
+            lead_changed = (
+                "lead" in attrs
+                and attrs["lead"] is not None
+                and attrs["lead"].pk != instance.lead_id
+            )
+            cid_changed = (
+                "client_job_id" in attrs
+                and attrs["client_job_id"] != instance.client_job_id
+            )
+            check_client_job_id = lead_changed or cid_changed
+
+        if check_client_job_id and lead is not None and candidate_cid is not None:
             qs = job_selectors.job_qs_same_client_company(
                 lead=lead,
                 include_deleted=True,
