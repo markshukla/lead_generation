@@ -42,6 +42,11 @@ from apps.authentication.views.account_views import (
     DeleteAccountPhonePasswordAPIView,
     DeleteAccountEmailGoogleAPIView,
 )
+from apps.authentication.views.sso_views import (
+    SsoHandoffAPIView,
+    SsoExchangeAPIView,
+    ServiceUserListAPIView,
+)
 
 __all__ = [
     # auth
@@ -80,4 +85,8 @@ __all__ = [
     "DeleteAccountReasonAPIView",
     "DeleteAccountPhonePasswordAPIView",
     "DeleteAccountEmailGoogleAPIView",
+    # sso
+    "SsoHandoffAPIView",
+    "SsoExchangeAPIView",
+    "ServiceUserListAPIView",
 ]

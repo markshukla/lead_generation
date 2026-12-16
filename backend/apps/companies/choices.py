@@ -53,6 +53,9 @@ class PermissionCodename(models.TextChoices):
     CANDIDATE_HIRE      = "candidate.hire",      _("Mark Candidate as Hired")
     CANDIDATE_REJECT    = "candidate.reject",    _("Reject Candidate")
 
+    # --- BENCHPOOL / BDM SOURCING ---
+    BENCHPOOL_ACCESS    = "benchpool.access",    _("Access Benchpool / BDM Sourcing")
+
     # --- COMMUNICATION MANAGEMENT (app: omnichannel) ---
     COMM_EMAIL_SEND    = "omnichannel.send_email",    _("Send Emails to Candidates")
     COMM_WHATSAPP_SEND = "omnichannel.send_whatsapp", _("Send WhatsApp Messages")

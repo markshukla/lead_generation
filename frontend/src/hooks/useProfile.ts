@@ -10,7 +10,14 @@ export interface UserProfile {
     email?: string | null;
     profile_picture?: string | null;
     role?: string | null;
-    companies?: { id: string | number }[];
+    is_superuser?: boolean;
+    companies?: {
+        id: string | number;
+        name?: string;
+        domain?: string | null;
+        role?: string | null;
+        permissions?: string[];
+    }[];
 }
 
 export function useProfile() {

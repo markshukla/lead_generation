@@ -29,6 +29,12 @@ from apps.authentication.services.account_service import (
     delete_account_with_phone_password,
     delete_account_with_email_google,
 )
+from apps.authentication.services.sso_service import (
+    create_sso_handoff,
+    exchange_sso_code,
+    list_service_users,
+    verify_service_key,
+)
 
 __all__ = [
     # auth
@@ -57,4 +63,9 @@ __all__ = [
     "save_deletion_reason",
     "delete_account_with_phone_password",
     "delete_account_with_email_google",
+    # sso
+    "create_sso_handoff",
+    "exchange_sso_code",
+    "list_service_users",
+    "verify_service_key",
 ]

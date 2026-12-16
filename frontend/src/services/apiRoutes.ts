@@ -9,6 +9,7 @@ export const API_ROUTES = {
         googleSSO: '/auth/login/google/',
         profile: '/auth/profile/',
         register: '/auth/register/',
+        ssoHandoff: '/auth/sso/handoff/',
         otp: {
             email: '/auth/otp/email/',
             phone: '/auth/otp/phone/',

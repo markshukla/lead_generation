@@ -44,6 +44,7 @@ from apps.authentication.serializers.account_serializers import (
     DeleteAccountPhonePasswordSerializer,
     DeleteAccountEmailGoogleSerializer,
 )
+from apps.authentication.serializers.sso_serializers import SsoExchangeSerializer
 
 __all__ = [
     # auth
@@ -85,4 +86,6 @@ __all__ = [
     "DeleteAccountReasonSerializer",
     "DeleteAccountPhonePasswordSerializer",
     "DeleteAccountEmailGoogleSerializer",
+    # sso
+    "SsoExchangeSerializer",
 ]

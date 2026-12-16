@@ -94,7 +94,23 @@ export const authService = {
             designation?: string | null;
             role?: string | null;
             profile_picture?: string | null;
-            companies?: { id: string | number }[];
+            is_superuser?: boolean;
+            companies?: {
+                id: string | number;
+                name?: string;
+                domain?: string | null;
+                role?: string | null;
+                permissions?: string[];
+            }[];
+        }>(response.data);
+    },
+
+    createSsoHandoff: async () => {
+        const response = await apiClient.post(API_ROUTES.auth.ssoHandoff);
+        return unwrapApiResponse<{
+            code: string;
+            redirect_url: string;
+            expires_in: number;
         }>(response.data);
     },
 

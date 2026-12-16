@@ -213,6 +213,13 @@ SIMPLE_JWT = {
     "ALGORITHM": "HS256",
 }
 
+# ------------------------------------------------------------------------------
+# BDMRecruitScrapper Service & SSO Integration
+# ------------------------------------------------------------------------------
+SERVICE_API_KEY = env.str("SERVICE_API_KEY", default="").strip()
+BDM_FRONTEND_URL = env.str("BDM_FRONTEND_URL", default="http://localhost:3001").strip().rstrip("/")
+SSO_HANDOFF_TTL_SECONDS = env.int("SSO_HANDOFF_TTL_SECONDS", default=60)
+
 SPECTACULAR_SETTINGS = {
     "TITLE": env("API_TITLE", default="Lead Generation (CRM)"),
     "DESCRIPTION": env("API_DESCRIPTION", default="All APIs Documentation"),
