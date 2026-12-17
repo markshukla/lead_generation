@@ -32,7 +32,7 @@ const mainNavigation = [
     { name: 'Jobs', href: '/jobs', icon: Briefcase },
     { name: 'Clients', href: '/leads', icon: Target },
     // Opens BDMRecruitScrapper through the SSO handoff (a button, not a link).
-    { name: 'New App', href: '/benchpool', icon: UsersRound, launchesNewApp: true },
+    { name: 'Recruit Pro', href: '/benchpool', icon: UsersRound, launchesNewApp: true },
     { name: 'Job Benchpool', href: '/job-benchpool', icon: BriefcaseBusiness },
     { name: 'Interviews', href: '/interviews', icon: Calendar },
     { name: 'Calendar', href: '/calendar', icon: CalendarDays },
@@ -102,7 +102,7 @@ function SidebarNavLink({
                     aria-hidden="true"
                 />
             )}
-            {isBenchpool && benchpoolLoading ? 'Opening New App…' : item.name}
+            {isBenchpool && benchpoolLoading ? 'Opening Recruit Pro…' : item.name}
             {badgeCount ? (
                 <span className="ml-auto bg-[#1b9e59] text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[20px] text-center shrink-0">
                     {badgeCount}
@@ -155,7 +155,7 @@ export function Sidebar() {
             window.location.assign(targetUrl);
         } catch (err) {
             setBenchpoolLoading(false);
-            toast.error(getApiError(err, 'You are not authorized to access the new app version.'));
+            toast.error(getApiError(err, 'You are not authorized to access Recruit Pro.'));
         }
     };
 
