@@ -62,11 +62,11 @@ type SidebarItem =
     | (typeof connectNavigation)[number]
     | (typeof adminNavigation)[number]
     | {
-        name: string;
-        href: string;
-        icon: typeof WhatsAppBrandIcon | typeof OutlookBrandIcon;
-        isBrand: true;
-    };
+name: string;
+href: string;
+icon: typeof WhatsAppBrandIcon | typeof OutlookBrandIcon;
+isBrand: true;
+      };
 
 function SidebarNavLink({
     item,
@@ -135,38 +135,38 @@ function SidebarNavLink({
                             : 'bg-[var(--accent-soft)] text-[var(--accent-strong)]',
                     )}
                 >
-                    {badgeCount}
-                </span>
-            ) : null}
-        </>
-    );
+                                {badgeCount}
+                            </span>
+                        ) : null}
+                    </>
+                    );
 
-    if (isBenchpool) {
+                    if (isBenchpool) {
         return (
-            <li key={item.name}>
-                <button
-                    type="button"
-                    disabled={benchpoolLoading}
-                    onClick={onBenchpoolClick}
-                    title={!isOpen ? item.name : undefined}
-                    className={linkClass}
-                >
-                    {content}
-                </button>
-            </li>
-        );
+                    <li key={item.name}>
+                        <button
+                            type="button"
+                            disabled={benchpoolLoading}
+                            onClick={onBenchpoolClick}
+                            title={!isOpen ? item.name : undefined}
+                            className={linkClass}
+                        >
+                            {content}
+                        </button>
+                    </li>
+                    );
     }
 
-    return (
-        <li key={item.name}>
-            <Link
-                href={item.href}
-                title={!isOpen ? (badgeCount ? `${item.name} (${badgeCount})` : item.name) : undefined}
-                className={linkClass}
-            >
-                {content}
-            </Link>
-        </li>
+                    return (
+                    <li key={item.name}>
+    <Link
+        href={item.href}
+        title={!isOpen ? (badgeCount ? `${item.name} (${badgeCount})` : item.name) : undefined}
+        className={linkClass}
+    >
+            {content}
+        </Link>
+    </li>
     );
 }
 
@@ -200,10 +200,10 @@ export function Sidebar({ isOpen = true, onToggle }: SidebarProps) {
 
     const connectItems: SidebarItem[] = whatsAppEnabled
         ? [
-            connectNavigation[0],
-            { name: 'WA Templates', href: '/whatsapp-templates', icon: WhatsAppBrandIcon, isBrand: true as const },
-            connectNavigation[1],
-        ]
+              connectNavigation[0],
+        { name: 'WA Templates', href: '/whatsapp-templates', icon: WhatsAppBrandIcon, isBrand: true as const },
+        connectNavigation[1],
+          ]
         : [...connectNavigation];
 
     const groups: { section: string; items: readonly SidebarItem[] }[] = [
@@ -268,16 +268,16 @@ export function Sidebar({ isOpen = true, onToggle }: SidebarProps) {
                 ))}
             </nav>
 
-            <div className={cn('border-t border-[var(--border-subtle)] p-3', !isOpen && 'flex justify-center p-2')}>
-                <Link
-                    href="/settings"
-                    className={cn(
-                        'flex items-center rounded-[var(--radius-md)] transition-colors hover:bg-[var(--surface-muted)]',
-                        isOpen ? 'w-full gap-3 p-2' : 'justify-center p-1',
-                    )}
-                    title={name || 'Profile'}
-                >
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--surface-raised)] text-xs font-semibold text-[var(--text-strong)] ring-1 ring-inset ring-[var(--border)] overflow-hidden">
+    <div className={cn('border-t border-[var(--border-subtle)] p-3', !isOpen && 'flex justify-center p-2')}>
+        <Link
+            href="/settings"
+            className={cn(
+                'flex items-center rounded-[var(--radius-md)] transition-colors hover:bg-[var(--surface-muted)]',
+                isOpen ? 'w-full gap-3 p-2' : 'justify-center p-1',
+            )}
+            title={name || 'Profile'}
+        >
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--surface-raised)] text-xs font-semibold text-[var(--text-strong)] ring-1 ring-inset ring-[var(--border)] overflow-hidden">
                         {profile_picture ? (
                             <img src={profile_picture} alt={name || 'User'} className="h-full w-full object-cover" />
                         ) : (
@@ -297,5 +297,5 @@ export function Sidebar({ isOpen = true, onToggle }: SidebarProps) {
                 </Link>
             </div>
         </aside>
-    );
+        );
 }
