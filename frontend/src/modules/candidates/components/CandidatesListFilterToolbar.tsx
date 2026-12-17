@@ -521,7 +521,7 @@ export function CandidatesListFilterToolbar({
         filtersPanelOpen && !usePopover ? (
             <>
                 <div
-                    className="fixed inset-0 z-[60] bg-black/40 md:hidden"
+                    className="fixed inset-0 z-[95] bg-black/40 md:hidden"
                     aria-hidden
                     onClick={() => setFiltersPanelOpen(false)}
                 />
@@ -530,7 +530,7 @@ export function CandidatesListFilterToolbar({
                     id={panelId}
                     className={cn(
                         'flex min-h-0 flex-col border-gray-100 bg-[#FAFBFC]',
-                        'fixed inset-y-0 left-0 z-[70] w-[min(100vw-1rem,320px)] border-r shadow-xl',
+                        'fixed inset-y-0 left-0 z-[100] w-[min(100vw-1rem,320px)] border-r shadow-xl',
                         'md:relative md:inset-auto md:z-auto md:h-auto md:w-[260px] md:max-w-[min(260px,32vw)] md:shrink-0 md:shadow-none',
                     )}
                 >

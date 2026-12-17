@@ -249,9 +249,9 @@ export function StatusDropdown({
                                   role="option"
                                   aria-selected={isSelected}
                                   className={cn(
-                                      'flex w-full items-center px-3 py-2.5 text-left text-sm text-gray-900',
-                                      'hover:bg-gray-50 focus-visible:bg-gray-50 focus-visible:outline-none',
-                                      isSelected && 'bg-purple-50 font-medium text-purple-900',
+                                      'flex w-full items-center px-3 py-2 text-left text-xs text-[var(--text)]',
+                                      'hover:bg-[var(--surface-muted)] focus-visible:bg-[var(--surface-muted)] focus-visible:outline-none',
+                                      isSelected && 'bg-[var(--accent-soft)] font-semibold text-[var(--accent-strong)]',
                                   )}
                                   onClick={() => handleSelect(option.value)}
                               >
@@ -286,7 +286,7 @@ export function StatusDropdown({
                 onKeyDown={handleTriggerKeyDown}
                 className={cn(
                     'inline-flex w-full items-center justify-between gap-2 rounded-md border border-transparent py-1 pl-2 pr-1.5 text-left',
-                    'text-[11px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-purple-500/30',
+                    'text-[11px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/30',
                     'disabled:cursor-not-allowed disabled:opacity-70',
                     useBadgeVariant && selected.bg,
                     !useBadgeVariant && 'border-gray-200 bg-white px-3 py-2 text-sm text-gray-900',

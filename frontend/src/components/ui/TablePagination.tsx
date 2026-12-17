@@ -77,8 +77,8 @@ export function TablePagination({
                         onClick={() => onPageChange(page)}
                         className={`flex h-7 w-7 items-center justify-center rounded-lg text-[12px] font-bold transition-colors ${
                             page === currentPage
-                                ? 'bg-[#7C3AED] text-white'
-                                : 'border border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
+                                ? 'bg-[var(--accent)] text-[var(--text-inverse)]'
+                                : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:bg-[var(--surface-muted)]'
                         }`}
                     >
                         {page}
