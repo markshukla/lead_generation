@@ -155,7 +155,7 @@ export function Sidebar() {
             window.location.assign(targetUrl);
         } catch (err) {
             setBenchpoolLoading(false);
-            toast.error(getApiError(err, 'You are not authorized to access Recruit Pro.'));
+            toast.error(getApiError(err));
         }
     };
 
