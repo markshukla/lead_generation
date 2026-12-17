@@ -31,7 +31,8 @@ const mainNavigation = [
     { name: 'Candidates', href: '/candidates', icon: Users },
     { name: 'Jobs', href: '/jobs', icon: Briefcase },
     { name: 'Clients', href: '/leads', icon: Target },
-    { name: 'Benchpool', href: '/benchpool', icon: UsersRound },
+    // Opens BDMRecruitScrapper through the SSO handoff (a button, not a link).
+    { name: 'New App', href: '/benchpool', icon: UsersRound, launchesNewApp: true },
     { name: 'Job Benchpool', href: '/job-benchpool', icon: BriefcaseBusiness },
     { name: 'Interviews', href: '/interviews', icon: Calendar },
     { name: 'Calendar', href: '/calendar', icon: CalendarDays },
@@ -74,7 +75,7 @@ function SidebarNavLink({
     onBenchpoolClick?: () => void;
     benchpoolLoading?: boolean;
 }) {
-    const isBenchpool = item.name === 'Benchpool';
+    const isBenchpool = 'launchesNewApp' in item && item.launchesNewApp;
     const isActive = !isBenchpool && (pathname === item.href || pathname.startsWith(item.href + '/'));
     const isBrand = 'isBrand' in item && item.isBrand;
     const linkClass = cn(
@@ -101,7 +102,7 @@ function SidebarNavLink({
                     aria-hidden="true"
                 />
             )}
-            {isBenchpool && benchpoolLoading ? 'Opening Benchpool…' : item.name}
+            {isBenchpool && benchpoolLoading ? 'Opening New App…' : item.name}
             {badgeCount ? (
                 <span className="ml-auto bg-[#1b9e59] text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[20px] text-center shrink-0">
                     {badgeCount}
@@ -154,7 +155,7 @@ export function Sidebar() {
             window.location.assign(targetUrl);
         } catch (err) {
             setBenchpoolLoading(false);
-            toast.error(getApiError(err, 'You are not authorized to access Benchpool.'));
+            toast.error(getApiError(err, 'You are not authorized to access the new app version.'));
         }
     };
 
@@ -192,8 +193,8 @@ export function Sidebar() {
                                 key={item.name}
                                 item={item}
                                 pathname={pathname}
-                                onBenchpoolClick={item.name === 'Benchpool' ? handleBenchpoolLaunch : undefined}
-                                benchpoolLoading={item.name === 'Benchpool' ? benchpoolLoading : false}
+                                onBenchpoolClick={'launchesNewApp' in item ? handleBenchpoolLaunch : undefined}
+                                benchpoolLoading={'launchesNewApp' in item ? benchpoolLoading : false}
                             />
                         ))}
 
