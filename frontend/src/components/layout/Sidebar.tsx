@@ -223,7 +223,7 @@ export function Sidebar({ isOpen = true, onToggle }: SidebarProps) {
             window.location.assign(targetUrl);
         } catch (err) {
             setBenchpoolLoading(false);
-            toast.error(getApiError(err) || 'You are not authorized to access Recruiter Pro.');
+            toast.error(getApiError(err));
         }
     };
 
