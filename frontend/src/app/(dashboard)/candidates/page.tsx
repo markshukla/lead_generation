@@ -429,7 +429,7 @@ function CandidatesPageInner() {
                 {/* ── Page Header — Add Candidate top-right (reference layout above table card) ── */}
                 <div className="flex shrink-0 items-center justify-between gap-4 pt-2 pb-4">
                     <div className="min-w-0 flex-1">
-                        <h1 className="text-[26px] font-bold text-[#31115F] leading-tight">Candidates</h1>
+                        <h1 className="text-xl font-semibold text-[var(--text-strong)] leading-tight">Candidates</h1>
                         <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
                             <p className="text-[13px] font-semibold text-gray-700">{totalActiveProfilesLabel}</p>
                             {totalPages > 1 ? (
@@ -459,17 +459,17 @@ function CandidatesPageInner() {
                         <label
                             htmlFor="candidates-bulk-resume-input"
                             title="Select multiple resumes: hold ⌘ (Mac) or Ctrl (Windows) while choosing files."
-                            className="inline-flex cursor-pointer shrink-0 items-center gap-2 rounded-xl border border-gray-200 bg-blue-400 px-5 py-2.5 text-sm font-semibold text-gray-700 shadow-sm transition-colors hover:bg-gray-50"
+                            className="inline-flex cursor-pointer shrink-0 items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-3.5 h-9 text-xs font-semibold text-[var(--text)] shadow-2xs transition-colors hover:bg-[var(--surface-muted)]"
                         >
-                            <Upload className="h-4 w-4" aria-hidden />
+                            <Upload className="h-3.5 w-3.5" aria-hidden />
                             Bulk Upload
                         </label>
                         <button
                             type="button"
                             onClick={openAddCandidateModal}
-                            className="inline-flex shrink-0 items-center gap-2 px-5 py-2.5 bg-[#7C3AED] hover:bg-purple-700 text-white text-sm font-semibold rounded-xl shadow-sm shadow-purple-200 transition-colors"
+                            className="inline-flex shrink-0 items-center gap-1.5 px-3.5 h-9 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--text-inverse)] text-xs font-semibold rounded-[var(--radius-sm)] shadow-2xs transition-colors"
                         >
-                            <Plus className="h-4 w-4" />
+                            <Plus className="h-3.5 w-3.5" />
                             Add Candidate
                         </button>
                     </div>
@@ -517,8 +517,8 @@ function CandidatesPageInner() {
                             }
                         >
                     {selectedCount > 0 ? (
-                        <div className="mx-4 mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-purple-100 bg-purple-50 px-3 py-2">
-                            <span className="text-sm font-semibold text-purple-800">
+                        <div className="mx-4 mb-3 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--accent-muted)] bg-[var(--accent-soft)] px-3 py-2">
+                            <span className="text-xs font-semibold text-[var(--accent-strong)]">
                                 {selectedCount} candidate{selectedCount === 1 ? '' : 's'} selected
                             </span>
                             <div className="flex items-center gap-2">
@@ -526,7 +526,7 @@ function CandidatesPageInner() {
                                     type="button"
                                     onClick={downloadSelectedResumes}
                                     disabled={isDownloadingResumes}
-                                    className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-purple-700 disabled:cursor-not-allowed disabled:opacity-60"
+                                    className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--text-inverse)] shadow-2xs transition hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-60"
                                 >
                                     {isDownloadingResumes ? (
                                         <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
@@ -544,7 +544,7 @@ function CandidatesPageInner() {
                                     type="button"
                                     onClick={clearSelection}
                                     disabled={isDownloadingResumes}
-                                    className="rounded-lg border border-purple-200 bg-white px-3 py-1.5 text-xs font-semibold text-purple-700 transition hover:bg-purple-50 disabled:cursor-not-allowed disabled:opacity-60"
+                                    className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text)] transition hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-60"
                                 >
                                     Clear Selection
                                 </button>
@@ -614,7 +614,7 @@ function CandidatesPageInner() {
                                                 <Search className="h-7 w-7 opacity-30" />
                                                 <p className="text-sm font-medium text-gray-500">No candidates found</p>
                                                 <p className="text-xs">Try adjusting your search or add a new candidate</p>
-                                                <button onClick={openAddCandidateModal} className="mt-2 px-4 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition">
+                                                <button onClick={openAddCandidateModal} className="mt-2 px-4 py-1.5 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--text-inverse)] text-xs font-semibold rounded-[var(--radius-sm)] flex items-center gap-1.5 transition">
                                                     <Plus className="h-3 w-3" /> Add First Candidate
                                                 </button>
                                             </div>
@@ -638,10 +638,10 @@ function CandidatesPageInner() {
                                                 className={cn(
                                                     'group cursor-pointer transition-colors',
                                                     isAnyInlineEditing
-                                                        ? 'bg-purple-50/80'
+                                                        ? 'bg-[var(--surface-selected)]'
                                                         : isRowActive
-                                                            ? 'bg-purple-50/80 border-l-2 border-l-purple-500'
-                                                            : 'bg-white hover:bg-purple-50/40 border-l-2 border-l-transparent'
+                                                            ? 'bg-[var(--surface-selected)] border-l-2 border-l-[var(--accent)]'
+                                                            : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)] border-l-2 border-l-transparent'
                                                 )}
                                                 onClick={() => {
                                                     if (isAnyInlineEditing) return;
@@ -656,7 +656,7 @@ function CandidatesPageInner() {
                                                         onChange={() => {
                                                             if (candidateId != null) toggleCandidateSelection(candidateId);
                                                         }}
-                                                        className="h-4 w-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
+                                                        className="h-4 w-4 rounded border-[var(--border)] accent-[var(--accent)]"
                                                         aria-label={`Select ${candidate.full_name || 'candidate'}`}
                                                     />
                                                 </td>
@@ -688,7 +688,7 @@ function CandidatesPageInner() {
                                                                 </div>
                                                             ) : (
                                                                 <p
-                                                                    className="font-semibold text-[#31115F] text-[13px] leading-snug group-hover:text-purple-700 transition-colors truncate max-w-[180px]"
+                                                                    className="font-semibold text-[var(--text-strong)] text-[13px] leading-snug group-hover:text-[var(--accent)] transition-colors truncate max-w-[180px]"
                                                                     onDoubleClick={(e) => {
                                                                         e.stopPropagation();
                                                                         startInlineEdit(candidate, 'full_name');
@@ -1159,10 +1159,10 @@ function CandidatesPageInner() {
                                                     className={cn(
                                                         'pr-3 pl-2 py-3.5 whitespace-nowrap sticky right-0 z-20 border-l border-gray-100 shadow-[-8px_0_18px_-8px_rgba(0,0,0,0.1)]',
                                                         isAnyInlineEditing
-                                                            ? 'bg-purple-50'
+                                                            ? 'bg-[var(--surface-selected)]'
                                                             : isRowActive
-                                                                ? 'bg-purple-50'
-                                                                : 'bg-white group-hover:bg-purple-50/50'
+                                                                ? 'bg-[var(--surface-selected)]'
+                                                                : 'bg-[var(--surface)] group-hover:bg-[var(--surface-muted)]'
                                                     )}
                                                     onClick={(e) => e.stopPropagation()}
                                                 >
@@ -1174,7 +1174,7 @@ function CandidatesPageInner() {
                                                                 openContactPanel(candidate, 'email');
                                                             }}
                                                             title="Message"
-                                                            className="p-1.5 rounded-md text-purple-500 hover:bg-purple-100 transition-colors"
+                                                            className="p-1.5 rounded-[var(--radius-sm)] text-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors"
                                                         >
                                                             <Mail className="w-3.5 h-3.5" />
                                                         </button>

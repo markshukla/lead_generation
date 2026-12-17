@@ -90,8 +90,8 @@ export function FormActionFooter({
                                     aria-label={primaryAction.ariaLabel ?? primaryAction.label}
                                     aria-busy={primaryAction.loading || undefined}
                                     className={cn(
-                                        'inline-flex h-11 min-w-[7.5rem] items-center justify-center gap-2 rounded-lg px-5 text-sm font-bold text-white shadow-md shadow-purple-300/30 transition',
-                                        'bg-[#7C3AED] hover:bg-[#6D28D9] focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2',
+                                        'inline-flex h-10 min-w-[7.5rem] items-center justify-center gap-2 rounded-[var(--radius-sm)] px-5 text-sm font-semibold text-[var(--text-inverse)] shadow-xs transition',
+                                        'bg-[var(--accent)] hover:bg-[var(--accent-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2',
                                         'disabled:pointer-events-none disabled:opacity-45 disabled:shadow-none',
                                         primaryAction.loading && 'opacity-90',
                                     )}

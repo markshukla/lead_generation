@@ -65,8 +65,8 @@ export function BenchPoolStats({
             label: 'Total Candidates',
             value: stats.total,
             icon: Users,
-            accent: 'text-purple-700',
-            iconBg: 'bg-purple-50 text-purple-600',
+            accent: 'text-[var(--accent)]',
+            iconBg: 'bg-[var(--accent-soft)] text-[var(--accent)]',
         },
         {
             label: 'Ready to Place',

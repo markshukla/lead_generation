@@ -530,7 +530,7 @@ function LeadsPageInner() {
             <div className="space-y-1.5">
                 {inlineErrors.general && <p className={FIELD_ERROR_CLASS}>{inlineErrors.general}</p>}
                 <div className="flex items-center gap-1">
-                    <button type="button" onClick={() => void saveInlineEdit(lead)} disabled={saving} className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-purple-600 text-white hover:bg-purple-700 disabled:opacity-60" aria-label="Save inline client edit">
+                    <button type="button" onClick={() => void saveInlineEdit(lead)} disabled={saving} className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent)] text-[var(--text-inverse)] hover:bg-[var(--accent-hover)] disabled:opacity-60" aria-label="Save inline client edit">
                         {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
                     </button>
                     <button type="button" onClick={() => cancelInlineEdit()} disabled={saving} className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 disabled:opacity-60" aria-label="Cancel inline client edit">
@@ -581,8 +581,8 @@ function LeadsPageInner() {
         <div className="flex flex-col gap-6">
             <div className="flex justify-between items-center">
                 <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#31115F]">Clients</h1>
-                    <p className="text-sm text-gray-500 mt-1">Track and manage all your client contacts.</p>
+                    <h1 className="text-xl font-semibold tracking-tight text-[var(--text-strong)]">Clients</h1>
+                    <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-1">Track and manage all your client contacts.</p>
                 </div>
                 <div className="flex gap-3">
                     <Button variant="outline" className="gap-2" onClick={() => void handleExportCsv()}>
@@ -757,7 +757,7 @@ function LeadsPageInner() {
                                                                 const em = lead.email?.trim();
                                                                 if (em) window.open(`mailto:${em}`);
                                                             }}
-                                                            className="p-1.5 rounded-md text-purple-500 hover:bg-purple-50 transition-colors disabled:opacity-40 disabled:pointer-events-none"
+                                                            className="p-1.5 rounded-[var(--radius-sm)] text-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors disabled:opacity-40 disabled:pointer-events-none"
                                                         >
                                                             <Mail className="w-3.5 h-3.5" />
                                                         </button>

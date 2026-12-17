@@ -1994,7 +1994,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
     const statCards: { key: 'companies' | 'openPositions' | 'applicants' | 'jobs'; label: string; value: number; icon: typeof Building2; color: string; bg: string }[] = [
         { key: 'companies', label: 'Companies', value: pageStats.companies, icon: Building2, color: 'text-blue-600', bg: 'bg-blue-50' },
         { key: 'openPositions', label: 'Open Positions', value: pageStats.openPositions, icon: Briefcase, color: 'text-green-600', bg: 'bg-green-50' },
-        { key: 'applicants', label: 'Total Applicants', value: pageStats.totalApplicants, icon: Users, color: 'text-purple-600', bg: 'bg-purple-50' },
+        { key: 'applicants', label: 'Total Applicants', value: pageStats.totalApplicants, icon: Users, color: 'text-[var(--accent)]', bg: 'bg-[var(--accent-soft)]' },
         { key: 'jobs', label: 'Total Jobs', value: pageStats.totalJobs, icon: Calendar, color: 'text-amber-600', bg: 'bg-amber-50' },
     ];
 
@@ -2178,7 +2178,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                         void saveInlineEdit(job);
                     }}
                     disabled={saving}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-purple-600 text-white hover:bg-purple-700 disabled:opacity-60"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent)] text-[var(--text-inverse)] hover:bg-[var(--accent-hover)] disabled:opacity-60"
                     title="Save"
                 >
                     {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
@@ -2274,7 +2274,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                     onClick={() => setBestMatchesModalJob(job)}
                     title="Short Listed"
                     aria-label="Open short listed"
-                    className={cn(ACTION_BTN, 'text-purple-600 hover:bg-purple-50')}
+                    className={cn(ACTION_BTN, 'text-[var(--accent)] hover:bg-[var(--accent-soft)]')}
                 >
                     <Users className="h-3.5 w-3.5" aria-hidden />
                 </button>
@@ -2681,17 +2681,17 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
             {/* Header */}
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div>
-                    <h1 className="text-2xl font-bold text-gray-900 tracking-tight">
+                    <h1 className="text-xl font-semibold text-[var(--text-strong)] tracking-tight">
                         {config.pageTitle}
                     </h1>
-                    <p className="mt-1 text-sm text-gray-500">
+                    <p className="mt-1 text-xs sm:text-sm text-[var(--text-muted)]">
                         {config.pageSubtitle}
                     </p>
                 </div>
                 <button
                     type="button"
                     onClick={() => setShowAddModal(true)}
-                    className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-2xl bg-[#8000ff] text-white font-medium text-sm border-2 border-white shadow-sm hover:bg-[#7000e6] transition-colors focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-offset-2 shrink-0 self-end sm:self-auto"
+                    className="inline-flex items-center justify-center gap-2 h-9 px-3.5 rounded-[var(--radius-sm)] bg-[var(--accent)] text-[var(--text-inverse)] font-semibold text-xs shadow-2xs hover:bg-[var(--accent-hover)] transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:ring-offset-2 shrink-0 self-end sm:self-auto"
                 >
                     <Plus className="h-4 w-4" />
                     Post New Job
@@ -2705,7 +2705,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                         key={key}
                         type="button"
                         onClick={() => handleStatClick(key)}
-                        className="bg-white rounded-xl border border-gray-100 p-4 sm:p-5 flex items-center gap-4 shadow-sm text-left hover:border-purple-200 hover:shadow-md transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-offset-2"
+                        className="bg-[var(--surface)] rounded-[var(--radius-md)] border border-[var(--border)] p-3.5 sm:p-4 flex items-center gap-3.5 shadow-2xs text-left hover:border-[var(--accent)] hover:shadow-sm transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:ring-offset-2"
                     >
                         <div className={`p-2.5 rounded-lg ${bg}`}>
                             <Icon className={`h-5 w-5 ${color}`} aria-hidden="true" />
@@ -2735,7 +2735,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                 className={cn(
                                     'inline-flex h-full items-center rounded-md px-3 text-xs font-semibold transition-colors',
                                     tableGroupBy === 'company'
-                                        ? 'bg-white text-purple-700 shadow-sm'
+                                        ? 'bg-[var(--surface)] text-[var(--accent-strong)] shadow-2xs'
                                         : 'text-gray-600 hover:text-gray-900',
                                 )}
                             >
@@ -2747,7 +2747,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                 className={cn(
                                     'inline-flex h-full items-center rounded-md px-3 text-xs font-semibold transition-colors whitespace-nowrap',
                                     tableGroupBy === 'job_title'
-                                        ? 'bg-white text-purple-700 shadow-sm'
+                                        ? 'bg-[var(--surface)] text-[var(--accent-strong)] shadow-2xs'
                                         : 'text-gray-600 hover:text-gray-900',
                                 )}
                             >
@@ -2845,7 +2845,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                     if (checked) setShowDeleted(false);
                                     setPage(1);
                                 }}
-                                className="h-4 w-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
+                                className="h-4 w-4 rounded border-[var(--border)] accent-[var(--accent)]"
                             />
                             <span className="whitespace-nowrap font-medium">Show archived</span>
                         </label>
@@ -2859,7 +2859,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                     if (checked) setShowArchived(false);
                                     setPage(1);
                                 }}
-                                className="h-4 w-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
+                                className="h-4 w-4 rounded border-[var(--border)] accent-[var(--accent)]"
                             />
                             <span className="whitespace-nowrap font-medium">Show deleted</span>
                         </label>
@@ -2881,7 +2881,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                     <table className="w-full min-w-[960px]">
                         <thead className={TABLE_HEADER_CLASS}>
                             <tr className={TABLE_HEADER_BORDER_CLASS}>
-                                <th className="w-10 bg-violet-50 px-4 py-3" />
+                                <th className="w-10 bg-[var(--surface-muted)] px-4 py-3" />
                                 {config.showShortlisted ? (
                                     // TODO(Job Benchpool): Implement shortlisted logic once backend APIs are available.
                                     <th className={cn('text-left', TABLE_HEAD_CELL_CLASS)}>Short Listed</th>
