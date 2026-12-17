@@ -2,13 +2,13 @@
 
 import { useEffect } from 'react';
 
-export const THEME_STORAGE_KEY = 'corely-theme';
-export const SCHEME_STORAGE_KEY = 'corely-color-scheme';
+export const THEME_STORAGE_KEY = 'recruit-theme';
+export const SCHEME_STORAGE_KEY = 'recruit-color-scheme';
 
 export function ThemeInit() {
     useEffect(() => {
         try {
-            const theme = localStorage.getItem(THEME_STORAGE_KEY) || 'blue';
+            const theme = localStorage.getItem(THEME_STORAGE_KEY) || 'teal';
             const scheme = localStorage.getItem(SCHEME_STORAGE_KEY) || 'light';
             document.documentElement.setAttribute('data-theme', theme);
             document.documentElement.setAttribute('data-color-scheme', scheme);

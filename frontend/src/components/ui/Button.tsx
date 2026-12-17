@@ -15,7 +15,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
                 ref={ref}
                 disabled={disabled || isLoading}
                 className={cn(
-                    'ui-focus inline-flex shrink-0 items-center justify-center rounded-[var(--radius-sm)] border font-semibold transition disabled:opacity-50 disabled:pointer-events-none',
+                    'ui-focus inline-flex shrink-0 items-center justify-center rounded-[var(--radius-sm)] border font-semibold transition-all duration-150 active:scale-[0.985] disabled:opacity-50 disabled:pointer-events-none',
                     {
                         'border-[var(--accent)] bg-[var(--accent)] text-[var(--text-inverse)] hover:bg-[var(--accent-hover)]': variant === 'primary',
                         'border-[var(--accent-muted)] bg-[var(--accent-soft)] text-[var(--accent-strong)] hover:bg-[var(--accent-muted)]': variant === 'secondary',

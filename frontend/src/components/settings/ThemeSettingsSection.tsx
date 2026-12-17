@@ -7,46 +7,39 @@ import {
     Sun,
     Moon,
     MoonStar,
-    Trees,
-    Sunset,
-    Snowflake,
+    Layers,
     BookOpen,
 } from 'lucide-react';
 import { SCHEME_STORAGE_KEY, THEME_STORAGE_KEY } from '@/components/providers/ThemeInit';
 
 const themes = [
-    { key: 'blue', label: 'Blue', className: 'theme-dot-blue' },
-    { key: 'green', label: 'Green', className: 'theme-dot-green' },
-    { key: 'teal', label: 'Teal', className: 'theme-dot-teal' },
-    { key: 'slate', label: 'Slate', className: 'theme-dot-slate' },
-    { key: 'purple', label: 'Purple', className: 'theme-dot-purple' },
-    { key: 'orange', label: 'Orange', className: 'theme-dot-orange' },
-    { key: 'rose', label: 'Rose', className: 'theme-dot-rose' },
+    { key: 'teal', label: 'Ocean Teal', className: 'theme-dot-teal' },
+    { key: 'sapphire', label: 'Sapphire', className: 'theme-dot-sapphire' },
+    { key: 'indigo', label: 'Royal Indigo', className: 'theme-dot-indigo' },
+    { key: 'emerald', label: 'Emerald', className: 'theme-dot-emerald' },
+    { key: 'coral', label: 'Coral', className: 'theme-dot-coral' },
     { key: 'amber', label: 'Amber', className: 'theme-dot-amber' },
     { key: 'cyan', label: 'Cyan', className: 'theme-dot-cyan' },
-    { key: 'indigo', label: 'Indigo', className: 'theme-dot-indigo' },
-    { key: 'emerald', label: 'Emerald', className: 'theme-dot-emerald' },
-    { key: 'violet', label: 'Violet', className: 'theme-dot-violet' },
+    { key: 'slate', label: 'Slate', className: 'theme-dot-slate' },
+    { key: 'plum', label: 'Plum', className: 'theme-dot-plum' },
     { key: 'crimson', label: 'Crimson', className: 'theme-dot-crimson' },
 ] as const;
 
 const colorSchemes = [
-    { key: 'light', label: 'Light Mode', icon: Sun, desc: 'Clean defaults' },
-    { key: 'dark', label: 'Dark Mode', icon: Moon, desc: 'Low-light workspace' },
-    { key: 'midnight', label: 'Midnight', icon: MoonStar, desc: 'OLED deep black' },
-    { key: 'forest', label: 'Forest', icon: Trees, desc: 'Nature greens' },
-    { key: 'sunset', label: 'Sunset Glow', icon: Sunset, desc: 'Twilight purple' },
-    { key: 'nord', label: 'Nordic Icy', icon: Snowflake, desc: 'Arctic cool gray' },
-    { key: 'sepia', label: 'Sepia Vintage', icon: BookOpen, desc: 'Warm cozy paper' },
+    { key: 'light', label: 'Light Canvas', icon: Sun, desc: 'Alabaster & crisp white' },
+    { key: 'dark', label: 'Deep Slate', icon: Moon, desc: 'Low-glare dark mode' },
+    { key: 'midnight', label: 'Midnight OLED', icon: MoonStar, desc: 'High-contrast obsidian' },
+    { key: 'slate-dusk', label: 'Slate Dusk', icon: Layers, desc: 'Soft twilight navy' },
+    { key: 'warm-paper', label: 'Warm Paper', icon: BookOpen, desc: 'Soft cream reading mode' },
 ] as const;
 
 type ThemeKey = (typeof themes)[number]['key'];
 type SchemeKey = (typeof colorSchemes)[number]['key'];
 
 function getStoredTheme(): ThemeKey {
-    if (typeof window === 'undefined') return 'blue';
+    if (typeof window === 'undefined') return 'teal';
     const storedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
-    return storedTheme && themes.some((t) => t.key === storedTheme) ? (storedTheme as ThemeKey) : 'blue';
+    return storedTheme && themes.some((t) => t.key === storedTheme) ? (storedTheme as ThemeKey) : 'teal';
 }
 
 function getStoredScheme(): SchemeKey {
@@ -56,7 +49,7 @@ function getStoredScheme(): SchemeKey {
 }
 
 export function ThemeSettingsSection() {
-    const [activeTheme, setActiveTheme] = useState<ThemeKey>('blue');
+    const [activeTheme, setActiveTheme] = useState<ThemeKey>('teal');
     const [activeScheme, setActiveScheme] = useState<SchemeKey>('light');
 
     useEffect(() => {
@@ -86,17 +79,17 @@ export function ThemeSettingsSection() {
 
     return (
         <div className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-sm)] overflow-hidden">
-            <div className="border-b border-[var(--border-subtle)] p-4 sm:px-6 sm:py-5 bg-[var(--surface-muted)]/60">
+            <div className="border-b border-[var(--border-subtle)] p-4 sm:px-6 sm:py-5 bg-[var(--surface-muted)]/70">
                 <div className="flex items-center gap-3">
-                    <div className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-[var(--radius-md)] bg-[var(--accent-soft)] text-[var(--accent)] shrink-0">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-[var(--radius-md)] bg-[var(--accent-soft)] text-[var(--accent)] shrink-0">
                         <Palette className="h-5 w-5" />
                     </div>
                     <div>
                         <h3 className="text-base sm:text-lg font-semibold text-[var(--text-strong)]">
-                            Theme & Visual Customization
+                            Appearance &amp; Theme
                         </h3>
                         <p className="text-xs sm:text-sm font-medium text-[var(--text-muted)]">
-                            Personalize your workspace colors, accent themes, and background modes.
+                            Choose your primary brand accent and background surface mode.
                         </p>
                     </div>
                 </div>
@@ -105,7 +98,7 @@ export function ThemeSettingsSection() {
             <div className="p-4 sm:p-6 space-y-5 sm:space-y-6">
                 <div className="space-y-3">
                     <label className="block text-xs font-bold text-[var(--text-strong)] uppercase tracking-wider">
-                        Accent Theme Colors
+                        Accent Color
                     </label>
                     <div className="flex flex-wrap gap-3">
                         {themes.map((item) => {
@@ -120,8 +113,8 @@ export function ThemeSettingsSection() {
                                             ? 'ring-2 ring-[var(--accent)] ring-offset-2 scale-105 border-[var(--border-strong)]'
                                             : ''
                                     }`}
-                                    title={`${item.label} accent`}
-                                    aria-label={`${item.label} accent`}
+                                    title={item.label}
+                                    aria-label={item.label}
                                 >
                                     <span
                                         className={`h-7 w-7 rounded-full ${item.className} flex items-center justify-center text-white shadow-xs`}
@@ -136,9 +129,9 @@ export function ThemeSettingsSection() {
 
                 <div className="space-y-3 pt-1">
                     <label className="block text-xs font-bold text-[var(--text-strong)] uppercase tracking-wider">
-                        Workspace Background Mode
+                        Surface Mode
                     </label>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
                         {colorSchemes.map((scheme) => {
                             const isActive = activeScheme === scheme.key;
                             const SchemeIcon = scheme.icon;
@@ -147,7 +140,7 @@ export function ThemeSettingsSection() {
                                     key={scheme.key}
                                     type="button"
                                     onClick={() => updateScheme(scheme.key)}
-                                    className={`flex flex-col items-start p-3 rounded-[var(--radius-lg)] border text-left transition hover:scale-[1.01] active:scale-[0.99] ${
+                                    className={`flex flex-col items-start p-3 rounded-[var(--radius-md)] border text-left transition hover:scale-[1.01] active:scale-[0.99] ${
                                         isActive
                                             ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent-strong)] shadow-xs'
                                             : 'bg-[var(--surface)] border-[var(--border)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-muted)] text-[var(--text-muted)]'

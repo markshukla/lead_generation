@@ -1,19 +1,13 @@
 import type { Metadata } from "next";
-import { Geist_Mono, Inter, Playfair_Display } from "next/font/google";
+import { Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { GoogleAuthProvider } from "@/components/providers/GoogleOAuthProvider";
 import { QueryProvider } from "@/components/providers/QueryProvider";
 import { ThemeInit } from "@/components/providers/ThemeInit";
 import { Toaster } from "sonner";
 
-const inter = Inter({
-  variable: "--font-inter",
-  subsets: ["latin"],
-  display: "swap",
-});
-
-const playfair = Playfair_Display({
-  variable: "--font-playfair",
+const jakarta = Plus_Jakarta_Sans({
+  variable: "--font-jakarta",
   subsets: ["latin"],
   display: "swap",
 });
@@ -36,7 +30,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`h-full antialiased ${inter.variable} ${playfair.variable} ${geistMono.variable}`}
+      className={`h-full antialiased ${jakarta.variable} ${geistMono.variable}`}
       suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col font-sans bg-[var(--page)] text-[var(--text)]">

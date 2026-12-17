@@ -45,7 +45,9 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
             <div className="min-w-0 flex-1 flex flex-col h-full overflow-hidden">
                 <Navbar onToggleSidebar={() => setSidebarOpen((prev) => !prev)} />
                 <main className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden w-full p-3 sm:p-4 lg:p-5 pb-6 sm:pb-8">
-                    <DashboardAuthGuard>{children}</DashboardAuthGuard>
+                    <DashboardAuthGuard>
+                        <div className="motion-page">{children}</div>
+                    </DashboardAuthGuard>
                 </main>
                 <MobileBottomNav />
             </div>

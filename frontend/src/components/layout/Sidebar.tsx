@@ -62,11 +62,11 @@ type SidebarItem =
     | (typeof connectNavigation)[number]
     | (typeof adminNavigation)[number]
     | {
-          name: string;
-          href: string;
-          icon: typeof WhatsAppBrandIcon | typeof OutlookBrandIcon;
-          isBrand: true;
-      };
+        name: string;
+        href: string;
+        icon: typeof WhatsAppBrandIcon | typeof OutlookBrandIcon;
+        isBrand: true;
+    };
 
 function SidebarNavLink({
     item,
@@ -88,11 +88,11 @@ function SidebarNavLink({
     const isBrand = 'isBrand' in item && item.isBrand;
 
     const linkClass = cn(
-        'group flex h-8 items-center rounded-[var(--radius-sm)] transition-colors',
-        isOpen ? 'w-full justify-between gap-3 px-2 text-[13px] font-medium' : 'w-10 justify-center',
+        'group flex h-9 items-center rounded-[var(--radius-sm)] transition-all duration-150 border-l-[3px] active:scale-[0.985]',
+        isOpen ? 'w-full justify-between gap-3 px-2.5 text-[13px] font-medium' : 'w-10 justify-center border-l-0',
         isActive
-            ? 'bg-[var(--surface-selected)] text-[var(--text-strong)]'
-            : 'text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text-strong)]',
+            ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold shadow-2xs'
+            : 'border-transparent text-[var(--text-muted)] hover:bg-[var(--surface)] hover:text-[var(--text-strong)]',
         isBenchpool && benchpoolLoading && 'opacity-60 cursor-wait',
     );
 
@@ -106,7 +106,7 @@ function SidebarNavLink({
                 ) : (
                     <item.icon
                         className={cn(
-                            'h-4 w-4 shrink-0 transition-colors',
+                            'h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105',
                             isActive
                                 ? 'text-[var(--accent)]'
                                 : 'text-[var(--accent)]/70 group-hover:text-[var(--accent)]',
@@ -200,10 +200,10 @@ export function Sidebar({ isOpen = true, onToggle }: SidebarProps) {
 
     const connectItems: SidebarItem[] = whatsAppEnabled
         ? [
-              connectNavigation[0],
-              { name: 'WA Templates', href: '/whatsapp-templates', icon: WhatsAppBrandIcon, isBrand: true as const },
-              connectNavigation[1],
-          ]
+            connectNavigation[0],
+            { name: 'WA Templates', href: '/whatsapp-templates', icon: WhatsAppBrandIcon, isBrand: true as const },
+            connectNavigation[1],
+        ]
         : [...connectNavigation];
 
     const groups: { section: string; items: readonly SidebarItem[] }[] = [
@@ -216,7 +216,7 @@ export function Sidebar({ isOpen = true, onToggle }: SidebarProps) {
     return (
         <aside
             className={cn(
-                'fixed inset-y-0 left-0 z-50 flex h-screen shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface)] transition-[width,transform] duration-300 ease-out',
+                'fixed inset-y-0 left-0 z-50 flex h-screen shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface-muted)] transition-[width,transform] duration-300 ease-out',
                 isOpen ? 'w-[var(--sidebar-w)] translate-x-0' : 'w-14 -translate-x-full md:translate-x-0',
             )}
         >
