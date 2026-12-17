@@ -104,7 +104,7 @@ export function AddCustomerModal({ isOpen, onClose, onSave }: AddCustomerModalPr
     };
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4">
             <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl border border-gray-200 flex flex-col gap-4 animate-in fade-in zoom-in duration-200">
                 <div className="flex items-center justify-between border-b border-gray-100 pb-3">
                     <h3 className="text-base font-bold text-gray-800">Add Candidate</h3>

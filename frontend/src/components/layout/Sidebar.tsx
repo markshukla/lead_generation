@@ -34,7 +34,7 @@ const workspaceNavigation = [
     { name: 'Jobs', href: '/jobs', icon: Briefcase },
     { name: 'Clients', href: '/leads', icon: Target },
     // Opens BDMRecruitScrapper through the SSO handoff (a button, not a link).
-    { name: 'Recruit Pro', href: '/benchpool', icon: UsersRound, launchesNewApp: true },
+    { name: 'Benchpool', href: '/benchpool', icon: UsersRound, launchesNewApp: true },
     { name: 'Job Benchpool', href: '/job-benchpool', icon: BriefcaseBusiness },
 ] as const;
 
@@ -122,7 +122,7 @@ function SidebarNavLink({
                             isActive ? 'text-[var(--text-strong)] font-semibold' : 'group-hover:text-[var(--text-strong)]',
                         )}
                     >
-                        {isBenchpool && benchpoolLoading ? 'Opening Recruit Pro…' : item.name}
+                        {isBenchpool && benchpoolLoading ? 'Opening Benchpool…' : item.name}
                     </span>
                 )}
             </div>
@@ -216,7 +216,7 @@ export function Sidebar({ isOpen = true, onToggle }: SidebarProps) {
     return (
         <aside
             className={cn(
-                'fixed inset-y-0 left-0 z-50 flex h-screen shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface-muted)] transition-[width,transform] duration-300 ease-out',
+                'fixed inset-y-0 left-0 z-40 flex h-screen shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface-muted)] transition-[width,transform] duration-300 ease-out',
                 isOpen ? 'w-[var(--sidebar-w)] translate-x-0' : 'w-14 -translate-x-full md:translate-x-0',
             )}
         >

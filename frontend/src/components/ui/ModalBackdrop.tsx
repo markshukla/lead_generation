@@ -19,7 +19,7 @@ export function ModalBackdrop({ onClose, className, children }: ModalBackdropPro
     return (
         <div
             className={cn(
-                'fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4',
+                'fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4',
                 className,
             )}
             onPointerDown={(e: PointerEvent<HTMLDivElement>) => {

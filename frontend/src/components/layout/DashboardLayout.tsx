@@ -28,7 +28,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
             {sidebarOpen && (
                 <div
-                    className="fixed inset-0 z-40 bg-black/40 backdrop-blur-xs md:hidden"
+                    className="fixed inset-0 z-[35] bg-black/40 backdrop-blur-xs md:hidden"
                     onClick={() => setSidebarOpen(false)}
                 />
             )}

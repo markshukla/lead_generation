@@ -83,7 +83,7 @@ export function Navbar({ onToggleSidebar }: NavbarProps) {
     };
 
     return (
-        <header className="sticky top-0 z-40 h-[var(--topbar-h)] shrink-0 border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md">
+        <header className="sticky top-0 z-30 h-[var(--topbar-h)] shrink-0 border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md">
             <div className="flex h-full items-center justify-between gap-3 px-4 sm:px-6">
                 <div className="min-w-0 flex items-center gap-2.5">
                     {onToggleSidebar && (

@@ -245,7 +245,7 @@ type JobsArchiveConfirmState =
 const ACTION_CELL_BASE =
     'sticky right-0 z-20 whitespace-nowrap border-l border-gray-100 py-2 pl-3 pr-4 text-right shadow-[-8px_0_18px_-8px_rgba(0,0,0,0.1)]';
 const ACTION_BTN =
-    'inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400';
+    'inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400';
 
 type InlineJobField = 'client_job_designation' | 'job_location' | 'job_type' | 'status';
 
@@ -311,7 +311,7 @@ function PlainTextListInput({
                 onBlur={(e) => onChange(normalizeStringList(splitPlainTextList(e.target.value)))}
                 placeholder={placeholder}
                 rows={6}
-                className="min-h-[132px] w-full resize-y rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                className="min-h-[132px] w-full resize-y rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
             {helpText && <p className="mt-1 text-[11px] text-gray-500">{helpText}</p>}
         </div>
@@ -349,12 +349,12 @@ function DynamicListInput({
                             onBlur={normalizeRows}
                             placeholder={placeholder}
                             rows={2}
-                            className="min-h-[52px] flex-1 resize-y rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                            className="min-h-[52px] flex-1 resize-y rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                         />
                         <button
                             type="button"
                             onClick={() => onChange(rows.filter((_, i) => i !== index))}
-                            className="mt-1 rounded-lg border border-gray-200 bg-white p-2 text-gray-400 hover:bg-gray-50 hover:text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
+                            className="mt-1 rounded-lg border border-gray-200 bg-white p-2 text-gray-400 hover:bg-gray-50 hover:text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
                             aria-label="Remove responsibility"
                         >
                             <X className="h-4 w-4" aria-hidden />
@@ -364,7 +364,7 @@ function DynamicListInput({
                 <button
                     type="button"
                     onClick={() => onChange([...normalizeStringList(rows), ''])}
-                    className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400"
+                    className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
                 >
                     <Plus className="h-3.5 w-3.5" aria-hidden />
                     Add responsibility
@@ -691,8 +691,8 @@ function PostNewJobModal({
                 warning
                     ? warning
                     : Object.keys(result.fields).length
-                      ? 'JD parsed and fields auto-filled.'
-                      : 'JD uploaded, but no fields were detected.',
+                        ? 'JD parsed and fields auto-filled.'
+                        : 'JD uploaded, but no fields were detected.',
             );
         } catch (err) {
             setJdFile(null);
@@ -778,10 +778,10 @@ function PostNewJobModal({
                         warning
                             ? warning
                             : Object.keys(result.fields).length
-                              ? skipped > 0
-                                  ? `JD parsed; ${skipped} manually edited field(s) were preserved. Use “Apply parser suggestions” below to overwrite them with the latest parse.`
-                                  : 'JD parsed and fields auto-filled.'
-                              : 'No fields detected yet — add more detail.',
+                                ? skipped > 0
+                                    ? `JD parsed; ${skipped} manually edited field(s) were preserved. Use “Apply parser suggestions” below to overwrite them with the latest parse.`
+                                    : 'JD parsed and fields auto-filled.'
+                                : 'No fields detected yet — add more detail.',
                     );
                 } catch (err) {
                     if (ac.signal.aborted) return;
@@ -846,8 +846,8 @@ function PostNewJobModal({
                 ...(isEdit
                     ? { client_job_id: form.client_job_id ?? null }
                     : form.client_job_id !== undefined && form.client_job_id !== null
-                      ? { client_job_id: form.client_job_id }
-                      : {}),
+                        ? { client_job_id: form.client_job_id }
+                        : {}),
                 client_job_designation: form.client_job_designation || undefined,
                 industry_designation: form.industry_designation || undefined,
                 salary_min: form.salary_min,
@@ -897,7 +897,7 @@ function PostNewJobModal({
         }
     };
 
-    const inputCls = 'w-full px-3 py-2.5 text-sm border border-gray-200 rounded-lg bg-white text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500';
+    const inputCls = 'w-full px-3 py-2.5 text-sm border border-gray-200 rounded-lg bg-white text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500';
     const inputErrCls = 'w-full px-3 py-2.5 text-sm border border-red-400 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-red-400';
     const labelCls = 'block text-xs font-semibold text-gray-600 mb-1';
     const savedJdShowing = Boolean(initialData?.jd_description && !clearSavedJd && !jdFile);
@@ -951,7 +951,7 @@ function PostNewJobModal({
                                     type="button"
                                     onClick={() => jdInputRef.current?.click()}
                                     disabled={jdParsing}
-                                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-purple-50 px-3 py-1.5 text-xs font-semibold text-purple-700 hover:bg-purple-100 disabled:opacity-60"
+                                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-60"
                                 >
                                     {jdParsing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
                                     Upload JD
@@ -990,7 +990,7 @@ function PostNewJobModal({
                                         setJdInputMode('paste');
                                         setErrors((p) => ({ ...p, jd_description: '' }));
                                     }}
-                                    className="mt-1.5 w-full text-left text-[11px] font-semibold text-purple-700 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 rounded"
+                                    className="mt-1.5 w-full text-left text-[11px] font-semibold text-indigo-700 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 rounded"
                                 >
                                     Paste JD instead →
                                 </button>
@@ -1013,454 +1013,454 @@ function PostNewJobModal({
                             showJdSidePanel ? 'min-w-0 row-start-2 lg:col-start-1 lg:row-start-2' : 'flex-1',
                         )}
                     >
-                    {errors.general && (
-                        <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-600">
-                            {errors.general}
-                        </div>
-                    )}
-                    {errors.jd_description && (
-                        <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-600">
-                            {errors.jd_description}
-                        </div>
-                    )}
-                    {jdParseMessage && !errors.jd_description && (
-                        <div className="p-3 bg-purple-50 border border-purple-100 rounded-lg text-sm text-purple-700 space-y-2">
-                            <p>{jdParseMessage}</p>
-                            {jdAutofillSkippedCount > 0 && (
+                        {errors.general && (
+                            <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-600">
+                                {errors.general}
+                            </div>
+                        )}
+                        {errors.jd_description && (
+                            <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-600">
+                                {errors.jd_description}
+                            </div>
+                        )}
+                        {jdParseMessage && !errors.jd_description && (
+                            <div className="p-3 bg-indigo-50 border border-indigo-100 rounded-lg text-sm text-indigo-700 space-y-2">
+                                <p>{jdParseMessage}</p>
+                                {jdAutofillSkippedCount > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={applyLatestJdSuggestions}
+                                        className="text-xs font-bold uppercase tracking-wide text-indigo-800 underline decoration-purple-300 underline-offset-2 hover:text-indigo-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
+                                    >
+                                        Apply latest parser suggestions to all fields
+                                    </button>
+                                )}
+                            </div>
+                        )}
+
+                        <div>
+                            <label className={labelCls}>
+                                Client <span className="text-red-500">*</span>
+                            </label>
+                            <p className="text-[11px] text-gray-500 mb-1.5">
+                                Select the company and contact. Each option is a client contact linked to a company.
+                            </p>
+                            <div className="flex gap-2">
+                                <select
+                                    value={form.lead || ''}
+                                    onChange={(e) => upd('lead', Number(e.target.value))}
+                                    className={`flex-1 min-w-0 ${errors.lead ? inputErrCls : inputCls}`}
+                                    disabled={leadsLoading}
+                                >
+                                    <option value="">{leadsLoading ? 'Loading clients...' : 'Select a client'}</option>
+                                    {leads.map((l) => {
+                                        const company = l.company_name || 'Unknown Company';
+                                        const contact = `${l.first_name || ''} ${l.last_name || ''}`.trim() || 'No name';
+                                        const display = `${company} — ${contact}`;
+                                        return (
+                                            <option key={l.id} value={l.id}>
+                                                {display}
+                                            </option>
+                                        );
+                                    })}
+                                </select>
                                 <button
                                     type="button"
-                                    onClick={applyLatestJdSuggestions}
-                                    className="text-xs font-bold uppercase tracking-wide text-purple-800 underline decoration-purple-300 underline-offset-2 hover:text-purple-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 rounded"
+                                    onClick={() => {
+                                        onClose();
+                                        router.push('/clients?add=1&returnTo=jobs');
+                                    }}
+                                    className="shrink-0 px-3 py-2 text-xs font-semibold text-indigo-700 border border-indigo-200 rounded-lg bg-white hover:bg-indigo-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 whitespace-nowrap"
                                 >
-                                    Apply latest parser suggestions to all fields
+                                    Add Client
                                 </button>
-                            )}
+                            </div>
+                            {errors.lead && <p className="text-xs text-red-500 mt-0.5">{errors.lead}</p>}
                         </div>
-                    )}
 
-                    <div>
-                        <label className={labelCls}>
-                            Client <span className="text-red-500">*</span>
-                        </label>
-                        <p className="text-[11px] text-gray-500 mb-1.5">
-                            Select the company and contact. Each option is a client contact linked to a company.
-                        </p>
-                        <div className="flex gap-2">
+                        <div>
+                            <label className={labelCls}>
+                                Job Owner <span className="text-red-500">*</span>
+                            </label>
                             <select
-                                value={form.lead || ''}
-                                onChange={(e) => upd('lead', Number(e.target.value))}
-                                className={`flex-1 min-w-0 ${errors.lead ? inputErrCls : inputCls}`}
-                                disabled={leadsLoading}
+                                value={form.owner_id || ''}
+                                onChange={(e) => upd('owner_id', Number(e.target.value))}
+                                className={`w-full ${errors.owner_id ? inputErrCls : inputCls}`}
+                                disabled={ownersLoading || ownerOptions.length === 0}
                             >
-                                <option value="">{leadsLoading ? 'Loading clients...' : 'Select a client'}</option>
-                                {leads.map((l) => {
-                                    const company = l.company_name || 'Unknown Company';
-                                    const contact = `${l.first_name || ''} ${l.last_name || ''}`.trim() || 'No name';
-                                    const display = `${company} — ${contact}`;
-                                    return (
-                                        <option key={l.id} value={l.id}>
-                                            {display}
-                                        </option>
-                                    );
-                                })}
-                            </select>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    onClose();
-                                    router.push('/clients?add=1&returnTo=jobs');
-                                }}
-                                className="shrink-0 px-3 py-2 text-xs font-semibold text-purple-700 border border-purple-200 rounded-lg bg-white hover:bg-purple-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 whitespace-nowrap"
-                            >
-                                Add Client
-                            </button>
-                        </div>
-                        {errors.lead && <p className="text-xs text-red-500 mt-0.5">{errors.lead}</p>}
-                    </div>
-
-                    <div>
-                        <label className={labelCls}>
-                            Job Owner <span className="text-red-500">*</span>
-                        </label>
-                        <select
-                            value={form.owner_id || ''}
-                            onChange={(e) => upd('owner_id', Number(e.target.value))}
-                            className={`w-full ${errors.owner_id ? inputErrCls : inputCls}`}
-                            disabled={ownersLoading || ownerOptions.length === 0}
-                        >
-                            <option value="">
-                                {ownersLoading ? 'Loading team members...' : 'Select job owner'}
-                            </option>
-                            {ownerOptions.map((owner) => (
-                                <option key={owner.id} value={owner.id}>
-                                    {formatOwnerOptionLabel(owner)}
+                                <option value="">
+                                    {ownersLoading ? 'Loading team members...' : 'Select job owner'}
                                 </option>
-                            ))}
-                        </select>
-                        {errors.owner_id && <p className="text-xs text-red-500 mt-0.5">{errors.owner_id}</p>}
-                    </div>
-
-                    <div>
-                        <label className={labelCls}>Job Title (Client)</label>
-                        <input
-                            type="text"
-                            value={form.client_job_designation || ''}
-                            onChange={(e) => upd('client_job_designation', e.target.value)}
-                            placeholder="e.g. Senior Software Engineer"
-                            className={errors.client_job_designation ? inputErrCls : inputCls}
-                        />
-                        <p className="text-[11px] text-gray-500 mt-0.5">Exact title used by the client</p>
-                        {errors.client_job_designation && (
-                            <p className="text-xs text-red-500 mt-0.5">{errors.client_job_designation}</p>
-                        )}
-                    </div>
-
-                    <div>
-                        <label className={labelCls}>Industry designation</label>
-                        <input
-                            type="text"
-                            value={form.industry_designation || ''}
-                            onChange={(e) => upd('industry_designation', e.target.value)}
-                            placeholder="e.g. Backend Developer"
-                            className={errors.industry_designation ? inputErrCls : inputCls}
-                        />
-                        <p className="text-[11px] text-gray-500 mt-0.5">Simplified title for candidates</p>
-                        {errors.industry_designation && (
-                            <p className="text-xs text-red-500 mt-0.5">{errors.industry_designation}</p>
-                        )}
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        <div>
-                            <label className={labelCls}>Location</label>
-                            <LocationSuggestInput
-                                value={form.job_location || ''}
-                                onChange={(next) => upd('job_location', next)}
-                                placeholder="e.g. Remote, Bangalore"
-                                className={errors.job_location ? inputErrCls : inputCls}
-                                error={errors.job_location}
-                            />
-                        </div>
-                        <div>
-                            <label className={labelCls}>Job Type</label>
-                            <select
-                                value={coerceJobType(form.job_type)}
-                                onChange={(e) => upd('job_type', e.target.value)}
-                                className={errors.job_type ? inputErrCls : inputCls}
-                            >
-                                {JOB_TYPE_OPTIONS.map((o) => (
-                                    <option key={o.value} value={o.value}>
-                                        {o.label}
+                                {ownerOptions.map((owner) => (
+                                    <option key={owner.id} value={owner.id}>
+                                        {formatOwnerOptionLabel(owner)}
                                     </option>
                                 ))}
                             </select>
-                            {errors.job_type && <p className="text-xs text-red-500 mt-0.5">{errors.job_type}</p>}
+                            {errors.owner_id && <p className="text-xs text-red-500 mt-0.5">{errors.owner_id}</p>}
                         </div>
-                        <div>
-                            <label className={labelCls}>Status</label>
-                            <select
-                                value={coerceJobStatus(form.status)}
-                                onChange={(e) => upd('status', e.target.value)}
-                                className={errors.status ? inputErrCls : inputCls}
-                            >
-                                {JOB_STATUS_OPTIONS.map((o) => (
-                                    <option key={o.value} value={o.value}>
-                                        {o.label}
-                                    </option>
-                                ))}
-                            </select>
-                            {errors.status && <p className="text-xs text-red-500 mt-0.5">{errors.status}</p>}
-                        </div>
-                    </div>
 
-                    <div className="grid grid-cols-3 gap-3">
                         <div>
-                            <label className={labelCls}>Salary Min</label>
-                            <input
-                                type="number"
-                                min={0}
-                                value={form.salary_min ?? ''}
-                                onChange={(e) => upd('salary_min', e.target.value ? Number(e.target.value) : undefined)}
-                                placeholder="e.g. 50000"
-                                className={errors.salary_min ? inputErrCls : inputCls}
-                            />
-                            {errors.salary_min && (
-                                <p className="text-xs text-red-500 mt-0.5">{errors.salary_min}</p>
-                            )}
-                        </div>
-                        <div>
-                            <label className={labelCls}>Salary Max</label>
-                            <input
-                                type="number"
-                                min={0}
-                                value={form.salary_max ?? ''}
-                                onChange={(e) => upd('salary_max', e.target.value ? Number(e.target.value) : undefined)}
-                                placeholder="e.g. 80000"
-                                className={errors.salary_max ? inputErrCls : inputCls}
-                            />
-                            {errors.salary_max && (
-                                <p className="text-xs text-red-500 mt-0.5">{errors.salary_max}</p>
-                            )}
-                        </div>
-                        <div>
-                            <label className={labelCls}>Currency</label>
+                            <label className={labelCls}>Job Title (Client)</label>
                             <input
                                 type="text"
-                                value={form.salary_currency || ''}
-                                onChange={(e) => upd('salary_currency', e.target.value)}
-                                placeholder="e.g. INR, USD"
-                                className={errors.salary_currency ? inputErrCls : inputCls}
-                                maxLength={10}
+                                value={form.client_job_designation || ''}
+                                onChange={(e) => upd('client_job_designation', e.target.value)}
+                                placeholder="e.g. Senior Software Engineer"
+                                className={errors.client_job_designation ? inputErrCls : inputCls}
                             />
-                            {errors.salary_currency && (
-                                <p className="text-xs text-red-500 mt-0.5">{errors.salary_currency}</p>
+                            <p className="text-[11px] text-gray-500 mt-0.5">Exact title used by the client</p>
+                            {errors.client_job_designation && (
+                                <p className="text-xs text-red-500 mt-0.5">{errors.client_job_designation}</p>
                             )}
                         </div>
-                    </div>
 
-                    <div className="grid grid-cols-2 gap-3">
                         <div>
-                            <label className={labelCls}>Experience Min (years)</label>
+                            <label className={labelCls}>Industry designation</label>
                             <input
-                                type="number"
-                                min={0}
-                                value={form.experience_min ?? ''}
-                                onChange={(e) => upd('experience_min', e.target.value ? Number(e.target.value) : undefined)}
-                                placeholder="e.g. 2"
-                                className={errors.experience_min ? inputErrCls : inputCls}
+                                type="text"
+                                value={form.industry_designation || ''}
+                                onChange={(e) => upd('industry_designation', e.target.value)}
+                                placeholder="e.g. Backend Developer"
+                                className={errors.industry_designation ? inputErrCls : inputCls}
                             />
-                            {errors.experience_min && (
-                                <p className="text-xs text-red-500 mt-0.5">{errors.experience_min}</p>
+                            <p className="text-[11px] text-gray-500 mt-0.5">Simplified title for candidates</p>
+                            {errors.industry_designation && (
+                                <p className="text-xs text-red-500 mt-0.5">{errors.industry_designation}</p>
                             )}
                         </div>
-                        <div>
-                            <label className={labelCls}>Experience Max (years)</label>
-                            <input
-                                type="number"
-                                min={0}
-                                value={form.experience_max ?? ''}
-                                onChange={(e) => upd('experience_max', e.target.value ? Number(e.target.value) : undefined)}
-                                placeholder="e.g. 5"
-                                className={errors.experience_max ? inputErrCls : inputCls}
-                            />
-                            {errors.experience_max && (
-                                <p className="text-xs text-red-500 mt-0.5">{errors.experience_max}</p>
-                            )}
+
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                            <div>
+                                <label className={labelCls}>Location</label>
+                                <LocationSuggestInput
+                                    value={form.job_location || ''}
+                                    onChange={(next) => upd('job_location', next)}
+                                    placeholder="e.g. Remote, Bangalore"
+                                    className={errors.job_location ? inputErrCls : inputCls}
+                                    error={errors.job_location}
+                                />
+                            </div>
+                            <div>
+                                <label className={labelCls}>Job Type</label>
+                                <select
+                                    value={coerceJobType(form.job_type)}
+                                    onChange={(e) => upd('job_type', e.target.value)}
+                                    className={errors.job_type ? inputErrCls : inputCls}
+                                >
+                                    {JOB_TYPE_OPTIONS.map((o) => (
+                                        <option key={o.value} value={o.value}>
+                                            {o.label}
+                                        </option>
+                                    ))}
+                                </select>
+                                {errors.job_type && <p className="text-xs text-red-500 mt-0.5">{errors.job_type}</p>}
+                            </div>
+                            <div>
+                                <label className={labelCls}>Status</label>
+                                <select
+                                    value={coerceJobStatus(form.status)}
+                                    onChange={(e) => upd('status', e.target.value)}
+                                    className={errors.status ? inputErrCls : inputCls}
+                                >
+                                    {JOB_STATUS_OPTIONS.map((o) => (
+                                        <option key={o.value} value={o.value}>
+                                            {o.label}
+                                        </option>
+                                    ))}
+                                </select>
+                                {errors.status && <p className="text-xs text-red-500 mt-0.5">{errors.status}</p>}
+                            </div>
                         </div>
-                    </div>
 
-                    <div className="space-y-3">
-                        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-                            <PlainTextListInput
-                                label="Mandatory Skills"
-                                recommended
-                                value={form.mandatory_skills ?? []}
-                                placeholder={'e.g. Azure Data Factory\nSQL and T-SQL\nData modeling'}
-                                onChange={(next) => upd('mandatory_skills', next)}
-                            />
-                            <PlainTextListInput
-                                label="Optional / Good to Have Skills"
-                                value={form.optional_skills ?? []}
-                                placeholder={'e.g. Databricks\nPower BI'}
-                                onChange={(next) => upd('optional_skills', next)}
-                            />
-                        </div>
-                        <DynamicListInput
-                            label="Key Responsibilities"
-                            value={form.key_responsibilities ?? []}
-                            placeholder="Add responsibility"
-                            onChange={(next) => upd('key_responsibilities', next)}
-                        />
-                    </div>
-
-                    <div>
-                        <JobReferLinksEditor
-                            value={form.job_refer_links ?? []}
-                            onChange={(next) => upd('job_refer_links', next)}
-                            error={errors.job_refer_links ?? null}
-                        />
-                    </div>
-
-                    <div>
-                        <label className={labelCls}>Client Job ID</label>
-                        <input
-                            type="number"
-                            min={0}
-                            value={form.client_job_id ?? ''}
-                            onChange={(e) => {
-                                const raw = e.target.value;
-                                if (raw === '') {
-                                    upd('client_job_id', undefined);
-                                    return;
-                                }
-                                const n = Number(raw);
-                                upd('client_job_id', Number.isFinite(n) ? n : undefined);
-                            }}
-                            placeholder="e.g. client ATS number"
-                            className={errors.client_job_id ? inputErrCls : inputCls}
-                        />
-                        <p className="text-[11px] text-gray-500 mt-0.5">Optional. Auto-generated if left blank.</p>
-                        {errors.client_job_id && (
-                            <p className="text-xs text-red-500 mt-0.5">{errors.client_job_id}</p>
-                        )}
-                    </div>
-                </form>
-
-                {showJdSidePanel && (
-                    <div
-                        className="col-span-full row-start-3 flex min-h-[min(44vh,420px)] min-w-0 w-full flex-1 shrink-0 flex-col border-t border-slate-200 lg:col-span-1 lg:row-span-2 lg:row-start-2 lg:col-start-2 lg:min-h-0 lg:border-t-0 lg:border-l lg:border-slate-200"
-                        role="region"
-                        aria-label="Job description"
-                    >
-                        <div
-                            className="flex shrink-0 gap-1 border-b border-white/10 bg-slate-950/55 p-2"
-                            role="tablist"
-                            aria-label="Job description input mode"
-                        >
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected={jdInputMode === 'upload'}
-                                onClick={() => setJdInputMode('upload')}
-                                className={cn(
-                                    'flex-1 rounded-lg px-2 py-2 text-center text-xs font-semibold transition sm:px-3',
-                                    jdInputMode === 'upload'
-                                        ? 'bg-white text-slate-900 shadow-sm'
-                                        : 'text-white/85 hover:bg-white/10',
+                        <div className="grid grid-cols-3 gap-3">
+                            <div>
+                                <label className={labelCls}>Salary Min</label>
+                                <input
+                                    type="number"
+                                    min={0}
+                                    value={form.salary_min ?? ''}
+                                    onChange={(e) => upd('salary_min', e.target.value ? Number(e.target.value) : undefined)}
+                                    placeholder="e.g. 50000"
+                                    className={errors.salary_min ? inputErrCls : inputCls}
+                                />
+                                {errors.salary_min && (
+                                    <p className="text-xs text-red-500 mt-0.5">{errors.salary_min}</p>
                                 )}
-                            >
-                                Upload JD
-                            </button>
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected={jdInputMode === 'paste'}
-                                onClick={() => {
-                                    setJdInputMode('paste');
-                                    setErrors((p) => ({ ...p, jd_description: '' }));
+                            </div>
+                            <div>
+                                <label className={labelCls}>Salary Max</label>
+                                <input
+                                    type="number"
+                                    min={0}
+                                    value={form.salary_max ?? ''}
+                                    onChange={(e) => upd('salary_max', e.target.value ? Number(e.target.value) : undefined)}
+                                    placeholder="e.g. 80000"
+                                    className={errors.salary_max ? inputErrCls : inputCls}
+                                />
+                                {errors.salary_max && (
+                                    <p className="text-xs text-red-500 mt-0.5">{errors.salary_max}</p>
+                                )}
+                            </div>
+                            <div>
+                                <label className={labelCls}>Currency</label>
+                                <input
+                                    type="text"
+                                    value={form.salary_currency || ''}
+                                    onChange={(e) => upd('salary_currency', e.target.value)}
+                                    placeholder="e.g. INR, USD"
+                                    className={errors.salary_currency ? inputErrCls : inputCls}
+                                    maxLength={10}
+                                />
+                                {errors.salary_currency && (
+                                    <p className="text-xs text-red-500 mt-0.5">{errors.salary_currency}</p>
+                                )}
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                            <div>
+                                <label className={labelCls}>Experience Min (years)</label>
+                                <input
+                                    type="number"
+                                    min={0}
+                                    value={form.experience_min ?? ''}
+                                    onChange={(e) => upd('experience_min', e.target.value ? Number(e.target.value) : undefined)}
+                                    placeholder="e.g. 2"
+                                    className={errors.experience_min ? inputErrCls : inputCls}
+                                />
+                                {errors.experience_min && (
+                                    <p className="text-xs text-red-500 mt-0.5">{errors.experience_min}</p>
+                                )}
+                            </div>
+                            <div>
+                                <label className={labelCls}>Experience Max (years)</label>
+                                <input
+                                    type="number"
+                                    min={0}
+                                    value={form.experience_max ?? ''}
+                                    onChange={(e) => upd('experience_max', e.target.value ? Number(e.target.value) : undefined)}
+                                    placeholder="e.g. 5"
+                                    className={errors.experience_max ? inputErrCls : inputCls}
+                                />
+                                {errors.experience_max && (
+                                    <p className="text-xs text-red-500 mt-0.5">{errors.experience_max}</p>
+                                )}
+                            </div>
+                        </div>
+
+                        <div className="space-y-3">
+                            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                                <PlainTextListInput
+                                    label="Mandatory Skills"
+                                    recommended
+                                    value={form.mandatory_skills ?? []}
+                                    placeholder={'e.g. Azure Data Factory\nSQL and T-SQL\nData modeling'}
+                                    onChange={(next) => upd('mandatory_skills', next)}
+                                />
+                                <PlainTextListInput
+                                    label="Optional / Good to Have Skills"
+                                    value={form.optional_skills ?? []}
+                                    placeholder={'e.g. Databricks\nPower BI'}
+                                    onChange={(next) => upd('optional_skills', next)}
+                                />
+                            </div>
+                            <DynamicListInput
+                                label="Key Responsibilities"
+                                value={form.key_responsibilities ?? []}
+                                placeholder="Add responsibility"
+                                onChange={(next) => upd('key_responsibilities', next)}
+                            />
+                        </div>
+
+                        <div>
+                            <JobReferLinksEditor
+                                value={form.job_refer_links ?? []}
+                                onChange={(next) => upd('job_refer_links', next)}
+                                error={errors.job_refer_links ?? null}
+                            />
+                        </div>
+
+                        <div>
+                            <label className={labelCls}>Client Job ID</label>
+                            <input
+                                type="number"
+                                min={0}
+                                value={form.client_job_id ?? ''}
+                                onChange={(e) => {
+                                    const raw = e.target.value;
+                                    if (raw === '') {
+                                        upd('client_job_id', undefined);
+                                        return;
+                                    }
+                                    const n = Number(raw);
+                                    upd('client_job_id', Number.isFinite(n) ? n : undefined);
                                 }}
-                                className={cn(
-                                    'flex-1 rounded-lg px-2 py-2 text-center text-xs font-semibold transition sm:px-3',
-                                    jdInputMode === 'paste'
-                                        ? 'bg-white text-slate-900 shadow-sm'
-                                        : 'text-white/85 hover:bg-white/10',
-                                )}
-                            >
-                                Paste JD
-                            </button>
-                        </div>
-                        <div className="relative flex min-h-0 flex-1 flex-col bg-slate-900/90 p-1.5 sm:p-2 lg:rounded-br-2xl">
-                            {jdInputMode === 'upload' ? (
-                                <>
-                                    <div className="group absolute right-1.5 top-1.5 z-20 flex items-start justify-end p-2 sm:right-2 sm:top-2">
-                                        <div
-                                            className={cn(
-                                                'flex gap-0.5 rounded-lg border border-white/10 bg-black/45 p-0.5 shadow-sm backdrop-blur-sm',
-                                                'pointer-events-auto transition-opacity duration-200',
-                                                hasUploadPreview
-                                                    ? 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100'
-                                                    : 'opacity-0 pointer-events-none',
-                                            )}
-                                        >
-                                            <button
-                                                type="button"
-                                                onClick={openJdInNewTabFallback}
-                                                className="rounded-md p-2 text-white/95 transition hover:bg-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
-                                                title="Open in new tab"
-                                                aria-label="Open job description in new tab"
-                                            >
-                                                <ExternalLink className="h-4 w-4" aria-hidden />
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={dismissJdPreview}
-                                                className="rounded-md p-2 text-white/95 transition hover:bg-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
-                                                aria-label="Close preview"
-                                                title="Close preview"
-                                            >
-                                                <X className="h-4 w-4" aria-hidden />
-                                            </button>
-                                        </div>
-                                    </div>
-                                    {jdPreviewLoading && (
-                                        <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-900/60">
-                                            <Loader2 className="h-9 w-9 animate-spin text-white" aria-hidden />
-                                        </div>
-                                    )}
-                                    {jdPreviewUrl ? (
-                                        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md bg-white shadow-md ring-1 ring-white/10">
-                                            <iframe
-                                                src={pdfPreviewIframeSrc(jdPreviewUrl, jdFile, savedJdHref ?? undefined)}
-                                                title="Job description document preview"
-                                                className="h-full min-h-[min(52dvh,560px)] w-full flex-1 border-0 bg-white lg:min-h-0"
-                                                sandbox={jdPreviewSandboxed ? '' : undefined}
-                                            />
-                                        </div>
-                                    ) : (
-                                        !jdPreviewLoading && (
-                                            <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center text-sm text-white/70">
-                                                <p>Upload a JD using the control above, then click Preview to open it here.</p>
-                                            </div>
-                                        )
-                                    )}
-                                </>
-                            ) : (
-                                <>
-                                    {pasteParsing && (
-                                        <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-900/50">
-                                            <Loader2 className="h-8 w-8 animate-spin text-white" aria-hidden />
-                                        </div>
-                                    )}
-                                    <label className="sr-only" htmlFor="post-job-paste-jd">
-                                        Paste job description
-                                    </label>
-                                    <textarea
-                                        id="post-job-paste-jd"
-                                        value={pastedJdText}
-                                        onChange={(e) => {
-                                            setPastedJdText(e.target.value);
-                                            setErrors((p) => ({ ...p, jd_description: '' }));
-                                        }}
-                                        placeholder="Paste full JD here… We'll auto-fill the form after you pause typing (same parser as file upload)."
-                                        spellCheck
-                                        className="min-h-[min(52dvh,420px)] w-full flex-1 resize-y rounded-md border border-white/15 bg-white px-3 py-2.5 text-sm text-gray-900 shadow-inner placeholder:text-gray-400 focus:border-purple-400 focus:outline-none focus:ring-2 focus:ring-purple-500/30 lg:min-h-0"
-                                    />
-                                    <p className="mt-1.5 px-0.5 text-[11px] leading-snug text-white/55">
-                                        {pastedJdText.trim().length > 0 && pastedJdText.trim().length < JD_PASTE_PARSE_MIN_CHARS
-                                            ? `Add at least ${JD_PASTE_PARSE_MIN_CHARS} characters to run the parser.`
-                                            : 'Parsed fields merge into the form on the left. On save, pasted text is stored as a .txt attachment.'}
-                                    </p>
-                                </>
+                                placeholder="e.g. client ATS number"
+                                className={errors.client_job_id ? inputErrCls : inputCls}
+                            />
+                            <p className="text-[11px] text-gray-500 mt-0.5">Optional. Auto-generated if left blank.</p>
+                            {errors.client_job_id && (
+                                <p className="text-xs text-red-500 mt-0.5">{errors.client_job_id}</p>
                             )}
                         </div>
-                    </div>
-                )}
+                    </form>
 
-                <div
-                    className={cn(
-                        'flex shrink-0 flex-wrap justify-end gap-2 border-t border-gray-100 bg-white px-6 py-4',
-                        showJdSidePanel &&
-                            'min-w-0 col-span-full row-start-4 lg:col-span-1 lg:col-start-1 lg:row-start-3 lg:rounded-none lg:rounded-bl-2xl',
+                    {showJdSidePanel && (
+                        <div
+                            className="col-span-full row-start-3 flex min-h-[min(44vh,420px)] min-w-0 w-full flex-1 shrink-0 flex-col border-t border-slate-200 lg:col-span-1 lg:row-span-2 lg:row-start-2 lg:col-start-2 lg:min-h-0 lg:border-t-0 lg:border-l lg:border-slate-200"
+                            role="region"
+                            aria-label="Job description"
+                        >
+                            <div
+                                className="flex shrink-0 gap-1 border-b border-white/10 bg-slate-950/55 p-2"
+                                role="tablist"
+                                aria-label="Job description input mode"
+                            >
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={jdInputMode === 'upload'}
+                                    onClick={() => setJdInputMode('upload')}
+                                    className={cn(
+                                        'flex-1 rounded-lg px-2 py-2 text-center text-xs font-semibold transition sm:px-3',
+                                        jdInputMode === 'upload'
+                                            ? 'bg-white text-slate-900 shadow-sm'
+                                            : 'text-white/85 hover:bg-white/10',
+                                    )}
+                                >
+                                    Upload JD
+                                </button>
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={jdInputMode === 'paste'}
+                                    onClick={() => {
+                                        setJdInputMode('paste');
+                                        setErrors((p) => ({ ...p, jd_description: '' }));
+                                    }}
+                                    className={cn(
+                                        'flex-1 rounded-lg px-2 py-2 text-center text-xs font-semibold transition sm:px-3',
+                                        jdInputMode === 'paste'
+                                            ? 'bg-white text-slate-900 shadow-sm'
+                                            : 'text-white/85 hover:bg-white/10',
+                                    )}
+                                >
+                                    Paste JD
+                                </button>
+                            </div>
+                            <div className="relative flex min-h-0 flex-1 flex-col bg-slate-900/90 p-1.5 sm:p-2 lg:rounded-br-2xl">
+                                {jdInputMode === 'upload' ? (
+                                    <>
+                                        <div className="group absolute right-1.5 top-1.5 z-20 flex items-start justify-end p-2 sm:right-2 sm:top-2">
+                                            <div
+                                                className={cn(
+                                                    'flex gap-0.5 rounded-lg border border-white/10 bg-black/45 p-0.5 shadow-sm backdrop-blur-sm',
+                                                    'pointer-events-auto transition-opacity duration-200',
+                                                    hasUploadPreview
+                                                        ? 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100'
+                                                        : 'opacity-0 pointer-events-none',
+                                                )}
+                                            >
+                                                <button
+                                                    type="button"
+                                                    onClick={openJdInNewTabFallback}
+                                                    className="rounded-md p-2 text-white/95 transition hover:bg-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                                                    title="Open in new tab"
+                                                    aria-label="Open job description in new tab"
+                                                >
+                                                    <ExternalLink className="h-4 w-4" aria-hidden />
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={dismissJdPreview}
+                                                    className="rounded-md p-2 text-white/95 transition hover:bg-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                                                    aria-label="Close preview"
+                                                    title="Close preview"
+                                                >
+                                                    <X className="h-4 w-4" aria-hidden />
+                                                </button>
+                                            </div>
+                                        </div>
+                                        {jdPreviewLoading && (
+                                            <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-900/60">
+                                                <Loader2 className="h-9 w-9 animate-spin text-white" aria-hidden />
+                                            </div>
+                                        )}
+                                        {jdPreviewUrl ? (
+                                            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md bg-white shadow-md ring-1 ring-white/10">
+                                                <iframe
+                                                    src={pdfPreviewIframeSrc(jdPreviewUrl, jdFile, savedJdHref ?? undefined)}
+                                                    title="Job description document preview"
+                                                    className="h-full min-h-[min(52dvh,560px)] w-full flex-1 border-0 bg-white lg:min-h-0"
+                                                    sandbox={jdPreviewSandboxed ? '' : undefined}
+                                                />
+                                            </div>
+                                        ) : (
+                                            !jdPreviewLoading && (
+                                                <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center text-sm text-white/70">
+                                                    <p>Upload a JD using the control above, then click Preview to open it here.</p>
+                                                </div>
+                                            )
+                                        )}
+                                    </>
+                                ) : (
+                                    <>
+                                        {pasteParsing && (
+                                            <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-900/50">
+                                                <Loader2 className="h-8 w-8 animate-spin text-white" aria-hidden />
+                                            </div>
+                                        )}
+                                        <label className="sr-only" htmlFor="post-job-paste-jd">
+                                            Paste job description
+                                        </label>
+                                        <textarea
+                                            id="post-job-paste-jd"
+                                            value={pastedJdText}
+                                            onChange={(e) => {
+                                                setPastedJdText(e.target.value);
+                                                setErrors((p) => ({ ...p, jd_description: '' }));
+                                            }}
+                                            placeholder="Paste full JD here… We'll auto-fill the form after you pause typing (same parser as file upload)."
+                                            spellCheck
+                                            className="min-h-[min(52dvh,420px)] w-full flex-1 resize-y rounded-md border border-white/15 bg-white px-3 py-2.5 text-sm text-gray-900 shadow-inner placeholder:text-gray-400 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 lg:min-h-0"
+                                        />
+                                        <p className="mt-1.5 px-0.5 text-[11px] leading-snug text-white/55">
+                                            {pastedJdText.trim().length > 0 && pastedJdText.trim().length < JD_PASTE_PARSE_MIN_CHARS
+                                                ? `Add at least ${JD_PASTE_PARSE_MIN_CHARS} characters to run the parser.`
+                                                : 'Parsed fields merge into the form on the left. On save, pasted text is stored as a .txt attachment.'}
+                                        </p>
+                                    </>
+                                )}
+                            </div>
+                        </div>
                     )}
-                >
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        className="px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-100 rounded-lg transition"
+
+                    <div
+                        className={cn(
+                            'flex shrink-0 flex-wrap justify-end gap-2 border-t border-gray-100 bg-white px-6 py-4',
+                            showJdSidePanel &&
+                            'min-w-0 col-span-full row-start-4 lg:col-span-1 lg:col-start-1 lg:row-start-3 lg:rounded-none lg:rounded-bl-2xl',
+                        )}
                     >
-                        Cancel
-                    </button>
-                    <button
-                        type="submit"
-                        form="post-new-job-form"
-                        disabled={submitting}
-                        className="px-5 py-2 text-sm font-bold text-white bg-[#8000ff] hover:bg-[#7000e6] disabled:opacity-60 rounded-lg transition"
-                    >
-                        {submitting ? (initialData ? 'Saving...' : 'Creating...') : (initialData ? 'Save Changes' : 'Post Job')}
-                    </button>
+                        <button
+                            type="button"
+                            onClick={onClose}
+                            className="px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-100 rounded-lg transition"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            form="post-new-job-form"
+                            disabled={submitting}
+                            className="px-5 py-2 text-sm font-bold text-white bg-[#4F46E5] hover:bg-[#4338CA] disabled:opacity-60 rounded-lg transition"
+                        >
+                            {submitting ? (initialData ? 'Saving...' : 'Creating...') : (initialData ? 'Save Changes' : 'Post Job')}
+                        </button>
+                    </div>
                 </div>
             </div>
-        </div>
         </ModalBackdrop>
     );
 }
@@ -2199,7 +2199,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
         );
     };
 
-    const inlineInputCls = 'h-8 w-full min-w-0 max-w-full rounded-lg border border-purple-200 bg-white px-2.5 text-[12px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400';
+    const inlineInputCls = 'h-8 w-full min-w-0 max-w-full rounded-lg border border-indigo-200 bg-white px-2.5 text-[12px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-indigo-400';
 
     const renderArchiveButton = (
         onClick: () => void,
@@ -2329,17 +2329,17 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                     ) : (
                         !showArchived
                             ? renderArchiveButton(
-                                  () =>
-                                      setArchiveConfirm({
-                                          kind: 'archive-company',
-                                          companyKey,
-                                          jobIds,
-                                      }),
-                                  {
-                                      mode: 'archive',
-                                      label: 'Archive Company & All Jobs',
-                                  },
-                              )
+                                () =>
+                                    setArchiveConfirm({
+                                        kind: 'archive-company',
+                                        companyKey,
+                                        jobIds,
+                                    }),
+                                {
+                                    mode: 'archive',
+                                    label: 'Archive Company & All Jobs',
+                                },
+                            )
                             : null
                     )}
                 </div>
@@ -2382,13 +2382,13 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                             {renderShortListViewEditButtons(representativeJob)}
                             {!showArchived
                                 ? renderArchiveButton(
-                                      () =>
-                                          setArchiveConfirm({
-                                              kind: 'archive-title-group',
-                                              jobIds,
-                                          }),
-                                      { mode: 'archive', label: 'Archive Job Group' },
-                                  )
+                                    () =>
+                                        setArchiveConfirm({
+                                            kind: 'archive-title-group',
+                                            jobIds,
+                                        }),
+                                    { mode: 'archive', label: 'Archive Job Group' },
+                                )
                                 : null}
                         </>
                     )}
@@ -2461,9 +2461,9 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                     {renderShortListViewEditButtons(job)}
                     {includeArchive && !showArchived
                         ? renderArchiveButton(
-                              () => setArchiveConfirm({ kind: 'archive-job', jobId: job.id }),
-                              { mode: 'archive', label: 'Archive Job' },
-                          )
+                            () => setArchiveConfirm({ kind: 'archive-job', jobId: job.id }),
+                            { mode: 'archive', label: 'Archive Job' },
+                        )
                         : null}
                     {!showArchived && !showDeleted ? renderDeleteButton(job) : null}
                 </div>
@@ -2475,14 +2475,14 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
         <td className={className}>
             {bestMatchCountsLoading ? (
                 <Loader2
-                    className="h-4 w-4 animate-spin text-purple-600"
+                    className="h-4 w-4 animate-spin text-indigo-600"
                     aria-label="Loading short listed count"
                 />
             ) : (
                 <button
                     type="button"
                     onClick={() => handleShortListCountClick(job)}
-                    className="rounded-md px-1.5 py-0.5 text-base font-bold tabular-nums text-purple-700 hover:bg-purple-50 hover:underline focus:outline-none focus:ring-2 focus:ring-purple-400"
+                    className="rounded-md px-1.5 py-0.5 text-base font-bold tabular-nums text-indigo-700 hover:bg-indigo-50 hover:underline focus:outline-none focus:ring-2 focus:ring-indigo-400"
                     title="View related openings and short listed candidates"
                 >
                     {bestMatchCounts[job.id] ?? 0}
@@ -2722,7 +2722,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
 
             {/* Actions + Search */}
             <div className="flex flex-col gap-4">
-                    <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:gap-3">
+                <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:gap-3">
                     <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                         <div
                             className="inline-flex h-10 shrink-0 items-center rounded-lg border border-gray-200 bg-gray-50 p-0.5"
@@ -2754,118 +2754,118 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                 By job title
                             </button>
                         </div>
-                    <div className="relative min-w-[12rem] flex-1 sm:min-w-[16rem]">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" aria-hidden="true" />
-                        <input
-                            type="search"
-                            placeholder="Search by company, job title, or location...."
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                            onFocus={() => setSearchFocused(true)}
-                            onBlur={() => setTimeout(() => setSearchFocused(false), 150)}
-                            className="block w-full h-10 pl-9 pr-3 rounded-lg border border-gray-200 bg-white text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
-                            autoComplete="off"
-                        />
-                        {searchFocused && searchSuggestions.length > 0 && (
-                            <ul
-                                className="absolute left-0 right-0 top-full mt-1 py-1 bg-white rounded-lg border border-gray-200 shadow-lg z-10 max-h-48 overflow-y-auto"
-                                role="listbox"
+                        <div className="relative min-w-[12rem] flex-1 sm:min-w-[16rem]">
+                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" aria-hidden="true" />
+                            <input
+                                type="search"
+                                placeholder="Search by company, job title, or location...."
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                onFocus={() => setSearchFocused(true)}
+                                onBlur={() => setTimeout(() => setSearchFocused(false), 150)}
+                                className="block w-full h-10 pl-9 pr-3 rounded-lg border border-gray-200 bg-white text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                                autoComplete="off"
+                            />
+                            {searchFocused && searchSuggestions.length > 0 && (
+                                <ul
+                                    className="absolute left-0 right-0 top-full mt-1 py-1 bg-white rounded-lg border border-gray-200 shadow-lg z-10 max-h-48 overflow-y-auto"
+                                    role="listbox"
+                                >
+                                    {searchSuggestions.map((s) => (
+                                        <li
+                                            key={s}
+                                            role="option"
+                                            tabIndex={0}
+                                            onMouseDown={(e) => {
+                                                e.preventDefault();
+                                                setSearchQuery(s);
+                                                setSearchFocused(false);
+                                            }}
+                                            className="px-4 py-2 text-sm text-gray-700 hover:bg-indigo-50 cursor-pointer"
+                                        >
+                                            {s}
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <select
+                                value={statusFilter}
+                                onChange={(e) => {
+                                    setStatusFilter(e.target.value);
+                                    setPage(1);
+                                }}
+                                className="h-10 shrink-0 px-3 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
                             >
-                                {searchSuggestions.map((s) => (
-                                    <li
-                                        key={s}
-                                        role="option"
-                                        tabIndex={0}
-                                        onMouseDown={(e) => {
-                                            e.preventDefault();
-                                            setSearchQuery(s);
-                                            setSearchFocused(false);
-                                        }}
-                                        className="px-4 py-2 text-sm text-gray-700 hover:bg-purple-50 cursor-pointer"
-                                    >
-                                        {s}
-                                    </li>
+                                <option value="all">All Status</option>
+                                {JOB_STATUS_OPTIONS.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                        {opt.label}
+                                    </option>
                                 ))}
-                            </ul>
-                        )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                        <select
-                            value={statusFilter}
-                            onChange={(e) => {
-                                setStatusFilter(e.target.value);
-                                setPage(1);
-                            }}
-                            className="h-10 shrink-0 px-3 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
-                        >
-                            <option value="all">All Status</option>
-                            {JOB_STATUS_OPTIONS.map((opt) => (
-                                <option key={opt.value} value={opt.value}>
-                                    {opt.label}
-                                </option>
-                            ))}
-                        </select>
-                        <select
-                            value={deptFilter}
-                            onChange={(e) => {
-                                setDeptFilter(e.target.value);
-                                setPage(1);
-                            }}
-                            className="h-10 shrink-0 px-3 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
-                        >
-                            <option value="all">All Locations</option>
-                            {locationSelectOptions.map((loc) => (
-                                <option key={loc} value={loc}>
-                                    {loc}
-                                </option>
-                            ))}
-                        </select>
-                        <select
-                            value={typeFilter}
-                            onChange={(e) => {
-                                setTypeFilter(e.target.value);
-                                setPage(1);
-                            }}
-                            className="h-10 shrink-0 px-3 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
-                        >
-                            <option value="all">All Types</option>
-                            {JOB_TYPE_OPTIONS.map((opt) => (
-                                <option key={opt.value} value={opt.value}>
-                                    {opt.label}
-                                </option>
-                            ))}
-                        </select>
-                        <label className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 transition hover:bg-gray-50">
-                            <input
-                                type="checkbox"
-                                checked={showArchived}
+                            </select>
+                            <select
+                                value={deptFilter}
                                 onChange={(e) => {
-                                    const checked = e.target.checked;
-                                    setShowArchived(checked);
-                                    if (checked) setShowDeleted(false);
+                                    setDeptFilter(e.target.value);
                                     setPage(1);
                                 }}
-                                className="h-4 w-4 rounded border-[var(--border)] accent-[var(--accent)]"
-                            />
-                            <span className="whitespace-nowrap font-medium">Show archived</span>
-                        </label>
-                        <label className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 transition hover:bg-gray-50">
-                            <input
-                                type="checkbox"
-                                checked={showDeleted}
+                                className="h-10 shrink-0 px-3 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                            >
+                                <option value="all">All Locations</option>
+                                {locationSelectOptions.map((loc) => (
+                                    <option key={loc} value={loc}>
+                                        {loc}
+                                    </option>
+                                ))}
+                            </select>
+                            <select
+                                value={typeFilter}
                                 onChange={(e) => {
-                                    const checked = e.target.checked;
-                                    setShowDeleted(checked);
-                                    if (checked) setShowArchived(false);
+                                    setTypeFilter(e.target.value);
                                     setPage(1);
                                 }}
-                                className="h-4 w-4 rounded border-[var(--border)] accent-[var(--accent)]"
-                            />
-                            <span className="whitespace-nowrap font-medium">Show deleted</span>
-                        </label>
+                                className="h-10 shrink-0 px-3 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                            >
+                                <option value="all">All Types</option>
+                                {JOB_TYPE_OPTIONS.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                        {opt.label}
+                                    </option>
+                                ))}
+                            </select>
+                            <label className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 transition hover:bg-gray-50">
+                                <input
+                                    type="checkbox"
+                                    checked={showArchived}
+                                    onChange={(e) => {
+                                        const checked = e.target.checked;
+                                        setShowArchived(checked);
+                                        if (checked) setShowDeleted(false);
+                                        setPage(1);
+                                    }}
+                                    className="h-4 w-4 rounded border-[var(--border)] accent-[var(--accent)]"
+                                />
+                                <span className="whitespace-nowrap font-medium">Show archived</span>
+                            </label>
+                            <label className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 transition hover:bg-gray-50">
+                                <input
+                                    type="checkbox"
+                                    checked={showDeleted}
+                                    onChange={(e) => {
+                                        const checked = e.target.checked;
+                                        setShowDeleted(checked);
+                                        if (checked) setShowArchived(false);
+                                        setPage(1);
+                                    }}
+                                    className="h-4 w-4 rounded border-[var(--border)] accent-[var(--accent)]"
+                                />
+                                <span className="whitespace-nowrap font-medium">Show deleted</span>
+                            </label>
+                        </div>
                     </div>
                 </div>
-            </div>
             </div>
 
             {/* Error */}
@@ -2925,8 +2925,8 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                         {showDeleted
                                             ? 'No deleted jobs found.'
                                             : showArchived
-                                              ? 'No archived jobs found.'
-                                              : 'No jobs found.'}
+                                                ? 'No archived jobs found.'
+                                                : 'No jobs found.'}
                                     </td>
                                 </tr>
                             ) : tableGroupBy === 'company' ? (
@@ -2968,7 +2968,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                                         onClick={() => toggleCompany(companyName)}
                                                         className="flex items-center gap-3 w-full text-left hover:opacity-80 transition-opacity cursor-pointer"
                                                     >
-                                                        <div className="h-9 w-9 rounded-full bg-purple-100 flex items-center justify-center text-purple-700 font-bold text-sm shrink-0">
+                                                        <div className="h-9 w-9 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-sm shrink-0">
                                                             {getInitials(companyName)}
                                                         </div>
                                                         <div>
@@ -3054,7 +3054,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
                                                         onClick={() => toggleRow(jobId)}
                                                         className="flex items-center gap-3 w-full text-left hover:opacity-80 transition-opacity cursor-pointer"
                                                     >
-                                                        <div className="h-9 w-9 rounded-full bg-purple-100 flex items-center justify-center text-purple-700 font-bold text-sm shrink-0">
+                                                        <div className="h-9 w-9 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-sm shrink-0">
                                                             {getInitials(groupKey)}
                                                         </div>
                                                         <div>
@@ -3144,7 +3144,7 @@ export function JobsListPage({ config }: { config: JobsListPageConfig }) {
 
             {/* Stats Detail Modal */}
             {detailModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
+                <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50">
                     <div className="bg-white rounded-xl shadow-xl max-w-lg w-full max-h-[80vh] flex flex-col">
                         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
                             <h2 className="text-lg font-semibold text-gray-900">
