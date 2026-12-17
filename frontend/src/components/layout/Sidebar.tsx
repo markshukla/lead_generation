@@ -30,12 +30,12 @@ import { getApiError } from '@/lib/apiUtils';
 
 const workspaceNavigation = [
     { name: 'Overview', href: '/dashboard', icon: LayoutDashboard },
-    { name: 'Candidates', href: '/candidates', icon: Users },
-    { name: 'Jobs', href: '/jobs', icon: Briefcase },
-    { name: 'Clients', href: '/leads', icon: Target },
+    { name: 'Candidates', href: '/candidates', icon: Users, disabled: true },
+    { name: 'Jobs', href: '/jobs', icon: Briefcase, disabled: true },
+    { name: 'Clients', href: '/leads', icon: Target, disabled: true },
     // Opens BDMRecruitScrapper through the SSO handoff (a button, not a link).
-    { name: 'Benchpool', href: '/benchpool', icon: UsersRound, launchesNewApp: true },
-    { name: 'Job Benchpool', href: '/job-benchpool', icon: BriefcaseBusiness },
+    { name: 'Recruiter Pro', href: '/benchpool', icon: UsersRound, launchesNewApp: true },
+    { name: 'Job Benchpool', href: '/job-benchpool', icon: BriefcaseBusiness, disabled: true },
 ] as const;
 
 const operationsNavigation = [
@@ -84,15 +84,21 @@ function SidebarNavLink({
     benchpoolLoading?: boolean;
 }) {
     const isBenchpool = 'launchesNewApp' in item && item.launchesNewApp;
-    const isActive = !isBenchpool && (pathname === item.href || pathname.startsWith(item.href + '/'));
+    const isDisabled = 'disabled' in item && Boolean(item.disabled);
+    const isActive = !isBenchpool && !isDisabled && (pathname === item.href || pathname.startsWith(item.href + '/'));
     const isBrand = 'isBrand' in item && item.isBrand;
 
     const linkClass = cn(
-        'group flex h-9 items-center rounded-[var(--radius-sm)] transition-all duration-150 border-l-[3px] active:scale-[0.985]',
+        'group flex h-9 items-center rounded-[var(--radius-sm)] transition-all duration-150 border-l-[3px]',
         isOpen ? 'w-full justify-between gap-3 px-2.5 text-[13px] font-medium' : 'w-10 justify-center border-l-0',
-        isActive
-            ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold shadow-2xs'
-            : 'border-transparent text-[var(--text-muted)] hover:bg-[var(--surface)] hover:text-[var(--text-strong)]',
+        isDisabled
+            ? 'border-transparent text-[var(--text-subtle)] opacity-50 cursor-not-allowed select-none'
+            : cn(
+                  'active:scale-[0.985]',
+                  isActive
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold shadow-2xs'
+                      : 'border-transparent text-[var(--text-muted)] hover:bg-[var(--surface)] hover:text-[var(--text-strong)]',
+              ),
         isBenchpool && benchpoolLoading && 'opacity-60 cursor-wait',
     );
 
@@ -106,10 +112,13 @@ function SidebarNavLink({
                 ) : (
                     <item.icon
                         className={cn(
-                            'h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105',
-                            isActive
-                                ? 'text-[var(--accent)]'
-                                : 'text-[var(--accent)]/70 group-hover:text-[var(--accent)]',
+                            'h-4 w-4 shrink-0',
+                            !isDisabled && 'transition-transform duration-150 group-hover:scale-105',
+                            isDisabled
+                                ? 'text-[var(--text-subtle)]'
+                                : isActive
+                                  ? 'text-[var(--accent)]'
+                                  : 'text-[var(--accent)]/70 group-hover:text-[var(--accent)]',
                         )}
                         strokeWidth={1.75}
                         aria-hidden="true"
@@ -119,10 +128,14 @@ function SidebarNavLink({
                     <span
                         className={cn(
                             'truncate transition-colors',
-                            isActive ? 'text-[var(--text-strong)] font-semibold' : 'group-hover:text-[var(--text-strong)]',
+                            isDisabled
+                                ? 'text-[var(--text-subtle)]'
+                                : isActive
+                                  ? 'text-[var(--text-strong)] font-semibold'
+                                  : 'group-hover:text-[var(--text-strong)]',
                         )}
                     >
-                        {isBenchpool && benchpoolLoading ? 'Opening Benchpool…' : item.name}
+                        {isBenchpool && benchpoolLoading ? 'Opening Recruiter Pro…' : item.name}
                     </span>
                 )}
             </div>
@@ -135,38 +148,54 @@ function SidebarNavLink({
                             : 'bg-[var(--accent-soft)] text-[var(--accent-strong)]',
                     )}
                 >
-                                {badgeCount}
-                            </span>
-                        ) : null}
-                    </>
-                    );
+                    {badgeCount}
+                </span>
+            ) : null}
+        </>
+    );
 
-                    if (isBenchpool) {
+    if (isDisabled) {
         return (
-                    <li key={item.name}>
-                        <button
-                            type="button"
-                            disabled={benchpoolLoading}
-                            onClick={onBenchpoolClick}
-                            title={!isOpen ? item.name : undefined}
-                            className={linkClass}
-                        >
-                            {content}
-                        </button>
-                    </li>
-                    );
+            <li key={item.name}>
+                <button
+                    type="button"
+                    disabled
+                    aria-disabled="true"
+                    title={!isOpen ? `${item.name} (Disabled)` : undefined}
+                    className={linkClass}
+                >
+                    {content}
+                </button>
+            </li>
+        );
     }
 
-                    return (
-                    <li key={item.name}>
-    <Link
-        href={item.href}
-        title={!isOpen ? (badgeCount ? `${item.name} (${badgeCount})` : item.name) : undefined}
-        className={linkClass}
-    >
-            {content}
-        </Link>
-    </li>
+    if (isBenchpool) {
+        return (
+            <li key={item.name}>
+                <button
+                    type="button"
+                    disabled={benchpoolLoading}
+                    onClick={onBenchpoolClick}
+                    title={!isOpen ? item.name : undefined}
+                    className={linkClass}
+                >
+                    {content}
+                </button>
+            </li>
+        );
+    }
+
+    return (
+        <li key={item.name}>
+            <Link
+                href={item.href}
+                title={!isOpen ? (badgeCount ? `${item.name} (${badgeCount})` : item.name) : undefined}
+                className={linkClass}
+            >
+                {content}
+            </Link>
+        </li>
     );
 }
 
@@ -194,7 +223,7 @@ export function Sidebar({ isOpen = true, onToggle }: SidebarProps) {
             window.location.assign(targetUrl);
         } catch (err) {
             setBenchpoolLoading(false);
-            toast.error(getApiError(err) || 'You are not authorized to access Recruit Pro.');
+            toast.error(getApiError(err) || 'You are not authorized to access Recruiter Pro.');
         }
     };
 
