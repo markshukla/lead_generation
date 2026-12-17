@@ -67,7 +67,7 @@ class PersonalInfoSerializer(serializers.ModelSerializer):
         """Single query for all active company memberships — reused by get_role() and to_representation()."""
         if not hasattr(instance, "_cached_memberships"):
             instance._cached_memberships = list(
-                company_selectors.get_active_memberships_for_user(user=instance)
+                company_selectors.get_active_memberships_for_user(user=instance).prefetch_related("role__permissions")
             )
         return instance._cached_memberships
 
@@ -98,12 +98,14 @@ class PersonalInfoSerializer(serializers.ModelSerializer):
             data["profile_picture"] = None
 
         members = self._get_active_memberships(instance)
+        data["is_superuser"] = bool(getattr(instance, "is_superuser", False))
         data["companies"] = [
             {
                 "id": str(m.company.id),
                 "name": m.company.name,
                 "domain": m.company.domain,
                 "role": m.role.name if m.role else None,
+                "permissions": sorted(p.code for p in m.role.permissions.all()) if m.role else [],
             }
             for m in members
         ]

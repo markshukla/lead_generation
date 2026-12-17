@@ -45,4 +45,9 @@ urlpatterns = [
     path("account/delete/reason/", views.DeleteAccountReasonAPIView.as_view(), name="account-delete-reason"),
     path("account/delete/phone-password/", views.DeleteAccountPhonePasswordAPIView.as_view(), name="account-delete-phone-password"),
     path("account/delete/email-google/", views.DeleteAccountEmailGoogleAPIView.as_view(), name="account-delete-email-google"),
+
+    # BDMRecruitScrapper SSO & service directory
+    path("sso/handoff/", views.SsoHandoffAPIView.as_view(), name="auth-sso-handoff"),
+    path("sso/exchange/", views.SsoExchangeAPIView.as_view(), name="auth-sso-exchange"),
+    path("service/users/", views.ServiceUserListAPIView.as_view(), name="auth-service-users"),
 ]

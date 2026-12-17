@@ -19,16 +19,20 @@ import {
     Plug,
 } from 'lucide-react';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { AppLogo, OutlookBrandIcon, WhatsAppBrandIcon } from '@/brand';
 import { useWhatsAppEnabled } from '@/hooks/useWhatsAppEnabled';
 import { useWhatsAppUnreadCount } from '@/hooks/useWhatsAppUnreadCount';
+import { authService } from '@/modules/auth/services/authService';
+import { getApiError } from '@/lib/apiUtils';
 
 const mainNavigation = [
     { name: 'Candidates', href: '/candidates', icon: Users },
     { name: 'Jobs', href: '/jobs', icon: Briefcase },
     { name: 'Clients', href: '/leads', icon: Target },
-    { name: 'Benchpool', href: '/benchpool', icon: UsersRound },
+    // Opens BDMRecruitScrapper through the SSO handoff (a button, not a link).
+    { name: 'Recruit Pro', href: '/benchpool', icon: UsersRound, launchesNewApp: true },
     { name: 'Job Benchpool', href: '/job-benchpool', icon: BriefcaseBusiness },
     { name: 'Interviews', href: '/interviews', icon: Calendar },
     { name: 'Calendar', href: '/calendar', icon: CalendarDays },
@@ -62,45 +66,70 @@ function SidebarNavLink({
     item,
     pathname,
     badgeCount,
+    onBenchpoolClick,
+    benchpoolLoading,
 }: {
     item: SidebarItem;
     pathname: string;
     badgeCount?: number;
+    onBenchpoolClick?: () => void;
+    benchpoolLoading?: boolean;
 }) {
-    const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
+    const isBenchpool = 'launchesNewApp' in item && item.launchesNewApp;
+    const isActive = !isBenchpool && (pathname === item.href || pathname.startsWith(item.href + '/'));
     const isBrand = 'isBrand' in item && item.isBrand;
+    const linkClass = cn(
+        isActive
+            ? 'bg-purple-500/30 text-white font-semibold'
+            : 'text-purple-200 hover:text-white hover:bg-purple-500/20 font-medium',
+        'group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-all duration-150',
+        isBenchpool && benchpoolLoading && 'opacity-60 cursor-wait',
+    );
+    const content = (
+        <>
+            {isBrand ? (
+                <item.icon
+                    className={cn('h-[18px] w-[18px] shrink-0', isActive && 'ring-1 ring-white/35 rounded-sm')}
+                />
+            ) : (
+                <item.icon
+                    className={cn(
+                        isActive ? 'text-white' : 'text-purple-300 group-hover:text-white',
+                        'h-4.5 w-4.5 shrink-0 transition-colors'
+                    )}
+                    style={{ width: '18px', height: '18px' }}
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                />
+            )}
+            {isBenchpool && benchpoolLoading ? 'Opening Recruit Pro…' : item.name}
+            {badgeCount ? (
+                <span className="ml-auto bg-[#1b9e59] text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[20px] text-center shrink-0">
+                    {badgeCount}
+                </span>
+            ) : null}
+        </>
+    );
+
+    if (isBenchpool) {
+        return (
+            <li key={item.name}>
+                <button
+                    type="button"
+                    disabled={benchpoolLoading}
+                    onClick={onBenchpoolClick}
+                    className={linkClass}
+                >
+                    {content}
+                </button>
+            </li>
+        );
+    }
+
     return (
         <li key={item.name}>
-            <Link
-                href={item.href}
-                className={cn(
-                    isActive
-                        ? 'bg-purple-500/30 text-white font-semibold'
-                        : 'text-purple-200 hover:text-white hover:bg-purple-500/20 font-medium',
-                    'group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-all duration-150'
-                )}
-            >
-                {isBrand ? (
-                    <item.icon
-                        className={cn('h-[18px] w-[18px] shrink-0', isActive && 'ring-1 ring-white/35 rounded-sm')}
-                    />
-                ) : (
-                    <item.icon
-                        className={cn(
-                            isActive ? 'text-white' : 'text-purple-300 group-hover:text-white',
-                            'h-4.5 w-4.5 shrink-0 transition-colors'
-                        )}
-                        style={{ width: '18px', height: '18px' }}
-                        strokeWidth={1.5}
-                        aria-hidden="true"
-                    />
-                )}
-                {item.name}
-                {badgeCount ? (
-                    <span className="ml-auto bg-[#1b9e59] text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[20px] text-center shrink-0">
-                        {badgeCount}
-                    </span>
-                ) : null}
+            <Link href={item.href} className={linkClass}>
+                {content}
             </Link>
         </li>
     );
@@ -109,9 +138,26 @@ function SidebarNavLink({
 export function Sidebar() {
     const pathname = usePathname();
     const [isOpen, setIsOpen] = useState(false);
+    const [benchpoolLoading, setBenchpoolLoading] = useState(false);
     const { name, role, initials, profile_picture } = useProfile();
     const { data: whatsAppEnabled } = useWhatsAppEnabled();
     const { unreadCount } = useWhatsAppUnreadCount();
+
+    const handleBenchpoolLaunch = async () => {
+        if (benchpoolLoading) return;
+        setBenchpoolLoading(true);
+        try {
+            const { code, redirect_url } = await authService.createSsoHandoff();
+            const configuredBase = (process.env.NEXT_PUBLIC_BDM_URL || '').trim().replace(/\/+$/, '');
+            const targetUrl = configuredBase
+                ? `${configuredBase}/sso?code=${encodeURIComponent(code)}`
+                : redirect_url;
+            window.location.assign(targetUrl);
+        } catch (err) {
+            setBenchpoolLoading(false);
+            toast.error(getApiError(err, 'You are not authorized to access Recruit Pro.'));
+        }
+    };
 
     const connectItems: SidebarItem[] = whatsAppEnabled
         ? [
@@ -143,7 +189,13 @@ export function Sidebar() {
                 <nav className="flex-1 px-3 py-4 overflow-y-auto" aria-label="Main">
                     <ul className="space-y-0.5">
                         {mainNavigation.map((item) => (
-                            <SidebarNavLink key={item.name} item={item} pathname={pathname} />
+                            <SidebarNavLink
+                                key={item.name}
+                                item={item}
+                                pathname={pathname}
+                                onBenchpoolClick={'launchesNewApp' in item ? handleBenchpoolLaunch : undefined}
+                                benchpoolLoading={'launchesNewApp' in item ? benchpoolLoading : false}
+                            />
                         ))}
 
                         <li className="list-none pt-2 mt-1 border-t border-purple-800/50" aria-hidden="true">
