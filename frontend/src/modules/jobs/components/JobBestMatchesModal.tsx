@@ -1626,9 +1626,9 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
 
     const footerPrimaryAction = undefined;
 
-    return (
+    const modalContent = (
         <div
-            className="fixed inset-0 z-[100] flex items-stretch justify-stretch overflow-hidden bg-black/35 p-0"
+            className="fixed inset-0 z-[60] flex items-stretch justify-stretch overflow-hidden bg-black/35 p-0"
             onClick={() => {
                 if (!showBulkEmailModal && !showScreeningOverview && !quickNoteCandidate) onClose();
             }}
@@ -2623,4 +2623,6 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
             />
         </div>
     );
+
+    return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : null;
 }
