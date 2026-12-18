@@ -21,9 +21,9 @@ export type ConfirmDialogProps = {
 };
 
 const CONFIRM_STYLES = {
-    default: 'bg-[#7C3AED] hover:bg-[#6D28D9] focus-visible:ring-purple-500',
+    default: 'bg-[var(--accent)] hover:bg-[var(--accent-hover)] focus-visible:ring-[var(--accent)]',
     amber: 'bg-amber-600 hover:bg-amber-700 focus-visible:ring-amber-500',
-    danger: 'bg-red-600 hover:bg-red-700 focus-visible:ring-red-500',
+    danger: 'bg-[var(--danger)] hover:opacity-90 focus-visible:ring-red-500',
 };
 
 export function ConfirmDialog({

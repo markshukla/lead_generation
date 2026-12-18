@@ -12,40 +12,37 @@ function AppLogoMark({ className }: { className?: string }) {
 
 type AppLogoProps = { variant: 'sidebar' | 'auth'; className?: string };
 
-/** App lockup: mark + name + tagline. Use in dashboard sidebar and auth marketing column. */
+/** App lockup: mark + name + tagline. Matches corely clean surface lockup in sidebar and dark lockup on auth. */
 export function AppLogo({ variant, className }: AppLogoProps) {
     if (variant === 'sidebar') {
         return (
             <Link
                 href="/dashboard"
                 className={cn(
-                    'flex h-16 shrink-0 items-center px-5 border-b border-purple-800/50',
-                    'hover:bg-purple-500/10 transition-colors',
+                    'flex min-w-0 items-center gap-2.5 rounded-[var(--radius-sm)] transition-opacity hover:opacity-90',
                     className,
                 )}
                 aria-label="Go to overview"
             >
-                <div className="flex items-center gap-2.5">
-                    <div className="bg-purple-400/20 p-1.5 rounded-lg">
-                        <AppLogoMark className="h-5 w-5 text-white" />
-                    </div>
-                    <div>
-                        <div className="text-base font-bold text-white leading-tight">{BRAND.appName}</div>
-                        <div className="text-[10px] text-purple-200 font-medium leading-tight">{BRAND.tagline}</div>
-                    </div>
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent)] text-[var(--text-inverse)] shadow-xs">
+                    <AppLogoMark className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                    <div className="truncate text-sm font-bold text-[var(--text-strong)] leading-tight">{BRAND.appName}</div>
+                    <div className="truncate text-[10px] font-medium text-[var(--text-subtle)] leading-tight">{BRAND.tagline}</div>
                 </div>
             </Link>
         );
     }
 
     return (
-        <div className={cn('flex items-center gap-3 mb-16', className)}>
-            <div className="bg-white/20 p-2.5 rounded-xl backdrop-blur-md">
-                <AppLogoMark className="h-7 w-7 text-white" />
+        <div className={cn('flex items-center gap-3', className)}>
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-[var(--accent)] text-white shadow-sm">
+                <AppLogoMark className="h-5 w-5" />
             </div>
             <div>
-                <h2 className="text-2xl font-bold tracking-tight text-white leading-tight">{BRAND.appName}</h2>
-                <p className="text-purple-200 text-sm font-medium">{BRAND.tagline}</p>
+                <h2 className="text-xl font-bold tracking-tight text-white leading-tight">{BRAND.appName}</h2>
+                <p className="text-xs font-medium text-zinc-300">{BRAND.tagline}</p>
             </div>
         </div>
     );

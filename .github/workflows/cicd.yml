@@ -1,7 +1,7 @@
 name: CI/CD Pipeline
 
 on:
-  # Run by hand: Actions -> CI/CD Pipeline -> Run workflow (choose branch fullstack-dev to deploy).
+  # Run by hand: Actions -> CI/CD Pipeline -> Run workflow. "Use workflow from" = main.
   workflow_dispatch:
   pull_request:
     branches:
@@ -156,8 +156,8 @@ jobs:
     name: Deploy to Production (Hostinger)
     needs: [gitleaks, backend-ci, frontend-ci]
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/fullstack-dev' && github.event_name == 'workflow_dispatch'
-
+    # Manual runs only. Deploys the branch picked in "Use workflow from": main or fullstack-dev.
+    if: github.event_name == 'workflow_dispatch' && (github.ref_name == 'main')
     steps:
       - name: Execute Remote SSH Commands
         uses: appleboy/ssh-action@v1.0.3
@@ -174,9 +174,11 @@ jobs:
             echo "==> Navigating to project root..."
             cd /root/lead_generation
 
-            echo "==> Fetching latest changes from fullstack-dev branch..."
-            git fetch origin fullstack-dev
-            git reset --hard origin/fullstack-dev
+            DEPLOY_BRANCH="${{ github.ref_name }}"
+            echo "==> Fetching latest changes from $DEPLOY_BRANCH branch..."
+            git fetch origin "$DEPLOY_BRANCH"
+            git checkout -B "$DEPLOY_BRANCH" "origin/$DEPLOY_BRANCH"
+            git reset --hard "origin/$DEPLOY_BRANCH"
 
 
             echo "==> Deploying Django Backend..."

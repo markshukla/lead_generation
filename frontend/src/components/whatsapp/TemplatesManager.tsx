@@ -738,7 +738,7 @@ export function TemplatesManager() {
       {/* CREATE & EDIT TEMPLATE FORM MODAL */}
       {/* ========================================================================= */}
       {isFormOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
           <div className="relative flex flex-col md:flex-row h-full max-h-[90vh] w-full max-w-5xl bg-white rounded-xl shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200 border border-slate-200">
             {/* Left Hand: Multi-Section Form */}
             <form onSubmit={handleSave} className="flex-1 flex flex-col overflow-hidden">
@@ -1342,7 +1342,7 @@ export function TemplatesManager() {
       {/* VIEW DETAILS SLIDE-OVER MODAL */}
       {/* ========================================================================= */}
       {viewingTemplate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
           <div className="w-full max-w-lg rounded-xl bg-white p-6 shadow-2xl border border-slate-200 flex flex-col gap-4 animate-in fade-in zoom-in duration-200">
             <div className="flex items-center justify-between border-b border-slate-150 pb-3">
               <h3 className="text-base font-bold text-slate-800">Template Details</h3>
@@ -1441,7 +1441,7 @@ export function TemplatesManager() {
       {/* DELETE CONFIRMATION DIALOG */}
       {/* ========================================================================= */}
       {deletingId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
           <div className="w-full max-w-sm rounded-xl bg-white p-6 shadow-2xl border border-slate-200 flex flex-col gap-4 animate-in fade-in zoom-in duration-200">
             <div className="flex items-start gap-3">
               <AlertCircle className="h-6 w-6 text-rose-500 shrink-0 mt-0.5" />

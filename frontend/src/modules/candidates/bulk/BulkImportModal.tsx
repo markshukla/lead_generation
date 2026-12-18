@@ -303,7 +303,7 @@ export function BulkImportModal({
 
     if (phase === 'finalizing') {
         return (
-            <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+            <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
                 <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-2xl" role="dialog" aria-label="Completing bulk upload">
                     <h2 className="text-lg font-bold text-gray-900">Saving to database</h2>
                     <p className="mt-1 text-sm text-gray-500">{commitLabel}</p>

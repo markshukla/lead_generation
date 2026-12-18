@@ -132,7 +132,7 @@ function LeadModal({
         setErrors({});
     }, [lead]);
 
-    const inputCls = 'w-full px-3 py-2.5 text-sm border border-gray-200 rounded-lg bg-white text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500';
+    const inputCls = 'w-full px-3 py-2.5 text-sm border border-gray-200 rounded-lg bg-white text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500';
     const labelCls = 'block text-xs font-semibold text-gray-600 mb-1';
 
     const submit = async (e: React.FormEvent) => {
@@ -245,7 +245,7 @@ function LeadModal({
                         <button
                             type="button"
                             onClick={onClose}
-                            className="inline-flex h-10 items-center rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2"
+                            className="inline-flex h-10 items-center rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
                         >
                             Cancel
                         </button>
@@ -363,7 +363,7 @@ function LeadsPageInner() {
             cancelled = true;
         };
     }, [loadLeads, loadStats]);
-    const inlineInputCls = 'h-8 w-full min-w-0 max-w-full rounded-lg border border-purple-200 bg-white px-2.5 text-[12px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400';
+    const inlineInputCls = 'h-8 w-full min-w-0 max-w-full rounded-lg border border-indigo-200 bg-white px-2.5 text-[12px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-indigo-400';
 
     const openLeadEditor = (lead?: Lead | null) => {
         setInlineEditingCell(null);
@@ -484,7 +484,7 @@ function LeadsPageInner() {
                 activeCell,
                 requestDurationMs: durationMs,
                 responseStatus,
-                    invalidationLog: ['Optimistically updated row.', 'PATCH succeeded.', 'Triggered silent client list refetch.'],
+                invalidationLog: ['Optimistically updated row.', 'PATCH succeeded.', 'Triggered silent client list refetch.'],
             });
             cancelInlineEdit({ preserveDebug: true });
             void loadLeads({ silent: true });
@@ -530,7 +530,7 @@ function LeadsPageInner() {
             <div className="space-y-1.5">
                 {inlineErrors.general && <p className={FIELD_ERROR_CLASS}>{inlineErrors.general}</p>}
                 <div className="flex items-center gap-1">
-                    <button type="button" onClick={() => void saveInlineEdit(lead)} disabled={saving} className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-purple-600 text-white hover:bg-purple-700 disabled:opacity-60" aria-label="Save inline client edit">
+                    <button type="button" onClick={() => void saveInlineEdit(lead)} disabled={saving} className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent)] text-[var(--text-inverse)] hover:bg-[var(--accent-hover)] disabled:opacity-60" aria-label="Save inline client edit">
                         {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
                     </button>
                     <button type="button" onClick={() => cancelInlineEdit()} disabled={saving} className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 disabled:opacity-60" aria-label="Cancel inline client edit">
@@ -551,10 +551,10 @@ function LeadsPageInner() {
 
     const inlineDebugPayload = DEBUG_INLINE_EDIT && inlineDebug
         ? {
-              ...inlineDebug,
-              activeEditingCell: inlineEditingCell,
-              inlineSavingKey,
-          }
+            ...inlineDebug,
+            activeEditingCell: inlineEditingCell,
+            inlineSavingKey,
+        }
         : null;
 
     const handleExportCsv = async () => {
@@ -579,12 +579,12 @@ function LeadsPageInner() {
 
     return (
         <div className="flex flex-col gap-6">
-            <div className="flex justify-between items-center">
+            <div className="flex flex-wrap justify-between items-center gap-3">
                 <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#31115F]">Clients</h1>
-                    <p className="text-sm text-gray-500 mt-1">Track and manage all your client contacts.</p>
+                    <h1 className="text-xl font-semibold tracking-tight text-[var(--text-strong)]">Clients</h1>
+                    <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-1">Track and manage all your client contacts.</p>
                 </div>
-                <div className="flex gap-3">
+                <div className="flex flex-wrap gap-3">
                     <Button variant="outline" className="gap-2" onClick={() => void handleExportCsv()}>
                         <Download className="h-4 w-4" />
                         Export
@@ -605,12 +605,12 @@ function LeadsPageInner() {
             <Card>
                 <CardContent className="p-0">
                     <div className="flex flex-col sm:flex-row items-center gap-3 px-5 py-4 border-b border-gray-100">
-                        <div className="relative flex-1 min-w-0 max-w-md">
+                        <div className="relative w-full sm:flex-1 min-w-0 sm:max-w-md">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none" />
                             <input
                                 type="text"
                                 placeholder="Search by name, email, or company..."
-                                className="w-full pl-9 pr-3 py-2 border border-gray-200 rounded-lg text-sm bg-gray-50 text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                                className="w-full pl-9 pr-3 py-2 border border-gray-200 rounded-lg text-sm bg-gray-50 text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                                 value={searchTerm}
                                 onChange={(e) => setSearchTerm(e.target.value)}
                             />
@@ -618,7 +618,7 @@ function LeadsPageInner() {
                         <div className="flex items-center gap-2 ml-auto">
                             <div className="relative">
                                 <select
-                                    className="appearance-none pl-3 pr-8 py-2 border border-gray-200 rounded-lg text-sm bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer"
+                                    className="appearance-none pl-3 pr-8 py-2 border border-gray-200 rounded-lg text-sm bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                                     value={statusFilter}
                                     onChange={(e) => {
                                         setStatusFilter(e.target.value);
@@ -757,7 +757,7 @@ function LeadsPageInner() {
                                                                 const em = lead.email?.trim();
                                                                 if (em) window.open(`mailto:${em}`);
                                                             }}
-                                                            className="p-1.5 rounded-md text-purple-500 hover:bg-purple-50 transition-colors disabled:opacity-40 disabled:pointer-events-none"
+                                                            className="p-1.5 rounded-[var(--radius-sm)] text-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors disabled:opacity-40 disabled:pointer-events-none"
                                                         >
                                                             <Mail className="w-3.5 h-3.5" />
                                                         </button>
@@ -844,7 +844,7 @@ function LeadsPageInner() {
 
             {showDeleteModal && (
                 <div
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
+                    className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
                     onClick={() => !deleting && setShowDeleteModal(null)}
                 >
                     <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md flex flex-col p-6" onClick={(e) => e.stopPropagation()}>

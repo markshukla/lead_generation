@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useProfile } from '@/hooks/useProfile';
 import {
+    LayoutDashboard,
     Users,
     Briefcase,
     BriefcaseBusiness,
@@ -14,9 +15,9 @@ import {
     UsersRound,
     BarChart2,
     Settings,
-    Menu,
-    X,
     Plug,
+    PanelLeftClose,
+    PanelLeftOpen,
 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -27,13 +28,17 @@ import { useWhatsAppUnreadCount } from '@/hooks/useWhatsAppUnreadCount';
 import { authService } from '@/modules/auth/services/authService';
 import { getApiError } from '@/lib/apiUtils';
 
-const mainNavigation = [
-    { name: 'Candidates', href: '/candidates', icon: Users },
-    { name: 'Jobs', href: '/jobs', icon: Briefcase },
-    { name: 'Clients', href: '/leads', icon: Target },
+const workspaceNavigation = [
+    { name: 'Overview', href: '/dashboard', icon: LayoutDashboard },
+    { name: 'Candidates', href: '/candidates', icon: Users, disabled: true },
+    { name: 'Jobs', href: '/jobs', icon: Briefcase, disabled: true },
+    { name: 'Clients', href: '/leads', icon: Target, disabled: true },
     // Opens BDMRecruitScrapper through the SSO handoff (a button, not a link).
-    { name: 'Recruit Pro', href: '/benchpool', icon: UsersRound, launchesNewApp: true },
-    { name: 'Job Benchpool', href: '/job-benchpool', icon: BriefcaseBusiness },
+    { name: 'Recruiter Pro', href: '/benchpool', icon: UsersRound, launchesNewApp: true },
+    { name: 'Job Benchpool', href: '/job-benchpool', icon: BriefcaseBusiness, disabled: true },
+] as const;
+
+const operationsNavigation = [
     { name: 'Interviews', href: '/interviews', icon: Calendar },
     { name: 'Calendar', href: '/calendar', icon: CalendarDays },
     { name: 'Freelancers', href: '/freelancers', icon: UserCircle2 },
@@ -46,70 +51,124 @@ const connectNavigation = [
     { name: 'Outlook', href: '/outlook', icon: OutlookBrandIcon, isBrand: true as const },
 ] as const;
 
-const bottomNavigation = [
+const adminNavigation = [
     { name: 'Reports', href: '/reports', icon: BarChart2 },
     { name: 'Settings', href: '/settings', icon: Settings },
 ] as const;
 
-type MainNavItem = (typeof mainNavigation)[number];
-type ConnectNavItem = (typeof connectNavigation)[number];
-type BottomNavItem = (typeof bottomNavigation)[number];
-type BrandConnectNavItem = {
-    name: string;
-    href: string;
-    icon: typeof WhatsAppBrandIcon | typeof OutlookBrandIcon;
-    isBrand: true;
-};
-type SidebarItem = MainNavItem | ConnectNavItem | BottomNavItem | BrandConnectNavItem;
+type SidebarItem =
+    | (typeof workspaceNavigation)[number]
+    | (typeof operationsNavigation)[number]
+    | (typeof connectNavigation)[number]
+    | (typeof adminNavigation)[number]
+    | {
+name: string;
+href: string;
+icon: typeof WhatsAppBrandIcon | typeof OutlookBrandIcon;
+isBrand: true;
+      };
 
 function SidebarNavLink({
     item,
     pathname,
+    isOpen,
     badgeCount,
     onBenchpoolClick,
     benchpoolLoading,
 }: {
     item: SidebarItem;
     pathname: string;
+    isOpen: boolean;
     badgeCount?: number;
     onBenchpoolClick?: () => void;
     benchpoolLoading?: boolean;
 }) {
     const isBenchpool = 'launchesNewApp' in item && item.launchesNewApp;
-    const isActive = !isBenchpool && (pathname === item.href || pathname.startsWith(item.href + '/'));
+    const isDisabled = 'disabled' in item && Boolean(item.disabled);
+    const isActive = !isBenchpool && !isDisabled && (pathname === item.href || pathname.startsWith(item.href + '/'));
     const isBrand = 'isBrand' in item && item.isBrand;
+
     const linkClass = cn(
-        isActive
-            ? 'bg-purple-500/30 text-white font-semibold'
-            : 'text-purple-200 hover:text-white hover:bg-purple-500/20 font-medium',
-        'group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-all duration-150',
+        'group flex h-9 items-center rounded-[var(--radius-sm)] transition-all duration-150 border-l-[3px]',
+        isOpen ? 'w-full justify-between gap-3 px-2.5 text-[13px] font-medium' : 'w-10 justify-center border-l-0',
+        isDisabled
+            ? 'border-transparent text-[var(--text-subtle)] opacity-50 cursor-not-allowed select-none'
+            : cn(
+                  'active:scale-[0.985]',
+                  isActive
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-strong)] font-semibold shadow-2xs'
+                      : 'border-transparent text-[var(--text-muted)] hover:bg-[var(--surface)] hover:text-[var(--text-strong)]',
+              ),
         isBenchpool && benchpoolLoading && 'opacity-60 cursor-wait',
     );
+
     const content = (
         <>
-            {isBrand ? (
-                <item.icon
-                    className={cn('h-[18px] w-[18px] shrink-0', isActive && 'ring-1 ring-white/35 rounded-sm')}
-                />
-            ) : (
-                <item.icon
+            <div className={cn('flex items-center', isOpen ? 'min-w-0 gap-3' : 'justify-center')}>
+                {isBrand ? (
+                    <item.icon
+                        className={cn('h-4 w-4 shrink-0', isActive && 'ring-1 ring-[var(--accent)]/40 rounded-xs')}
+                    />
+                ) : (
+                    <item.icon
+                        className={cn(
+                            'h-4 w-4 shrink-0',
+                            !isDisabled && 'transition-transform duration-150 group-hover:scale-105',
+                            isDisabled
+                                ? 'text-[var(--text-subtle)]'
+                                : isActive
+                                  ? 'text-[var(--accent)]'
+                                  : 'text-[var(--accent)]/70 group-hover:text-[var(--accent)]',
+                        )}
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                    />
+                )}
+                {isOpen && (
+                    <span
+                        className={cn(
+                            'truncate transition-colors',
+                            isDisabled
+                                ? 'text-[var(--text-subtle)]'
+                                : isActive
+                                  ? 'text-[var(--text-strong)] font-semibold'
+                                  : 'group-hover:text-[var(--text-strong)]',
+                        )}
+                    >
+                        {isBenchpool && benchpoolLoading ? 'Opening Recruiter Pro…' : item.name}
+                    </span>
+                )}
+            </div>
+            {isOpen && badgeCount ? (
+                <span
                     className={cn(
-                        isActive ? 'text-white' : 'text-purple-300 group-hover:text-white',
-                        'h-4.5 w-4.5 shrink-0 transition-colors'
+                        'flex h-5 min-w-[20px] items-center justify-center rounded-[var(--radius-sm)] px-1.5 text-[10px] font-semibold transition-colors',
+                        isActive
+                            ? 'bg-[var(--surface-raised)] text-[var(--text-strong)]'
+                            : 'bg-[var(--accent-soft)] text-[var(--accent-strong)]',
                     )}
-                    style={{ width: '18px', height: '18px' }}
-                    strokeWidth={1.5}
-                    aria-hidden="true"
-                />
-            )}
-            {isBenchpool && benchpoolLoading ? 'Opening Recruit Pro…' : item.name}
-            {badgeCount ? (
-                <span className="ml-auto bg-[#1b9e59] text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[20px] text-center shrink-0">
+                >
                     {badgeCount}
                 </span>
             ) : null}
         </>
     );
+
+    if (isDisabled) {
+        return (
+            <li key={item.name}>
+                <button
+                    type="button"
+                    disabled
+                    aria-disabled="true"
+                    title={!isOpen ? `${item.name} (Disabled)` : undefined}
+                    className={linkClass}
+                >
+                    {content}
+                </button>
+            </li>
+        );
+    }
 
     if (isBenchpool) {
         return (
@@ -118,6 +177,7 @@ function SidebarNavLink({
                     type="button"
                     disabled={benchpoolLoading}
                     onClick={onBenchpoolClick}
+                    title={!isOpen ? item.name : undefined}
                     className={linkClass}
                 >
                     {content}
@@ -128,16 +188,24 @@ function SidebarNavLink({
 
     return (
         <li key={item.name}>
-            <Link href={item.href} className={linkClass}>
+            <Link
+                href={item.href}
+                title={!isOpen ? (badgeCount ? `${item.name} (${badgeCount})` : item.name) : undefined}
+                className={linkClass}
+            >
                 {content}
             </Link>
         </li>
     );
 }
 
-export function Sidebar() {
+type SidebarProps = {
+    isOpen?: boolean;
+    onToggle?: () => void;
+};
+
+export function Sidebar({ isOpen = true, onToggle }: SidebarProps) {
     const pathname = usePathname();
-    const [isOpen, setIsOpen] = useState(false);
     const [benchpoolLoading, setBenchpoolLoading] = useState(false);
     const { name, role, initials, profile_picture } = useProfile();
     const { data: whatsAppEnabled } = useWhatsAppEnabled();
@@ -162,78 +230,101 @@ export function Sidebar() {
     const connectItems: SidebarItem[] = whatsAppEnabled
         ? [
               connectNavigation[0],
-              { name: 'WA Templates', href: '/whatsapp-templates', icon: WhatsAppBrandIcon, isBrand: true as const },
-              connectNavigation[1],
+        { name: 'WA Templates', href: '/whatsapp-templates', icon: WhatsAppBrandIcon, isBrand: true as const },
+        connectNavigation[1],
           ]
         : [...connectNavigation];
 
+    const groups: { section: string; items: readonly SidebarItem[] }[] = [
+        { section: 'Workspace', items: workspaceNavigation },
+        { section: 'Operations', items: operationsNavigation },
+        { section: 'Connect', items: connectItems },
+        { section: 'Administration', items: adminNavigation },
+    ];
+
     return (
-        <>
-            {/* Mobile menu button */}
-            <button
-                type="button"
-                className="lg:hidden fixed top-4 right-4 z-50 p-2 rounded-md bg-[#4C1D95] text-white hover:bg-purple-800"
-                onClick={() => setIsOpen(!isOpen)}
+        <aside
+            className={cn(
+                'fixed inset-y-0 left-0 z-40 flex h-screen shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface-muted)] transition-[width,transform] duration-300 ease-out',
+                isOpen ? 'w-[var(--sidebar-w)] translate-x-0' : 'w-14 -translate-x-full md:translate-x-0',
+            )}
+        >
+            <div
+                className={cn(
+                    'flex h-[var(--topbar-h)] shrink-0 items-center border-b border-[var(--border-subtle)] px-4',
+                    isOpen ? 'justify-between' : 'justify-center px-0',
+                )}
             >
-                <span className="sr-only">Open sidebar</span>
-                {isOpen ? <X className="h-6 w-6" aria-hidden="true" /> : <Menu className="h-6 w-6" aria-hidden="true" />}
-            </button>
+                {isOpen && <AppLogo variant="sidebar" />}
+                {onToggle && (
+                    <button
+                        type="button"
+                        onClick={onToggle}
+                        aria-label={isOpen ? 'Hide sidebar' : 'Show sidebar'}
+                        title={isOpen ? 'Hide sidebar' : 'Show sidebar'}
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-muted)] hover:text-[var(--text-strong)]"
+                    >
+                        {isOpen ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
+                    </button>
+                )}
+            </div>
 
-            <div className={cn(
-                "fixed inset-y-0 left-0 z-40 w-60 transform flex flex-col bg-[#4C1D95] border-r border-purple-800/50 shadow-lg transition-transform duration-300 ease-in-out lg:static lg:translate-x-0",
-                isOpen ? "translate-x-0" : "-translate-x-full"
-            )}>
-                <AppLogo variant="sidebar" />
+            <nav
+                className={cn('flex-1 overflow-y-auto py-4', isOpen ? 'px-3' : 'flex flex-col items-center px-2')}
+                aria-label="Main"
+            >
+                {groups.map((group) => (
+                    <div key={group.section} className={cn('mb-5', !isOpen && 'w-full')}>
+                        {isOpen && (
+                            <div className="mb-1.5 px-2 text-[11px] font-medium text-[var(--text-subtle)]">
+                                {group.section}
+                            </div>
+                        )}
+                        <ul className={cn('space-y-1', !isOpen && 'flex flex-col items-center')}>
+                            {group.items.map((item) => (
+                                <SidebarNavLink
+                                    key={item.name}
+                                    item={item}
+                                    pathname={pathname}
+                                    isOpen={isOpen}
+                                    badgeCount={whatsAppEnabled && item.name === 'WhatsApp' ? unreadCount : undefined}
+                                    onBenchpoolClick={'launchesNewApp' in item ? handleBenchpoolLaunch : undefined}
+                                    benchpoolLoading={'launchesNewApp' in item ? benchpoolLoading : false}
+                                />
+                            ))}
+                        </ul>
+                    </div>
+                ))}
+            </nav>
 
-                {/* Navigation */}
-                <nav className="flex-1 px-3 py-4 overflow-y-auto" aria-label="Main">
-                    <ul className="space-y-0.5">
-                        {mainNavigation.map((item) => (
-                            <SidebarNavLink
-                                key={item.name}
-                                item={item}
-                                pathname={pathname}
-                                onBenchpoolClick={'launchesNewApp' in item ? handleBenchpoolLaunch : undefined}
-                                benchpoolLoading={'launchesNewApp' in item ? benchpoolLoading : false}
-                            />
-                        ))}
-
-                        <li className="list-none pt-2 mt-1 border-t border-purple-800/50" aria-hidden="true">
-                            <span className="block px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-purple-300/90">
-                                Connect
-                            </span>
-                        </li>
-
-                        {connectItems.map((item) => (
-                            <SidebarNavLink
-                                key={item.name}
-                                item={item}
-                                pathname={pathname}
-                                badgeCount={whatsAppEnabled && item.name === 'WhatsApp' ? unreadCount : undefined}
-                            />
-                        ))}
-
-                        {bottomNavigation.map((item) => (
-                            <SidebarNavLink key={item.name} item={item} pathname={pathname} />
-                        ))}
-                    </ul>
-                </nav>
-
-                {/* User Profile at bottom */}
-                <div className="border-t border-purple-800/50 px-4 py-3 flex items-center gap-3">
-                    <div className="h-8 w-8 rounded-full bg-purple-500/40 flex items-center justify-center text-white font-bold text-sm shrink-0 overflow-hidden">
+    <div className={cn('border-t border-[var(--border-subtle)] p-3', !isOpen && 'flex justify-center p-2')}>
+        <Link
+            href="/settings"
+            className={cn(
+                'flex items-center rounded-[var(--radius-md)] transition-colors hover:bg-[var(--surface-muted)]',
+                isOpen ? 'w-full gap-3 p-2' : 'justify-center p-1',
+            )}
+            title={name || 'Profile'}
+        >
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--surface-raised)] text-xs font-semibold text-[var(--text-strong)] ring-1 ring-inset ring-[var(--border)] overflow-hidden">
                         {profile_picture ? (
-                            <img src={profile_picture} alt={name || "User"} className="h-full w-full object-cover" />
+                            <img src={profile_picture} alt={name || 'User'} className="h-full w-full object-cover" />
                         ) : (
                             initials || 'U'
                         )}
                     </div>
-                    <div className="min-w-0">
-                        <p className="text-sm font-semibold text-white truncate tracking-tight">{name}</p>
-                        <p className="text-[11px] font-medium text-purple-200 uppercase tracking-wider truncate mt-0.5">{role}</p>
-                    </div>
-                </div>
+                    {isOpen && (
+                        <div className="min-w-0 flex-1">
+                            <div className="truncate text-[13px] font-medium text-[var(--text-strong)]" suppressHydrationWarning>
+                                {name || 'Workspace User'}
+                            </div>
+                            <div className="truncate text-[11px] text-[var(--text-subtle)]" suppressHydrationWarning>
+                                {role || 'Member'}
+                            </div>
+                        </div>
+                    )}
+                </Link>
             </div>
-        </>
-    );
+        </aside>
+        );
 }

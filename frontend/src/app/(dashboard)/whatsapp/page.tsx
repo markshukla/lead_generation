@@ -13,8 +13,8 @@ import type { WhatsAppContact, WhatsAppMessage } from '@/modules/whatsapp/types'
 function WhatsAppPlaceholder() {
     return (
         <div className="flex flex-col gap-2 max-w-2xl">
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#31115F]">WhatsApp</h1>
-            <p className="text-sm text-gray-500">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-strong)]">WhatsApp</h1>
+            <p className="text-sm text-[var(--text-muted)]">
                 Messaging and templates will be available here. This screen is a placeholder.
             </p>
         </div>
@@ -108,13 +108,13 @@ function WhatsAppPageEnabled() {
             const updatedContact = isStatusOnlyUpdate
                 ? { ...existing, last_message_status: message.status }
                 : {
-                      ...existing,
-                      last_message: message.content || existing.last_message,
-                      last_message_time: message.created_at || new Date().toISOString(),
-                      last_message_direction: message.direction || existing.last_message_direction,
-                      last_message_status: message.status || existing.last_message_status,
-                      last_interaction_at: message.created_at || new Date().toISOString(),
-                  };
+                    ...existing,
+                    last_message: message.content || existing.last_message,
+                    last_message_time: message.created_at || new Date().toISOString(),
+                    last_message_direction: message.direction || existing.last_message_direction,
+                    last_message_status: message.status || existing.last_message_status,
+                    last_interaction_at: message.created_at || new Date().toISOString(),
+                };
 
             const nextContacts = [...prev];
             nextContacts.splice(index, 1);

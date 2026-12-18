@@ -103,7 +103,7 @@ const WINDOW_MAX_HEIGHT_RATIO = 0.96;
 const WINDOW_DEFAULT_WIDTH_RATIO = 0.95;
 const WINDOW_DEFAULT_HEIGHT_RATIO = 0.95;
 const WINDOW_VIEWPORT_PADDING = 10;
-const DASHBOARD_SIDEBAR_OFFSET_PX = 152;
+const DASHBOARD_SIDEBAR_OFFSET_PX = 0;
 const DESKTOP_BREAKPOINT_PX = 1024;
 
 type Props = {
@@ -1628,7 +1628,7 @@ export function JobBestMatchesModal({ job, open, onClose, onPipelineChanged }: P
 
     return (
         <div
-            className="fixed inset-y-0 left-0 right-0 z-[70] flex items-stretch justify-stretch overflow-hidden bg-black/35 p-0 lg:left-[10.5rem] lg:bg-transparent"
+            className="fixed inset-0 z-[100] flex items-stretch justify-stretch overflow-hidden bg-black/35 p-0"
             onClick={() => {
                 if (!showBulkEmailModal && !showScreeningOverview && !quickNoteCandidate) onClose();
             }}

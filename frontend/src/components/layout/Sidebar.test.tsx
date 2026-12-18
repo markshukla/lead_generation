@@ -38,7 +38,7 @@ vi.mock('sonner', () => ({
     },
 }));
 
-describe('Sidebar Benchpool SSO launch', () => {
+describe('Sidebar Recruiter Pro SSO launch', () => {
     const assignMock = vi.fn();
     const originalLocation = window.location;
 
@@ -60,7 +60,7 @@ describe('Sidebar Benchpool SSO launch', () => {
         });
     });
 
-    it('renders Benchpool as a button (not a /benchpool link) and redirects same-tab via SSO', async () => {
+    it('renders Recruiter Pro as a button (not a /benchpool link) and redirects same-tab via SSO', async () => {
         createSsoHandoff.mockResolvedValue({
             code: 'one-time-code-123',
             redirect_url: 'http://localhost:3001/sso?code=one-time-code-123',
@@ -68,7 +68,7 @@ describe('Sidebar Benchpool SSO launch', () => {
         });
 
         render(<Sidebar />);
-        const btn = screen.getByRole('button', { name: 'Benchpool' });
+        const btn = screen.getByRole('button', { name: 'Recruiter Pro' });
         expect(btn.getAttribute('href')).toBeNull();
 
         fireEvent.click(btn);
@@ -85,7 +85,7 @@ describe('Sidebar Benchpool SSO launch', () => {
         });
 
         render(<Sidebar />);
-        fireEvent.click(screen.getByRole('button', { name: 'Benchpool' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Recruiter Pro' }));
 
         await waitFor(() => {
             expect(toastError).toHaveBeenCalledWith(
@@ -93,5 +93,19 @@ describe('Sidebar Benchpool SSO launch', () => {
             );
             expect(assignMock).not.toHaveBeenCalled();
         });
+    });
+
+    it('keeps Candidates, Jobs, Clients, and Job Benchpool visible but disabled while keeping other links active', () => {
+        render(<Sidebar />);
+
+        for (const label of ['Candidates', 'Jobs', 'Clients', 'Job Benchpool']) {
+            const disabledItem = screen.getByRole('button', { name: label });
+            expect(disabledItem).toHaveProperty('disabled', true);
+            expect(disabledItem.getAttribute('aria-disabled')).toBe('true');
+            expect(disabledItem.getAttribute('href')).toBeNull();
+        }
+
+        expect(screen.getByRole('link', { name: 'Overview' }).getAttribute('href')).toBe('/dashboard');
+        expect(screen.getByRole('button', { name: 'Recruiter Pro' })).toHaveProperty('disabled', false);
     });
 });

@@ -11,15 +11,15 @@ export function Badge({ className, variant = 'default', children, ...props }: Ba
     return (
         <span
             className={cn(
-                'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium',
+                'inline-flex items-center rounded-[var(--radius-full)] border px-2 py-0.5 text-xs font-semibold',
                 {
-                    'bg-green-100 text-green-800': variant === 'success',
-                    'bg-yellow-100 text-yellow-800': variant === 'warning',
-                    'bg-red-100 text-red-800': variant === 'error',
-                    'bg-blue-100 text-blue-800': variant === 'info',
-                    'bg-gray-100 text-gray-800': variant === 'default',
+                    'border-[var(--success-soft)] bg-[var(--success-soft)] text-[var(--success)]': variant === 'success',
+                    'border-[var(--warning-soft)] bg-[var(--warning-soft)] text-[var(--warning)]': variant === 'warning',
+                    'border-[var(--danger-soft)] bg-[var(--danger-soft)] text-[var(--danger)]': variant === 'error',
+                    'border-[var(--info-soft)] bg-[var(--info-soft)] text-[var(--info)]': variant === 'info',
+                    'border-[var(--border)] bg-[var(--surface-muted)] text-[var(--text-muted)]': variant === 'default',
                 },
-                className
+                className,
             )}
             {...props}
         >

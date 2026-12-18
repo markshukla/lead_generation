@@ -116,7 +116,7 @@ export function ContactBenchPoolPanel({
                 'flex min-h-0 max-h-full min-w-0 flex-col self-stretch overflow-hidden bg-white',
                 fullPage
                     ? 'w-full max-w-[1200px] shrink-0 rounded-2xl border border-gray-100 shadow-sm'
-                    : 'w-[420px] shrink-0 animate-in slide-in-from-right duration-300 rounded-r-2xl border border-gray-100 border-l-gray-200 shadow-[-8px_0_28px_rgba(0,0,0,0.05)]',
+                    : 'fixed inset-y-0 right-0 z-[85] w-full max-w-[420px] lg:static lg:z-auto lg:w-[400px] xl:w-[420px] shrink-0 animate-in slide-in-from-right duration-300 rounded-l-2xl lg:rounded-l-none lg:rounded-r-2xl border border-gray-100 border-l-gray-200 shadow-[-8px_0_28px_rgba(0,0,0,0.12)] lg:shadow-[-8px_0_28px_rgba(0,0,0,0.05)]',
             )}
         >
             <header

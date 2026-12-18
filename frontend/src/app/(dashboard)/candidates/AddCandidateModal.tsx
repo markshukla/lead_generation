@@ -781,7 +781,7 @@ export function AddCandidateModal({
     return (
         <div
             className={cn(
-                'fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm',
+                'fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm',
                 showResumePreview ? 'p-1.5 sm:p-2 md:p-3' : 'p-4'
             )}
             onPointerDown={(e) => {

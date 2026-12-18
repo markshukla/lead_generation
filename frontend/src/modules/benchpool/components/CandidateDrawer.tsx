@@ -123,7 +123,7 @@ export function CandidateDrawer({
         <>
             <div
                 className={cn(
-                    'fixed inset-0 z-40 bg-black/20 transition-opacity',
+                    'fixed inset-0 z-[95] bg-black/20 transition-opacity',
                     open ? 'opacity-100' : 'pointer-events-none opacity-0',
                 )}
                 onClick={onClose}
@@ -134,7 +134,7 @@ export function CandidateDrawer({
                 aria-modal="true"
                 aria-labelledby="benchpool-drawer-title"
                 className={cn(
-                    'fixed inset-y-0 right-0 z-50 flex w-full max-w-lg flex-col border-l border-gray-200 bg-white shadow-[-8px_0_32px_rgba(0,0,0,0.08)] transition-transform duration-300 ease-out',
+                    'fixed inset-y-0 right-0 z-[100] flex w-full max-w-lg flex-col border-l border-gray-200 bg-white shadow-[-8px_0_32px_rgba(0,0,0,0.08)] transition-transform duration-300 ease-out',
                     open ? 'translate-x-0' : 'translate-x-full',
                 )}
             >
