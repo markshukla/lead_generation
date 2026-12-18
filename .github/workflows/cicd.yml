@@ -1,7 +1,7 @@
 name: CI/CD Pipeline
 
 on:
-  # Run by hand: Actions -> CI/CD Pipeline -> Run workflow. "Use workflow from" = the branch deployed (main or fullstack-dev).
+  # Run by hand: Actions -> CI/CD Pipeline -> Run workflow. "Use workflow from" = main.
   workflow_dispatch:
   pull_request:
     branches:
@@ -157,8 +157,7 @@ jobs:
     needs: [gitleaks, backend-ci, frontend-ci]
     runs-on: ubuntu-latest
     # Manual runs only. Deploys the branch picked in "Use workflow from": main or fullstack-dev.
-    if: github.event_name == 'workflow_dispatch' && (github.ref_name == 'main' || github.ref_name == 'fullstack-dev')
-
+    if: github.event_name == 'workflow_dispatch' && (github.ref_name == 'main')
     steps:
       - name: Execute Remote SSH Commands
         uses: appleboy/ssh-action@v1.0.3
